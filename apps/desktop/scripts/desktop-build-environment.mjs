@@ -236,10 +236,13 @@ export function validateDesktopBuildEnvironment({
 	let macSigning;
 	try {
 		macSigning = resolveMacSigningConfig(env);
+		if (macSigning.mode === "adhoc" && (platform !== "darwin" || platformTags.length !== 1 || !platformTags[0].startsWith("darwin-"))) {
+			errors.push("VETTA_MAC_SIGNING_MODE=adhoc requires a macOS host and a single macOS target");
+		}
 		if (
 			readValue(env, "VETTA_REQUIRE_MAC_SIGNATURE") === "1" &&
-			platformTags.some((tag) => tag.startsWith("darwin-")) &&
-			(!macSigning.enabled || !macSigning.notarize)
+			(macSigning.mode === "adhoc" || platformTags.some((tag) => tag.startsWith("darwin-"))) &&
+			(macSigning.mode !== "developer-id" || !macSigning.notarize)
 		) {
 			errors.push("VETTA_REQUIRE_MAC_SIGNATURE=1 requires macOS signing and notarization");
 		}

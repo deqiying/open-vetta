@@ -110,10 +110,11 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 | --- | --- |
 | `VETTA_UPDATE_PROVIDER` | `github`（正式发行）或 `generic`（自建更新源） |
 | `VETTA_UPDATE_URL` | `generic` 用，适用于 R2、自建对象存储或任意静态 HTTP/CDN 根路径 |
-| `VETTA_UPDATE_GITHUB_OWNER` · `VETTA_UPDATE_GITHUB_REPO` | `github` 用 |
+| `VETTA_UPDATE_GITHUB_OWNER` · `VETTA_UPDATE_GITHUB_REPO` | GitHub 更新源与客户端「查看发布版本」的仓库坐标；Actions 默认采用当前仓库 |
 | `VETTA_R2_BUCKET` · `VETTA_R2_PREFIX` | R2 上传目标，仅 `publish:updates:r2` 使用 |
 
-更新源是构建配置，与操作系统无关；切换 provider 无需修改客户端代码。平台细节见 [macOS](./macos-auto-update.md) 与 [Windows](./windows-auto-update.md)。
+自动更新源由构建配置决定；切换 provider 无需修改客户端代码。macOS ad-hoc 自用包不内置自动更新配置，设置中的「查看发布版本」只打开构建仓库的 GitHub Releases。
+已安装且仍指向上游的 Windows 客户端不会自动切到 fork，需手动安装一次 fork 的正式包。平台细节见 [macOS](./macos-auto-update.md) 与 [Windows](./windows-auto-update.md)。
 
 ### 可观测性
 
@@ -133,7 +134,8 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 - **Cloudflare R2 上传凭据**：`VETTA_R2_ACCOUNT_ID`、`VETTA_R2_ACCESS_KEY_ID`、`VETTA_R2_SECRET_ACCESS_KEY`
 - **macOS 签名与公证**：`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_API_*`
   CI 变体：`MACOS_CERTIFICATE_P12_BASE64`、`MACOS_CERTIFICATE_PASSWORD`、`APPLE_API_KEY_P8_BASE64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER`
-  一个都不设则产出未签名包；要签名则必须全部齐全。流程见 [apple-code-signing.md](../deploy/apple-code-signing.md)
+  正式 Developer ID 签名与公证需配置相应凭据。流程见 [apple-code-signing.md](../deploy/apple-code-signing.md)。
+  未配置凭据时，可显式设 `VETTA_MAC_SIGNING_MODE=adhoc` 生成仅供手动安装的 DMG；它不需要证书，不公证，且不能与正式签名要求或 Apple 签名凭据同用。
 - **Langfuse**：`LANGFUSE_SECRET_KEY`
 
 `VETTA_REQUIRE_MAC_SIGNATURE=1` 仅供 macOS CI 产物校验步骤使用，不是客户端配置。
@@ -142,7 +144,7 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 
 ## CI
 
-`.github/workflows/desktop-release.yml` 在 `prepare` job 解析构建配置，并写入 `desktop-production` Environment。优先级：
+`.github/workflows/desktop-release.yml` 在 `prepare` job 解析构建配置。通用发布配置的优先级：
 
 1. **Actions → desktop-release → Run workflow 表单**（仅 `workflow_dispatch`；选 `default` 或留空表示不覆盖）
 2. **Environment / 仓库 Variables**（job 声明了 `environment: desktop-production` 时，Environment 覆盖同名仓库变量）
@@ -152,7 +154,8 @@ GitHub 能力源读取 `VETTA_OPEN_MARKETPLACE_REPOSITORY` Variable，手动运�
 `marketplace_repository` 表单覆盖；均未配置就不内置 GitHub 源。想随安装包提供官方仓库时，将 Variable
 设为 `https://github.com/openvetta/vetta-official-marketplace`，不用修改代码。
 
-**fork 不配任何 Variables 就得到可直接发行的构建。** 官方发版把这些放到 Settings → Environments → `desktop-production` → Environment variables（密钥走 Environment secrets）：
+**fork 未设置 Actions 仓库变量 `VETTA_CLIENT_BUILD_PROFILE` 时默认用 `desktop-only`**：Windows 可正式发布，macOS 仅为 ad-hoc 自用包，暂停 Linux 安装包与移动端应用构建。要恢复全平台，在仓库 Variables 中设为 `full`。
+正式 GitHub 发布默认用当前仓库作更新源。发布目标等配置仍可放到 Settings → Environments → `desktop-production` → Environment variables（密钥走 Environment secrets）：
 
 ```
 VETTA_RELEASE_TARGET = github
@@ -163,6 +166,6 @@ VETTA_UPDATE_PROVIDER = github
 
 表单可以覆盖租户、语音开关、发布目标和通道。**不要在表单里填 R2 key、证书或 DSN**——它们继续走 Secrets。
 
-发布矩阵前会先等待独立质量 Job：根 `bun run check`、质量脚本测试、Desktop packaging 合同测试全部通过后才开始平台构建。每个平台构建后还会校验 updater metadata、hash 和 blockmap（macOS 含签名公证）。
+匹配 Desktop 版本的 `v*` tag，以及解析后 channel 为 `stable` / `test` 的 `workflow_dispatch` 会进入正式或测试发布。首次验证时显式勾选 `artifacts_only`；这一模式只上传 Actions Artifacts，即使仓库配置了默认发布通道也不会发布。需要把两个 ad-hoc DMG 放到 GitHub 时，单独勾选 `publish_macos_adhoc`，发布独立的非 Latest Pre-release，不上传自动更新清单。选任一开关时，`channel` 留 `default`。
 
-匹配 Desktop 版本的 tag，以及解析后 channel 为 `stable` / `test` 的 `workflow_dispatch` 会进入发布流程；其他手动构建只保留 Actions Artifact。每个平台构建完立即上传安装包，更新清单只放到 R2 的 `pending/<版本>/`，由开发者手动上线。表单定义必须在 GitHub 默认分支上才看得到。失败重跑方法见 [发版下载与失败恢复](./release-ci.md)。
+发布矩阵在独立质量 Job 通过后开始。Mac 自用构建从最终 DMG 内验证 App 签名与架构，正式 macOS 签名和公证门禁不变。表单必须在 GitHub 默认分支上才看得到。详情见[发版下载与失败恢复](./release-ci.md)。

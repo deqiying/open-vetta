@@ -395,6 +395,32 @@ describe("UpdaterService", () => {
 		service.dispose();
 	});
 
+	it("keeps manual updates off the feed at startup, on resume, on a timer, and on request", async () => {
+		const engine = createAvailableEngine();
+		const check = vi.spyOn(engine, "checkForUpdates");
+		const resume = createResumeEvents();
+		const releasePageUrl = "https://github.com/example/my-vetta/releases";
+		const service = new UpdaterService(engine, "0.5.21", "manual", translate, {
+			backgroundCheckMinGapMs: 0,
+			periodicCheckIntervalMs: 100,
+			releasePageUrl,
+			systemEvents: resume.events,
+		});
+
+		await service.onAppReady();
+		resume.emit();
+		await vi.advanceTimersByTimeAsync(500);
+		await service.syncInBackground();
+		const state = await service.check();
+
+		expect(state).toEqual({ phase: "idle", currentVersion: "0.5.21", manualUpdate: true, releasePageUrl });
+		expect(await service.startDownload()).toEqual(state);
+		expect(check.mock.calls).toEqual([]);
+		expect(resume.listenerCount()).toBe(0);
+		expect(vi.getTimerCount()).toBe(0);
+		service.dispose();
+	});
+
 	it.each([
 		["development", { phase: "error", error: "updater.errors.developmentUnsupported" }],
 		["external", { phase: "idle", externallyManaged: true }],

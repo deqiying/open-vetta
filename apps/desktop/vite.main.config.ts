@@ -48,6 +48,10 @@ export default defineConfig(({ mode }) => {
 		define[`process.env.${key}`] = JSON.stringify(value);
 	}
 	define[`process.env.${SPEECH_INPUT_ENABLED_ENV}`] = JSON.stringify(String(speechInputBuildConfig.enabled));
+	// 发行坐标和签名模式始终固化（包括缺省），不会继承用户启动应用时的同名变量。
+	for (const key of ["VETTA_UPDATE_GITHUB_OWNER", "VETTA_UPDATE_GITHUB_REPO", "VETTA_MAC_SIGNING_MODE"]) {
+		define[`process.env.${key}`] = JSON.stringify(env[key]?.trim() || "");
+	}
 	// 固化发行配置，防止打包后意外继承启动环境；空仓库由运行时解析为 Vetta 官方源。
 	define["process.env.VETTA_OPEN_MARKETPLACE_REPOSITORY"] = JSON.stringify(
 		env.VETTA_OPEN_MARKETPLACE_REPOSITORY?.trim() || "",

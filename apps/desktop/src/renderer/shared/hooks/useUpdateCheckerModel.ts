@@ -18,8 +18,11 @@ export function useUpdateCheckerModel(): UpdateCheckerViewProps {
 	const [busy, setBusy] = useState(false);
 
 	const checking = busy || state.phase === "checking";
+	const { releasePageUrl } = state;
 
 	const statusText = (() => {
+		if (!state.currentVersion) return "";
+		if (state.manualUpdate) return t("updaterManualUpdate", { version: state.currentVersion });
 		if (state.externallyManaged) return t("updaterExternallyManaged", { version: state.currentVersion });
 		if (state.phase === "checking") return t("updaterChecking");
 		if (state.phase === "error") return state.error ?? "";
@@ -45,15 +48,23 @@ export function useUpdateCheckerModel(): UpdateCheckerViewProps {
 				viewMore: t("updaterViewMore"),
 			},
 			latestVersion: state.latestVersion,
-			onCheck: state.externallyManaged
-				? undefined
-				: () => {
-						// 结果（检查中 / 已是最新 / 新版本 / 出错）都在更新对话框里展示。
-						openRestartDialog(true);
-						setBusy(true);
-						void window.vetta.updater.check().finally(() => setBusy(false));
-					},
+			onCheck:
+				state.currentVersion && !state.externallyManaged && !state.manualUpdate
+					? () => {
+							// 结果（检查中 / 已是最新 / 新版本 / 出错）都在更新对话框里展示。
+							openRestartDialog(true);
+							setBusy(true);
+							void window.vetta.updater.check().finally(() => setBusy(false));
+						}
+					: undefined,
 			onViewCurrent: () => openCurrentNotes(true),
+			releasePageAction:
+				state.manualUpdate && releasePageUrl
+					? {
+							label: t("updaterViewReleases"),
+							onClick: () => void window.vetta.shell.openExternal(releasePageUrl),
+						}
+					: undefined,
 			onPrimary: () => {
 				if (state.phase === "available") {
 					void window.vetta.updater.download();
@@ -78,6 +89,6 @@ export function useUpdateCheckerModel(): UpdateCheckerViewProps {
 			releaseNote: state.releaseNote,
 			statusText,
 		}),
-		[checking, openCurrentNotes, openRestartDialog, setFilePreview, state, statusText, t],
+		[checking, openCurrentNotes, openRestartDialog, releasePageUrl, setFilePreview, state, statusText, t],
 	);
 }

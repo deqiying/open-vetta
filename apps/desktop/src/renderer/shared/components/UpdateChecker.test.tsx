@@ -1,16 +1,73 @@
 /**
  * @vitest-environment jsdom
  */
+import common from "@/shared/i18n/locales/en/common.json";
 import settings from "@/shared/i18n/locales/en/settings.json";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/shared/notification-preferences";
 import { GeneralSettings } from "@domains/settings/components/GeneralSettings";
+import type { UpdaterState } from "@preload/api";
+import { useUpdaterInit } from "@shared/hooks/useUpdaterInit";
 import { updaterCurrentNotesDialogOpenAtom, updaterStateAtom } from "@shared/store/updater-atoms";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { createStore, Provider } from "jotai";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UpdateCheckerAction } from "./UpdateChecker";
+import { UpdateRestartDialog } from "./UpdateRestartDialog";
+
+function SettingsWithUpdateDialog() {
+	useUpdaterInit();
+	return (
+		<>
+			<GeneralSettings />
+			<UpdateRestartDialog />
+		</>
+	);
+}
+
+async function openSettings(initialState: UpdaterState | Promise<UpdaterState>, checkedState?: UpdaterState) {
+	const i18n = createInstance();
+	await i18n.init({ lng: "en", resources: { en: { common, settings } } });
+	const store = createStore();
+	let listener: ((state: UpdaterState) => void) | undefined;
+	const openedPages: string[] = [];
+	const check = vi.fn(async () => {
+		const result = checkedState ?? (await initialState);
+		listener?.(result);
+		return result;
+	});
+	vi.stubGlobal("vetta", {
+		config: { get: async () => ({ notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES }) },
+		models: { get: async () => ({ providers: {} }) },
+		updater: {
+			getState: async () => initialState,
+			onStateChanged: (handler: (state: UpdaterState) => void) => {
+				listener = handler;
+				return () => {
+					listener = undefined;
+				};
+			},
+			check,
+		},
+		shell: {
+			openExternal: async (url: string) => {
+				openedPages.push(url);
+			},
+		},
+	});
+	render(
+		<Provider store={store}>
+			<I18nextProvider i18n={i18n}>
+				<SettingsWithUpdateDialog />
+			</I18nextProvider>
+		</Provider>,
+	);
+	return { check, openedPages, user: userEvent.setup() };
+}
+
+const releasePageUrl = "https://github.com/example/my-vetta/releases";
 
 const labels = {
 	check: "检查更新",
@@ -42,7 +99,7 @@ describe("UpdateCheckerAction", () => {
 		const i18n = createInstance();
 		await i18n.init({ lng: "en", resources: { en: { settings } } });
 		const store = createStore();
-		store.set(updaterStateAtom, { currentVersion: "1.0.0", phase: "idle", externallyManaged: true });
+		store.set(updaterStateAtom, { currentVersion: "1.0.0", phase: "idle", externallyManaged: true, releasePageUrl });
 		vi.stubGlobal("vetta", {
 			config: { get: async () => ({ notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES }) },
 			models: { get: async () => ({ providers: {} }) },
@@ -56,8 +113,50 @@ describe("UpdateCheckerAction", () => {
 		);
 		expect(screen.getByText(/same channel you installed it from/).textContent).toContain("1.0.0");
 		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
+		expect(screen.queryByRole("button", { name: settings.updaterViewReleases })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: settings.updaterViewCurrent }));
 		expect(store.get(updaterCurrentNotesDialogOpenAtom)).toBe(true);
+	});
+
+	it("opens the build repository's releases in a browser without checking a manual install", async () => {
+		let resolveInitialState: ((state: UpdaterState) => void) | undefined;
+		const pendingState = new Promise<UpdaterState>((resolve) => {
+			resolveInitialState = resolve;
+		});
+		const { check, openedPages, user } = await openSettings(pendingState);
+		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
+		resolveInitialState?.({ currentVersion: "1.0.0", phase: "idle", manualUpdate: true, releasePageUrl });
+		const releases = await screen.findByRole("button", { name: settings.updaterViewReleases });
+		expect(screen.getByText(/manually/).textContent).toContain("1.0.0");
+		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
+
+		await user.click(releases);
+
+		expect(openedPages).toEqual([releasePageUrl]);
+		expect(check.mock.calls).toEqual([]);
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("checks in app, then opens the same repository from the update dialog's full release history", async () => {
+		const initialState = { currentVersion: "1.0.0", phase: "idle", releasePageUrl } as const;
+		const { check, openedPages, user } = await openSettings(initialState, {
+			...initialState,
+			phase: "available",
+			latestVersion: "1.2.0",
+			releaseNote: "- Latest notes",
+			earlierReleaseNotes: [{ version: "1.1.0", note: "- Earlier notes" }],
+		});
+		const checkButton = await screen.findByRole("button", { name: settings.updaterCheck });
+		expect(screen.queryByRole("button", { name: settings.updaterViewReleases })).toBeNull();
+
+		await user.click(checkButton);
+		const viewAll = await screen.findByRole("button", { name: common.updateDialog.viewAll });
+		expect(screen.getByRole("dialog").textContent).toContain("Latest notes");
+		expect(check.mock.calls).toEqual([[]]);
+		expect(openedPages).toEqual([]);
+
+		await user.click(viewAll);
+		expect(openedPages).toEqual([releasePageUrl]);
 	});
 
 	it("空闲时可点击检查", () => {

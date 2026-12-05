@@ -4,6 +4,10 @@ export interface UpdaterState {
 	phase: UpdaterPhase;
 	currentVersion: string;
 	externallyManaged?: boolean;
+	/** This build is updated by manually installing a release, not by the updater. */
+	manualUpdate?: boolean;
+	/** Browser destination configured at build time, independent of the update feed. */
+	releasePageUrl?: string;
 	latestVersion?: string;
 	releaseNote?: string;
 	/** 跨多个版本更新时，中间各版的说明（从新到旧），对话框里折叠显示。 */

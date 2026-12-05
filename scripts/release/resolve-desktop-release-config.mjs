@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveClientBuildProfile } from "./client-build-profile.mjs";
+import { desktopReleaseMatrix, resolveDesktopPromotePlatforms } from "./desktop-release-targets.mjs";
 
 /**
  * Resolve desktop-release configuration.
@@ -97,13 +99,31 @@ export function resolveDesktopReleaseConfig(request = {}) {
 		return firstExplicit(inputValue, ...varValues) || fallback;
 	};
 
-	const releaseTarget = pick("release_target", "VETTA_RELEASE_TARGET", "github");
+	const clientBuildProfile = resolveClientBuildProfile(vars.VETTA_CLIENT_BUILD_PROFILE);
+	const input = (key) => (acceptInputs ? firstExplicit(inputs[key]) : "");
+	const artifactsOnly = parseFlag(input("artifacts_only"), "artifacts_only") === "true";
+	const publishMacosAdhoc = parseFlag(input("publish_macos_adhoc"), "publish_macos_adhoc") === "true";
+	if (artifactsOnly && publishMacosAdhoc) {
+		throw new Error("artifacts_only and publish_macos_adhoc cannot be combined");
+	}
+	if (publishMacosAdhoc && clientBuildProfile !== "desktop-only") {
+		throw new Error("publish_macos_adhoc requires the desktop-only build profile");
+	}
+	const manualMode = artifactsOnly || publishMacosAdhoc;
+	if (manualMode && input("channel")) {
+		throw new Error("artifacts_only and publish_macos_adhoc cannot be combined with an explicit release channel");
+	}
+	if (publishMacosAdhoc && input("release_target") && input("release_target") !== "github") {
+		throw new Error("publish_macos_adhoc publishes only to GitHub");
+	}
+
+	const releaseTarget = publishMacosAdhoc ? "github" : pick("release_target", "VETTA_RELEASE_TARGET", "github");
 	if (!RELEASE_TARGETS.has(releaseTarget)) {
 		throw new Error(`release_target must be github or r2 (received ${JSON.stringify(releaseTarget)})`);
 	}
 	const speechInput = parseFlag(pick("speech_input", "VETTA_SPEECH_INPUT_ENABLED"), "speech_input");
 
-	const channel = pick("channel", "VETTA_RELEASE_CHANNEL", "default");
+	const channel = manualMode ? "default" : pick("channel", "VETTA_RELEASE_CHANNEL", "default");
 	if (!CHANNELS.has(channel)) {
 		throw new Error(`channel must be default, stable, or test (received ${JSON.stringify(channel)})`);
 	}
@@ -113,7 +133,7 @@ export function resolveDesktopReleaseConfig(request = {}) {
 	if (eventName !== "workflow_dispatch" && channel === "test") {
 		throw new Error("the test channel is only available through workflow_dispatch");
 	}
-	const buildVersion = pick("build_version", "VETTA_TEST_BUILD_VERSION");
+	const buildVersion = manualMode ? input("build_version") : pick("build_version", "VETTA_TEST_BUILD_VERSION");
 	if (buildVersion && channel !== "test") {
 		throw new Error("build_version is only allowed for the test channel");
 	}
@@ -145,11 +165,13 @@ export function resolveDesktopReleaseConfig(request = {}) {
 	return {
 		buildVersion,
 		channel,
+		clientBuildProfile,
 		marketplaceRepository,
 		marketplaceRef,
 		notes,
-		r2Bucket,
-		r2Prefix,
+		publishMacosAdhoc,
+		r2Bucket: publishMacosAdhoc ? "" : r2Bucket,
+		r2Prefix: publishMacosAdhoc ? "" : r2Prefix,
 		releaseTarget,
 		shouldPublish,
 		speechInput,
@@ -161,25 +183,36 @@ export function resolveDesktopReleaseConfig(request = {}) {
 	};
 }
 
+function githubLines(entries) {
+	return entries.map(([key, value]) => {
+		if (/[\r\n]/.test(String(value))) throw new Error(`${key} must not contain line breaks`);
+		return `${key}=${value}`;
+	}).join("\n");
+}
+
 /**
  * @param {ReturnType<typeof resolveDesktopReleaseConfig>} config
  */
 export function toGithubOutput(config) {
-	return [
-		`build_version=${config.buildVersion}`,
-		`channel=${config.channel}`,
-		`marketplace_repository=${config.marketplaceRepository}`,
-		`marketplace_ref=${config.marketplaceRef}`,
-		`notes=${config.notes}`,
-		`r2_bucket=${config.r2Bucket}`,
-		`r2_prefix=${config.r2Prefix}`,
-		`release_target=${config.releaseTarget}`,
-		`should_publish=${config.shouldPublish}`,
-		`speech_input=${config.speechInput}`,
-		`tenant=${config.tenant}`,
-		`update_provider=${config.updateProvider}`,
-		`update_url=${config.updateUrl}`,
-	].join("\n");
+	return githubLines([
+		["build_version", config.buildVersion],
+		["channel", config.channel],
+		["client_build_profile", config.clientBuildProfile],
+		["matrix", JSON.stringify(desktopReleaseMatrix(config))],
+		["marketplace_repository", config.marketplaceRepository],
+		["marketplace_ref", config.marketplaceRef],
+		["notes", config.notes],
+		["promotion_platforms", resolveDesktopPromotePlatforms(config.clientBuildProfile)],
+		["publish_macos_adhoc", config.publishMacosAdhoc],
+		["r2_bucket", config.r2Bucket],
+		["r2_prefix", config.r2Prefix],
+		["release_target", config.releaseTarget],
+		["should_publish", config.shouldPublish],
+		["speech_input", config.speechInput],
+		["tenant", config.tenant],
+		["update_provider", config.updateProvider],
+		["update_url", config.updateUrl],
+	]);
 }
 
 /**
@@ -198,10 +231,7 @@ export function toGithubEnv(config) {
 		["VETTA_R2_BUCKET", config.r2Bucket],
 		["VETTA_R2_PREFIX", config.r2Prefix],
 	];
-	return entries
-		.filter(([, value]) => value !== "")
-		.map(([key, value]) => `${key}=${value}`)
-		.join("\n");
+	return githubLines(entries.filter(([, value]) => value !== ""));
 }
 
 /**
@@ -211,6 +241,8 @@ export function toSummaryMarkdown(config) {
 	const rows = [
 		["build_version", config.buildVersion || "(package version)"],
 		["channel", config.channel],
+		["client_build_profile", config.clientBuildProfile],
+		["publish_macos_adhoc", String(config.publishMacosAdhoc)],
 		["marketplace_repository", config.marketplaceRepository || "(unset)"],
 		["marketplace_ref", config.marketplaceRef],
 		["tenant", config.tenant || "(unset)"],
@@ -232,11 +264,13 @@ function readRequestFromEnv(env = process.env) {
 		eventName: env.EVENT_NAME,
 		refType: env.REF_TYPE,
 		inputs: {
+			artifacts_only: env.INPUT_ARTIFACTS_ONLY,
 			build_version: env.INPUT_BUILD_VERSION,
 			channel: env.INPUT_CHANNEL,
 			marketplace_repository: env.INPUT_MARKETPLACE_REPOSITORY,
 			marketplace_ref: env.INPUT_MARKETPLACE_REF,
 			notes: env.INPUT_NOTES,
+			publish_macos_adhoc: env.INPUT_PUBLISH_MACOS_ADHOC,
 			r2_bucket: env.INPUT_R2_BUCKET,
 			r2_prefix: env.INPUT_R2_PREFIX,
 			release_target: env.INPUT_RELEASE_TARGET,
@@ -245,6 +279,7 @@ function readRequestFromEnv(env = process.env) {
 			update_url: env.INPUT_UPDATE_URL,
 		},
 		vars: {
+			VETTA_CLIENT_BUILD_PROFILE: env.VAR_CLIENT_BUILD_PROFILE,
 			VETTA_TEST_BUILD_VERSION: env.VAR_TEST_BUILD_VERSION,
 			VETTA_OPEN_MARKETPLACE_REPOSITORY: env.VAR_MARKETPLACE_REPOSITORY,
 			VETTA_OPEN_MARKETPLACE_REF: env.VAR_MARKETPLACE_REF,
@@ -267,9 +302,11 @@ function readConfigFromOutputs(env = process.env) {
 	return {
 		buildVersion: normalizeToken(env.OUTPUT_BUILD_VERSION),
 		channel: normalizeToken(env.OUTPUT_CHANNEL) || "default",
+		clientBuildProfile: resolveClientBuildProfile(env.OUTPUT_CLIENT_BUILD_PROFILE),
 		marketplaceRepository: normalizeToken(env.OUTPUT_MARKETPLACE_REPOSITORY),
 		marketplaceRef: normalizeToken(env.OUTPUT_MARKETPLACE_REF),
 		notes: normalizeToken(env.OUTPUT_NOTES),
+		publishMacosAdhoc: normalizeToken(env.OUTPUT_PUBLISH_MACOS_ADHOC) === "true",
 		r2Bucket: normalizeToken(env.OUTPUT_R2_BUCKET),
 		r2Prefix: normalizeToken(env.OUTPUT_R2_PREFIX),
 		releaseTarget: normalizeToken(env.OUTPUT_RELEASE_TARGET) || "github",
@@ -288,6 +325,13 @@ function main(argv = process.argv.slice(2), env = process.env, io = console) {
 	const summary = argv.includes("--summary");
 	const config = fromOutputs ? readConfigFromOutputs(env) : resolveDesktopReleaseConfig(readRequestFromEnv(env));
 
+	if (argv.includes("--promotion-output")) {
+		io.log(githubLines([
+			["channel", config.channel],
+			["platforms", resolveDesktopPromotePlatforms(config.clientBuildProfile, env.INPUT_PROMOTE_PLATFORMS)],
+		]));
+		return;
+	}
 	if (exportEnv) {
 		const text = toGithubEnv(config);
 		if (text) io.log(text);

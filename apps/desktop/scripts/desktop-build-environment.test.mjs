@@ -111,7 +111,7 @@ test("rejects partial macOS signing credentials and supports signed local iterat
 			APPLE_TEAM_ID: "TEAM123",
 			VETTA_SKIP_NOTARIZE: "1",
 		}),
-		{ enabled: true, notarize: false, teamId: "TEAM123" },
+		{ mode: "developer-id", notarize: false, teamId: "TEAM123" },
 	);
 });
 
@@ -132,6 +132,56 @@ test("requires notarization when macOS signature verification is mandatory", () 
 			}),
 		/requires macOS signing and notarization/,
 	);
+});
+
+test("allows fork builds to opt into macOS ad-hoc signing without Apple credentials", () => {
+	const env = createOpenSourceBuildEnvironment({
+		VETTA_MAC_SIGNING_MODE: "adhoc",
+		VETTA_UPDATE_GITHUB_OWNER: "example",
+		VETTA_UPDATE_GITHUB_REPO: "example-desktop",
+	});
+	const config = validateDesktopBuildEnvironment({ env, platform: "darwin", arch: "arm64" });
+	assert.deepEqual(config.macSigning, { mode: "adhoc", notarize: false });
+	assert.deepEqual(config.platformTags, ["darwin-arm64"]);
+	assert.equal(config.updateConfig.owner, "example");
+	assert.equal(config.updateConfig.repo, "example-desktop");
+
+	assert.throws(
+		() => validateDesktopBuildEnvironment({ env: { ...env, VETTA_REQUIRE_MAC_SIGNATURE: "1" }, platform: "darwin", arch: "arm64" }),
+		/requires macOS signing and notarization/,
+	);
+	assert.throws(
+		() => validateDesktopBuildEnvironment({ env, platform: "linux", arch: "x64" }),
+		/requires a macOS host and a single macOS target/,
+	);
+});
+
+test("rejects ambiguous ad-hoc signing requests without printing credential values", () => {
+	const env = { VETTA_MAC_SIGNING_MODE: "adhoc" };
+	assert.throws(() => resolveMacSigningConfig({ ...env, APPLE_API_KEY: "do-not-print" }), (error) => {
+		assert.match(error.message, /conflicts with macOS signing credentials/);
+		assert.doesNotMatch(error.message, /do-not-print/);
+		return true;
+	});
+	assert.throws(() => resolveMacSigningConfig({ ...env, VETTA_SKIP_NOTARIZE: "1" }), /requires macOS signing credentials/);
+	assert.throws(() => resolveMacSigningConfig({ VETTA_MAC_SIGNING_MODE: "unknown" }), /must be "adhoc" or unset/);
+});
+
+test("retains notarized Developer ID builds for formal macOS releases", () => {
+	const config = validateDesktopBuildEnvironment({
+		env: createOpenSourceBuildEnvironment({
+			CSC_NAME: "Developer ID",
+			APPLE_TEAM_ID: "TEAM123",
+			APPLE_API_KEY: "mock-key-file",
+			APPLE_API_KEY_ID: "mock-key-id",
+			APPLE_API_ISSUER: "mock-issuer",
+			VETTA_REQUIRE_MAC_SIGNATURE: "1",
+		}),
+		platform: "darwin",
+		arch: "x64",
+	});
+	assert.deepEqual(config.macSigning, { mode: "developer-id", notarize: true, teamId: "TEAM123" });
+	assert.deepEqual(resolveMacSigningConfig({}), { mode: "unsigned", notarize: false });
 });
 
 test("rejects removed PostHog and Sentry settings without exposing values", () => {

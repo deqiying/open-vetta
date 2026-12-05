@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { validateDesktopBuildEnvironment } from "./desktop-build-environment.mjs";
 import { LINUX_PACKAGE_METADATA, LINUX_RELEASE_TARGETS } from "./linux-packaging-contract.mjs";
+import { resolveMacPackagingConfig } from "./mac-packaging-contract.mjs";
 import {
 	resolveDefaultTargets,
+	resolveElectronBuilderArtifactOptions,
 	resolveElectronBuilderPublishMode,
 	resolveElectronBuilderTargets,
 } from "./run-electron-builder.js";
@@ -21,6 +24,49 @@ test("Linux release builds AppImage, Debian, and RPM artifacts together", () => 
 test("electron-builder never publishes unless the caller explicitly opts in", () => {
 	assert.equal(resolveElectronBuilderPublishMode(undefined), "never");
 	assert.equal(resolveElectronBuilderPublishMode("always"), "always");
+});
+
+test("turns the ad-hoc build request into a signed manual-update DMG with no update metadata", () => {
+	const { macSigning, updateConfig } = validateDesktopBuildEnvironment({
+		env: { VETTA_MAC_SIGNING_MODE: "adhoc" },
+		platform: "darwin",
+		arch: "arm64",
+	});
+	const config = resolveMacPackagingConfig(macSigning, updateConfig, "/staging/repair.app");
+	assert.deepEqual(config.mac, { target: ["dmg"], identity: "-", notarize: false, hardenedRuntime: false });
+	assert.equal(config.publish, null);
+	assert.equal(config.dmg.writeUpdateInfo, false);
+	assert.equal(config.includeRepairHelper, false);
+	assert.deepEqual(config.dmg.contents.map(({ type, path }) => [type, path]), [
+		["file", undefined],
+		["link", "/Applications"],
+	]);
+
+	const request = { config, platform: "mac", archs: ["arm64"], targets: [] };
+	assert.deepEqual(resolveElectronBuilderArtifactOptions(request), { targets: ["dmg"], publishMode: "never" });
+	assert.throws(() => resolveElectronBuilderArtifactOptions({ ...request, targets: ["dmg", "zip"] }), /only supports the dmg target/);
+	assert.throws(() => resolveElectronBuilderArtifactOptions({ ...request, publish: "always" }), /--publish=never/);
+	assert.throws(() => resolveElectronBuilderArtifactOptions({ ...request, archs: ["arm64", "x64"] }), /requires a single arm64 or x64/);
+	assert.throws(
+		() => resolveElectronBuilderArtifactOptions({ ...request, config: { ...config, publish: [] } }),
+		/requires disabled update metadata/,
+	);
+});
+
+test("keeps official Mac update outputs and the unsigned DMG helper layout unchanged", () => {
+	const provider = { provider: "github", owner: "example", repo: "desktop" };
+	const signed = resolveMacPackagingConfig({ mode: "developer-id", notarize: true }, provider, "/staging/repair.app");
+	assert.deepEqual(signed.publish, [provider]);
+	assert.deepEqual(signed.mac.target, ["dmg", "zip"]);
+	assert.equal(signed.mac.identity, undefined);
+	assert.equal(signed.mac.notarize, true);
+	assert.equal(signed.mac.hardenedRuntime, true);
+	assert.equal(signed.dmg.writeUpdateInfo, undefined);
+	assert.equal(signed.includeRepairHelper, false);
+	const unsigned = resolveMacPackagingConfig({ mode: "unsigned" }, provider, "/staging/repair.app");
+	assert.equal(unsigned.mac.identity, null);
+	assert.equal(unsigned.includeRepairHelper, true);
+	assert.equal(unsigned.dmg.contents[2].path, "/staging/repair.app");
 });
 
 test("Windows release builds Inno, MSI, and ZIP without exposing Inno to electron-builder", () => {

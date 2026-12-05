@@ -113,10 +113,11 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 | --- | --- |
 | `VETTA_UPDATE_PROVIDER` | `github` for official releases, `generic` for your own feed |
 | `VETTA_UPDATE_URL` | For `generic`: R2, self-hosted object storage, or any static HTTP/CDN root |
-| `VETTA_UPDATE_GITHUB_OWNER` · `VETTA_UPDATE_GITHUB_REPO` | For `github` |
+| `VETTA_UPDATE_GITHUB_OWNER` · `VETTA_UPDATE_GITHUB_REPO` | Repository coordinates for GitHub updates and the in-app releases link. Actions uses the current repository by default. |
 | `VETTA_R2_BUCKET` · `VETTA_R2_PREFIX` | R2 upload target, used only by `publish:updates:r2` |
 
-The update source is build configuration and is independent of the operating system; switching providers requires no client code changes. Platform details: [macOS](./macos-auto-update.md), [Windows](./windows-auto-update.md).
+The update source is build configuration; switching providers requires no client code changes. A macOS ad-hoc build has no automatic update configuration. Its **View releases** action opens the build repository's GitHub Releases page.
+An existing Windows install that still points upstream needs a manual install of a stable package from the fork before it can receive fork updates. Platform details: [macOS](./macos-auto-update.md), [Windows](./windows-auto-update.md).
 
 ### Observability
 
@@ -136,7 +137,8 @@ The update source is build configuration and is independent of the operating sys
 - **Cloudflare R2 upload credentials**: `VETTA_R2_ACCOUNT_ID`, `VETTA_R2_ACCESS_KEY_ID`, `VETTA_R2_SECRET_ACCESS_KEY`
 - **macOS signing and notarization**: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_API_*`
   CI variants: `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
-  Set none of them and you get an unsigned package; to sign, all of them are required. See [apple-code-signing.md](../deploy/apple-code-signing.md)
+  Developer ID signing and notarization require the applicable credentials; see [Apple code signing](../deploy/apple-code-signing.md).
+  With no Apple credentials, explicitly set `VETTA_MAC_SIGNING_MODE=adhoc` for a manual-install DMG. This mode does not notarize the app and cannot be combined with production-signature requirements or Apple signing credentials.
 - **Langfuse**: `LANGFUSE_SECRET_KEY`
 
 `VETTA_REQUIRE_MAC_SIGNATURE=1` is only used by the macOS CI artifact verification step; it is not client configuration.
@@ -156,7 +158,8 @@ The `VETTA_OPEN_MARKETPLACE_REPOSITORY` Variable declares the built-in GitHub so
 To include the official source in a distribution, set the Variable to
 `https://github.com/openvetta/vetta-official-marketplace`; no code changes are needed.
 
-**A fork with no Variables set produces a shippable build.** Official releases put these on Settings → Environments → `desktop-production` → Environment variables (credentials stay in Environment secrets):
+**A fork with no `VETTA_CLIENT_BUILD_PROFILE` repository variable uses `desktop-only`.** Windows can ship stable releases; macOS builds are ad-hoc packages for manual installation. Linux installers and mobile application builds are paused. Set the repository variable to `full` to restore all platforms.
+Stable GitHub builds use the current repository for updates. Release configuration can still be set in Settings → Environments → `desktop-production` → Environment variables (credentials stay in Environment secrets):
 
 ```
 VETTA_RELEASE_TARGET = github
@@ -167,6 +170,6 @@ Optional: `VETTA_UPDATE_URL_TEST` / `VETTA_R2_PREFIX_TEST` (and `_STABLE`). Choo
 
 The form can override the tenant, speech input, publish target, and channel. **Do not type R2 keys, certificates, or DSNs into the form** — those stay in Secrets.
 
-The release matrix waits for a dedicated quality job first: the root `bun run check`, quality-script tests, and Desktop packaging contract tests must pass before any platform build starts. Each platform then verifies updater metadata, hashes, blockmaps, and installable contents.
+A `v*` tag matching the Desktop version, or a manual run that resolves to channel `stable` or `test`, enters the release path. To verify builds without publishing, enable `artifacts_only`: it uploads only Actions Artifacts regardless of the repository's default channel. To publish both ad-hoc DMGs, instead enable `publish_macos_adhoc`. This creates a separate, non-Latest GitHub pre-release with no updater metadata. Leave `channel` at `default` when enabling either switch.
 
-`workflow_dispatch` only builds and keeps an Actions artifact, and prints the resolved config on the job summary; it does not verify a live update feed. Only a release tag matching the `package.json` version publishes to R2 / GitHub Releases. After publishing, the workflow checks `latest.yml`, `latest-mac.yml`, `latest-linux.yml`, and every referenced artifact through the public URL. The form is visible only after this workflow exists on the repository default branch.
+The release matrix starts after the quality job passes. A macOS ad-hoc build verifies the app signature and architecture from the final DMG; official macOS signing and notarization requirements are unchanged. The form appears after the workflow exists on the default branch. See the [release workflow guide](./release-ci.md).

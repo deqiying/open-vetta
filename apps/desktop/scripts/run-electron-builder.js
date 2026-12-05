@@ -1,9 +1,10 @@
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LINUX_RELEASE_TARGETS } from "./linux-packaging-contract.mjs";
+import { resolveMacReleaseTargets } from "./mac-packaging-contract.mjs";
 import { WINDOWS_RELEASE_TARGETS } from "./windows-packaging-contract.mjs";
 
 const buildStageDir = join(tmpdir(), "vetta-desktop-build");
@@ -26,11 +27,11 @@ const archArgMap = {
 
 const defaultTargetsByPlatform = {
 	linux: LINUX_RELEASE_TARGETS,
-	mac: ["dmg", "zip"],
 	win: WINDOWS_RELEASE_TARGETS,
 };
 
-export function resolveDefaultTargets(platform) {
+export function resolveDefaultTargets(platform, macAdhoc = false) {
+	if (platform === "mac") return resolveMacReleaseTargets(macAdhoc);
 	const targets = defaultTargetsByPlatform[platform];
 	if (!targets) throw new Error(`Unsupported desktop build platform: ${platform}`);
 	return [...targets];
@@ -147,6 +148,25 @@ export function resolveElectronBuilderPublishMode(explicitMode) {
 	return publishMode;
 }
 
+export function resolveElectronBuilderArtifactOptions({ config, platform, archs, targets, publish }) {
+	// Use the staged identity, including when prepare-pack loaded it from a build .env file.
+	const macAdhoc = config.mac?.identity === "-";
+	const selectedTargets = targets.length > 0 ? targets : resolveDefaultTargets(platform, macAdhoc);
+	const publishMode = resolveElectronBuilderPublishMode(publish);
+	if (macAdhoc) {
+		if (platform !== "mac" || archs.length !== 1 || !["arm64", "x64"].includes(archs[0])) {
+			throw new Error("macOS ad-hoc packaging requires a single arm64 or x64 Mac target.");
+		}
+		if (selectedTargets.length !== 1 || selectedTargets[0] !== "dmg" || publishMode !== "never") {
+			throw new Error("macOS ad-hoc packaging only supports the dmg target with --publish=never.");
+		}
+		if (config.publish !== null || config.dmg?.writeUpdateInfo !== false) {
+			throw new Error("macOS ad-hoc packaging requires disabled update metadata in the staged config.");
+		}
+	}
+	return { targets: selectedTargets, publishMode };
+}
+
 function main() {
 	assertBuildStageExists();
 	const cliOptions = parseCliOptions(process.argv.slice(2));
@@ -161,7 +181,11 @@ function main() {
 		assertLinuxSandboxBinaries(archs);
 	}
 
-	const targets = cliOptions.targets.length > 0 ? cliOptions.targets : resolveDefaultTargets(platform);
+	const config = JSON.parse(readFileSync(builderConfigPath, "utf8"));
+	if (process.env.VETTA_MAC_SIGNING_MODE?.trim() === "adhoc" && config.mac?.identity !== "-") {
+		throw new Error("The staged config is not set up for macOS ad-hoc signing. Run prepare:desktop-pack again.");
+	}
+	const { targets, publishMode } = resolveElectronBuilderArtifactOptions({ ...cliOptions, config, platform, archs });
 	const { targets: electronBuilderTargets, usesInno } = resolveElectronBuilderTargets(platform, targets);
 	if (usesInno && process.platform !== "win32") {
 		throw new Error("The inno target requires a Windows build host.");
@@ -169,7 +193,6 @@ function main() {
 	if (usesInno && cliOptions.publish) {
 		throw new Error("The inno target creates custom artifacts; publish them through the release workflow.");
 	}
-	const publishMode = resolveElectronBuilderPublishMode(cliOptions.publish);
 	const args = [
 		"electron-builder",
 		`--project=${buildStageDir}`,

@@ -9,6 +9,7 @@ import { DESKTOP_BUILD_OUTPUTS, VETTA_PLUGIN_FILE_ASSOCIATION } from "./desktop-
 import { LINUX_PACKAGE_METADATA, LINUX_RELEASE_TARGETS } from "./linux-packaging-contract.mjs";
 import { loadBuildEnv } from "./load-build-env.mjs";
 import { resolveInstalledPackageRoot } from "./installed-package-root.mjs";
+import { resolveMacPackagingConfig } from "./mac-packaging-contract.mjs";
 import { resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
 import { resolveReleaseInfo } from "./resolve-release-info.mjs";
 import { prepareSpeechModels, SPEECH_MODEL_RESOURCE_ROOT } from "./fetch-speech-models.mjs";
@@ -33,6 +34,11 @@ const macSigning = buildEnvironment.macSigning;
 
 const projectRoot = join(import.meta.dirname, "..");
 const buildStageDir = join(tmpdir(), "vetta-desktop-build");
+const macPackaging = resolveMacPackagingConfig(
+	macSigning,
+	updatePublishConfig,
+	join(buildStageDir, "build", "修复已损坏.app"),
+);
 const imGatewayDir = join(projectRoot, "..", "im-gateway");
 const imGatewayDistDir = join(imGatewayDir, "dist");
 const codingAgentDir = join(projectRoot, "..", "..", "packages", "coding-agent");
@@ -144,8 +150,10 @@ console.log(
 );
 
 // 签名配置已经由统一构建环境检查解析；这里仅负责把结果映射到 builder 配置。
-if (!macSigning.enabled) {
+if (macSigning.mode === "unsigned") {
 	console.log("[prepare-pack] macOS 签名凭据未配置，产出未签名包");
+} else if (macSigning.mode === "adhoc") {
+	console.log("[prepare-pack] macOS ad-hoc 签名，产出仅可手动更新的 DMG");
 } else if (macSigning.notarize) {
 	console.log(`[prepare-pack] macOS 签名与公证已启用（team=${macSigning.teamId}）`);
 } else {
@@ -302,11 +310,11 @@ for (const { source, target } of DESKTOP_BUILD_OUTPUTS) {
 
 // macOS DMG: 生成背景图（写入 repo build/，下面 cpSync 会一并带到 staging）。
 // 仅 darwin host 跑；非 darwin 上即使存在 mac target，也不会真正出 dmg。
-// 签名构建没有「已损坏」问题，不带修复助手，背景图退回两图标版式。
+// 未签名构建保留修复助手；ad-hoc 和 Developer ID 都使用两图标版式。
 if (process.platform === "darwin") {
 	execFileSync(
 		"node",
-		[join(import.meta.dirname, "generate-dmg-background.js"), ...(macSigning.enabled ? ["--two-icons"] : [])],
+		[join(import.meta.dirname, "generate-dmg-background.js"), ...(macPackaging.includeRepairHelper ? [] : ["--two-icons"])],
 		{ stdio: "inherit" },
 	);
 }
@@ -314,9 +322,8 @@ if (process.platform === "darwin") {
 // Copy icons
 cpSync(join(projectRoot, "build"), join(buildStageDir, "build"), { recursive: true });
 
-// macOS DMG: 编译「修复已损坏.app」直接落到 staging build/，由下面 dmg.contents 引用。
-// 仅未签名构建需要；签名+公证后 quarantine 不再拦截，且该 helper 自身未签名会拖累公证。
-if (process.platform === "darwin" && !macSigning.enabled) {
+// macOS DMG: 只为未签名布局生成「修复已损坏.app」，由 dmg.contents 引用。
+if (process.platform === "darwin" && macPackaging.includeRepairHelper) {
 	execFileSync(
 		"node",
 		[join(import.meta.dirname, "build-mac-repair-helper.js"), join(buildStageDir, "build")],
@@ -752,7 +759,7 @@ const builderConfig = {
 	electronVersion,
 	electronLanguages: ["zh-CN", "en-US"],
 	npmRebuild: false,
-	...(updatePublishConfig ? { publish: [updatePublishConfig] } : {}),
+	publish: macPackaging.publish,
 	...(releaseInfo ? { releaseInfo } : {}),
 	files: ["**/*", ...extraResources.map(({ from }) => `!${from}/**/*`)],
 	protocols: {
@@ -761,31 +768,11 @@ const builderConfig = {
 	},
 	fileAssociations: [VETTA_PLUGIN_FILE_ASSOCIATION],
 	mac: {
-		target: ["dmg", "zip"],
+		...macPackaging.mac,
 		category: "public.app-category.productivity",
 		// .icon 是 Icon Composer 产物：打包时 actool 编出 Assets.car，由系统绘制 macOS 26 的玻璃高光与遮罩，
 		// 同时生成 icns 给旧系统兜底。需要 Xcode 26+。
 		icon: "build/icon.icon",
-		// 签名/公证开关由 resolveMacSigning() 按环境变量决定（见
-		// docs/deploy/apple-code-signing.md）：凭据齐全 → Developer ID 签名 +
-		// hardened runtime + 公证；一个都不设 → 维持未签名产物，配套 DMG 里的
-		// 「修复已损坏.app」。签名身份由 electron-builder 从 CSC_LINK / CSC_NAME
-		// 自动发现，因此签名分支不写 identity。
-		...(macSigning.enabled
-			? {
-					hardenedRuntime: true,
-					gatekeeperAssess: false,
-					entitlements: "build/entitlements.mac.plist",
-					entitlementsInherit: "build/entitlements.mac.inherit.plist",
-					// electron-builder 26 起 notarize 只接受布尔值，团队与密钥
-					// 一律从 APPLE_TEAM_ID / APPLE_API_* 环境变量读取。
-					notarize: macSigning.notarize,
-				}
-			: {
-					identity: null,
-					notarize: false,
-					hardenedRuntime: false,
-				}),
 		// 用户的本地模型（Ollama / LM Studio / vLLM 等）通常监听在局域网
 		// 明文 HTTP（http://192.168.x.x:port）。macOS 14+ 的 TCC 与 ATS 默认
 		// 会静默拦截这种请求，表现为 Finder 双击启动后随机出现 "Connection
@@ -807,25 +794,12 @@ const builderConfig = {
 	// 坐标以 @1x 660×440 为准；背景图 build/background.png 与 build/background@2x.png
 	// 由 scripts/generate-dmg-background.js 在 prebuild 阶段生成（两种版式的图标
 	// 位置必须与那里的 ICON_CENTERS_X_2X 对齐）。
-	// 未签名构建为三图标：多出的「修复已损坏.app」由 scripts/build-mac-repair-helper.js
-	// osacompile 生成，用户首次需 control-click → 「打开」绕过 Gatekeeper，
-	// 之后弹原生密码框对 /Applications/Vetta.app 执行 xattr -dr com.apple.quarantine。
-	// 签名+公证构建不存在「已损坏」问题，退回两图标常规版式。
 	dmg: {
+		...macPackaging.dmg,
 		background: "build/background.png",
 		window: { width: 660, height: 440 },
 		iconSize: 100,
 		iconTextSize: 12,
-		contents: macSigning.enabled
-			? [
-					{ x: 180, y: 200, type: "file" }, // Vetta.app（electron-builder 自动填入产物路径）
-					{ x: 480, y: 200, type: "link", path: "/Applications" },
-				]
-			: [
-					{ x: 100, y: 200, type: "file" },
-					{ x: 330, y: 200, type: "link", path: "/Applications" },
-					{ x: 560, y: 200, type: "file", path: join(buildStageDir, "build", "修复已损坏.app") },
-				],
 	},
 	win: {
 		target: ["dir"],

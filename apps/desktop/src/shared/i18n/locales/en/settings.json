@@ -1427,6 +1427,8 @@
   "updaterChecking": "Checking...",
   "appVersion": "Current Version",
   "updaterExternallyManaged": "Update Vetta {{version}} through the same channel you installed it from.",
+  "updaterManualUpdate": "Download updates manually from the releases page (current version {{version}}).",
+  "updaterViewReleases": "View Releases",
   "updaterIdle": "Already on the latest version ({{version}})",
   "updaterCheck": "Check for Updates",
   "updaterCheckingBtn": "Checking...",

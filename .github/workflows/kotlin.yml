@@ -42,11 +42,13 @@ jobs:
         run: bash ./gradlew --no-daemon :shared:testAndroidHostTest
 
       - name: Assemble Android debug app
+        if: vars.VETTA_CLIENT_BUILD_PROFILE == 'full'
         run: bash ./gradlew --no-daemon :androidApp:assembleDebug
 
       # The device tests run in their own job on an emulator; compiling them here reports a
       # broken test within minutes instead of after the emulator boots.
       - name: Compile device tests
+        if: vars.VETTA_CLIENT_BUILD_PROFILE == 'full'
         run: bash ./gradlew --no-daemon :shared:compileAndroidDeviceTest
 
       - name: Upload host test reports
@@ -59,6 +61,7 @@ jobs:
 
   device-tests:
     name: Android device tests (emulator)
+    if: vars.VETTA_CLIENT_BUILD_PROFILE == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:

@@ -1,6 +1,7 @@
 # macOS 自动更新、R2 发版与排障
 
-本文是 Vetta Desktop macOS 更新链路的维护手册，与 [`windows-auto-update.md`](./windows-auto-update.md) 平行。两端共用同一套更新源配置、发布脚本、状态机和 CI 编排；差异集中在安装机制与产物形态，本文只展开 macOS 侧。
+本文说明采用 Developer ID 签名并公证的 Vetta Desktop macOS 版本如何自动更新，与 [Windows 自动更新](./windows-auto-update.md) 平行。
+默认临时构建的 macOS ad-hoc 自用 DMG **不参与自动更新**，请从设置的「查看发布版本」打开 GitHub Releases，再下载新版手动替换。参见[发版下载与失败恢复](./release-ci.md)。
 
 ## 1. 当前结论
 
