@@ -615,6 +615,34 @@ describe("affected package selection", () => {
 		});
 	});
 
+	it("runs both profile contracts when the shared build profile resolver changes", () => {
+		const plan = createImpactTestPlan(["scripts/release/client-build-profile.mjs"]);
+		expect(plan).toMatchObject({
+			qualityTests: [
+				"scripts/quality/client-build-profile-workflows.test.mjs",
+				"scripts/quality/desktop-release-workflow.test.mjs",
+				"scripts/release/resolve-desktop-release-config.test.mjs",
+			],
+			runQuality: true,
+			selectionErrors: [],
+			targets: [],
+		});
+	});
+
+	it("runs macOS packaging contracts in Node rather than the desktop Vitest project", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/scripts/mac-packaging-contract.mjs",
+			"apps/desktop/scripts/desktop-build-environment.test.mjs",
+			"apps/desktop/scripts/verify-mac-adhoc-dmg.node-test.mjs",
+		]);
+		expect(plan).toMatchObject({
+			qualityTests: ["scripts/quality/desktop-mac-packaging.test.mjs"],
+			runQuality: true,
+			selectionErrors: [],
+			targets: [],
+		});
+	});
+
 	it("routes changed plugin manifests to repository manifest contract tests", () => {
 		const plan = createImpactTestPlan(["packages/plugins/externals/chinese-chess/plugin.json"]);
 		expect(plan.targets).toEqual([]);

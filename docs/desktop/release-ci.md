@@ -2,10 +2,31 @@
 
 实现入口：[desktop-release.yml](../../.github/workflows/desktop-release.yml)。
 
+## 默认构建范围与手动入口
+
+仓库的 Actions Variable `VETTA_CLIENT_BUILD_PROFILE` 不设置或设为 `desktop-only` 时，启用临时模式：
+
+| 入口 | 构建平台 | 下载位置 |
+| --- | --- | --- |
+| 手动勾选 `artifacts_only` | Windows x64 / ARM64 和 macOS ARM64 / x64 | 本次 Actions 运行的 Artifacts，不创建 Release |
+| 手动勾选 `publish_macos_adhoc` | macOS ARM64 / x64 | 两个 DMG 验签成功后，发布到 `macos-adhoc-<版本>-<run_id>` 的 GitHub Pre-release，不设为 Latest |
+| `stable` 或匹配桌面版本的 `v*` tag | Windows x64 / ARM64 | 正式 `v<版本>` Release；两架构都成功后才上线 `latest.yml` |
+| `test` | Windows x64 / ARM64 | R2 测试渠道 |
+
+两个手动开关不可同时选择，开启其一时 `channel` 留 `default`，不会被仓库的发布通道变量覆盖。首次验收请选择 `artifacts_only`，确认产物无误后再运行发布入口。
+Windows 正式发布到当前仓库时，手动选 `channel=stable`、`release_target=github`，不勾两个手动开关；正式发布前须定稿当前版本的双语发布说明。Windows GitHub 发布和 Mac 自用 GitHub Pre-release 都使用工作流自带的 `GITHUB_TOKEN`，不需要配置 Apple、Android 或 R2 Secrets。
+
+Mac Pre-release 只包含两个 DMG；DMG 内的 App 已 ad-hoc 签名但未公证，不使用自动更新。安装后在设置选择「查看发布版本」，从当前构建仓库的 Releases 下载新版手动替换。
+从 GitHub 下载的 DMG 首次安装仍可能被 Gatekeeper 拦下；确认是自己构建的文件后再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)单独允许。
+若发布任务在创建专用 tag 后失败，先检查该 tag 对应的 Release 或 draft 是否已存在。重跑同一运行不会覆盖已有 tag 或资产；需要另发时重新手动运行，使用新的运行 ID。
+
+需要恢复 Linux、Android、iOS 及正式 macOS 构建时，先准备对应签名凭据，再到仓库 **Settings → Secrets and variables → Actions → Variables** 将 `VETTA_CLIENT_BUILD_PROFILE` 设为 `full`。
+临时模式保留 Android host 测试、VettaKit 与桌面互操作检查；不构建 APK 或 iOS 模拟器 App。详见[范围与验收](./temporary-desktop-build-plan.md)。
+
 ## 各平台构建完即发布安装包，全部成功后自动上线更新清单
 
-流水线先执行 `prepare` → `quality`，再并行构建 `build <platform>` 与正式渠道的 `android`。
-桌面全部平台成功后执行 `promote`；Android 独立发布，不参与桌面更新清单上线的门禁。每个桌面平台构建成功后在同一个任务里：
+正式和测试发布先执行 `prepare` → `quality`，再并行构建所选桌面平台；`full` 的非 test 正式发布同时构建 `android`。
+本次所选的桌面平台全部成功后才上线更新清单；Android 独立发布，不参与这一门禁。每个桌面平台构建成功后在同一个任务里：
 
 1. 校验更新清单与安装包（`verify-update-artifacts`，macOS 含签名与公证）；Windows 的校验会真实安装一遍，发版跳过。
 2. 上传 Actions 制品 `desktop-<platform>`（安装包、blockmap 与 `latest*.yml`，保留 30 天）。
@@ -14,15 +35,15 @@
 4. 非 test 渠道：第一个完成的平台创建 GitHub Release（正文取发布说明），其余平台追加安装包与 blockmap；
    不上传 `latest*.yml`。
 
-因此不再等四个平台全部完成才开始发布，Release 页面会随各平台完成逐步补齐，刚创建时只有先完成的平台的安装包。
+Release 页面会随各平台完成逐步补齐，刚创建时只有先完成的平台的安装包。
 
-R2 目标在**全部平台构建成功后**由 `promote` 任务自动调用 desktop-promote 上线清单，用户从这时开始收到新版本：
+R2 目标在**所选桌面平台全部构建成功后**由 `promote` 任务自动调用 desktop-promote 上线清单，用户从这时开始收到新版本：
 
 - 任一平台失败时 `promote` 跳过，线上清单保持旧版本；修好后在原运行里 **Re-run failed jobs**，
   失败的平台和 `promote` 会一起重跑。也可以先手动运行 desktop-promote，只上线已经成功的平台。
 - 手动发版（`workflow_dispatch`）可取消勾选 `auto_promote`，构建完只暂存清单，之后再手动上线。
-- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：全部平台成功后由 `publish-github-metadata` 合并 macOS 清单，
-  并把 `latest*.yml` 上传到 `v<版本>` 的 Release。清单在安装包之后上传，之前 Release 里没有清单，客户端读不到半成品。
+- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：所选桌面平台都成功后由 `publish-github-metadata` 合并并上传清单到 `v<版本>` 的 Release。
+  `desktop-only` 只上传双架构 Windows 的 `latest.yml`，`full` 继续上传全平台清单。清单在安装包之后上传，客户端读不到半成品。
 
 ### 从商业版（R2）迁移到开源版（GitHub）
 
@@ -39,7 +60,7 @@ R2 目标在**全部平台构建成功后**由 `promote` 任务自动调用 desk
 | --- | --- |
 | `version` | 要上线的版本，如 `0.5.60` |
 | `channel` | `stable`、`test` 或 `default`（沿用仓库变量 `VETTA_RELEASE_CHANNEL`），决定 R2 目录与更新地址，解析规则与发版相同 |
-| `platforms` | 默认 `windows,mac,linux`；只写部分平台时，其余平台的线上清单保持不变 |
+| `platforms` | 默认按构建范围选择：`desktop-only` 只允许 `windows`，`full` 默认 `windows,mac,linux`；未选择的平台保留旧清单 |
 | `dry_run` | 只校验不发布，可先勾选跑一次看结果 |
 
 [desktop-promote](../../.github/workflows/desktop-promote.yml) 依次：
@@ -58,7 +79,7 @@ R2 目标在**全部平台构建成功后**由 `promote` 任务自动调用 desk
 
 ## 同期 Android APK
 
-正式桌面发版（匹配桌面版本的 `v*` tag，或会发布的非 test 手动发版）会从同一提交构建 Android Release APK。
+仅在 `full` 模式下，正式桌面发版（匹配桌面版本的 `v*` tag，或会发布的非 test 手动发版）才从同一提交构建 Android Release APK。
 运行 Android host tests 后，核对 APK 的应用 ID、Release 构建类型及 Android 自己的版本名与版本代码，并使用 `apksigner` 验证签名。
 只构建 `gradle.properties` 中 `vettaAndroidAbi=arm64-v8a` 指定的 64 位 ARM APK，
 以 `Vetta-arm64-v8a.apk` 上传到同一个 GitHub Release，文件名不附桌面版本或 `android`。
@@ -93,8 +114,8 @@ Android 任务失败不影响已成功的桌面平台发布或桌面更新清单
 
 ## 哪一步失败，就重跑哪一步
 
-在原来的 Actions 运行页面选择 **Re-run jobs → Re-run failed jobs**，不要重新 Run workflow，
-也不要为重试删除或重推 tag。修复源码需要新提交和新的运行；重跑旧运行仍使用原来的提交和工作流定义。
+通常在原来的 Actions 运行页面选择 **Re-run jobs → Re-run failed jobs**，不要为重试删除或重推 tag。
+Mac Pre-release 若已创建专用 tag，按本文首节的说明处理。修复源码需要新提交和新的运行；重跑旧运行仍使用原来的提交和工作流定义。
 
 | 失败位置 | 重跑时执行什么 |
 | --- | --- |

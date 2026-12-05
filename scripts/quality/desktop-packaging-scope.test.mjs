@@ -16,6 +16,11 @@ describe("Desktop packaging risk classification", () => {
 		expect(result.reasons).toHaveLength(7);
 	});
 
+	it("treats changes to the selected smoke platforms as packaging-sensitive", () => {
+		const paths = ["scripts/quality/resolve-client-check-matrix.mjs", "scripts/release/client-build-profile.mjs"];
+		expect(classifyDesktopPackagingRisk(paths)).toEqual({ packagedSmokeRequired: true, reasons: paths });
+	});
+
 	it("does not require packaged smoke for unrelated renderer work", () => {
 		const result = classifyDesktopPackagingRisk(["apps/desktop/src/renderer/domains/conversation/ChatPage.tsx"]);
 		expect(result).toEqual({ packagedSmokeRequired: false, reasons: [] });

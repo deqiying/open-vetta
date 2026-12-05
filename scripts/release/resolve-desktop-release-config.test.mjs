@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	firstExplicit,
@@ -6,6 +8,113 @@ import {
 	toGithubEnv,
 	toGithubOutput,
 } from "./resolve-desktop-release-config.mjs";
+
+const WINDOWS_IDS = ["windows", "windows-arm64"];
+const MAC_IDS = ["macos-arm64", "macos-x64"];
+
+function workflowOutput(env, mode = "--github-output") {
+	return spawnSync(process.execPath, [join(import.meta.dirname, "resolve-desktop-release-config.mjs"), mode], {
+		encoding: "utf8",
+		env,
+	});
+}
+
+function successfulOutputs(result) {
+	expect(result.status, result.stderr).toBe(0);
+	return Object.fromEntries(result.stdout.trimEnd().split("\n").map((line) => {
+		const separator = line.indexOf("=");
+		return [line.slice(0, separator), line.slice(separator + 1)];
+	}));
+}
+
+function matrixFrom(outputs) {
+	return JSON.parse(outputs.matrix).include;
+}
+
+const ids = (outputs) => matrixFrom(outputs).map((entry) => entry.platform);
+
+describe("GitHub Actions release and promotion inputs", () => {
+	it("runs both Windows and both ad-hoc macOS architectures as artifacts by default", () => {
+		const outputs = successfulOutputs(workflowOutput({ EVENT_NAME: "workflow_dispatch" }));
+		expect(outputs).toMatchObject({
+			client_build_profile: "desktop-only", should_publish: "false", publish_macos_adhoc: "false",
+		});
+		expect(ids(outputs)).toEqual([...WINDOWS_IDS, ...MAC_IDS]);
+		expect(matrixFrom(outputs).map((entry) => entry.macSigningMode)).toEqual(["", "", "adhoc", "adhoc"]);
+	});
+
+	it.each(["stable", "test"])("artifacts_only overrides the repository %s channel without a test-version override", (channel) => {
+		const outputs = successfulOutputs(workflowOutput({
+			EVENT_NAME: "workflow_dispatch", INPUT_ARTIFACTS_ONLY: "true", INPUT_CHANNEL: "default",
+			VAR_RELEASE_CHANNEL: channel, VAR_RELEASE_TARGET: "r2", VAR_TEST_BUILD_VERSION: "9.9.9",
+		}));
+		expect(outputs).toMatchObject({
+			channel: "default", should_publish: "false", publish_macos_adhoc: "false", build_version: "",
+		});
+		expect(ids(outputs)).toEqual([...WINDOWS_IDS, ...MAC_IDS]);
+	});
+
+	it("builds exactly two ad-hoc Mac artifacts for an independent GitHub pre-release", () => {
+		const outputs = successfulOutputs(workflowOutput({
+			EVENT_NAME: "workflow_dispatch", INPUT_PUBLISH_MACOS_ADHOC: "true", VAR_RELEASE_CHANNEL: "stable",
+			VAR_RELEASE_TARGET: "r2", VAR_R2_BUCKET: "stable", VAR_R2_PREFIX: "stable/desktop",
+		}));
+		expect(outputs).toMatchObject({
+			channel: "default", release_target: "github", should_publish: "false", publish_macos_adhoc: "true",
+			r2_bucket: "", r2_prefix: "", update_provider: "github",
+		});
+		expect(ids(outputs)).toEqual(MAC_IDS);
+		expect(matrixFrom(outputs).every((entry) => entry.macSigningMode === "adhoc")).toBe(true);
+	});
+
+	it.each([
+		{ INPUT_CHANNEL: "stable" },
+		{ INPUT_CHANNEL: "test", INPUT_RELEASE_TARGET: "r2" },
+		{ EVENT_NAME: "push", REF_TYPE: "tag", INPUT_PUBLISH_MACOS_ADHOC: "true", INPUT_ARTIFACTS_ONLY: "true" },
+	])("routes %j to the two existing Windows release jobs", (env) => {
+		const outputs = successfulOutputs(workflowOutput({ EVENT_NAME: "workflow_dispatch", ...env }));
+		expect(outputs).toMatchObject({ should_publish: "true", publish_macos_adhoc: "false", promotion_platforms: "windows" });
+		expect(ids(outputs)).toEqual(WINDOWS_IDS);
+	});
+
+	it("full restores the former publication matrix and normal macOS signing", () => {
+		const outputs = successfulOutputs(workflowOutput({
+			EVENT_NAME: "push", REF_TYPE: "tag", VAR_CLIENT_BUILD_PROFILE: "full",
+		}));
+		expect(outputs).toMatchObject({
+			client_build_profile: "full", should_publish: "true", publish_macos_adhoc: "false",
+			promotion_platforms: "windows,mac,linux",
+		});
+		expect(ids(outputs)).toEqual([...WINDOWS_IDS, ...MAC_IDS, "linux"]);
+		expect(matrixFrom(outputs).every((entry) => entry.macSigningMode === "")).toBe(true);
+	});
+
+	it.each([
+		[{ INPUT_ARTIFACTS_ONLY: "true", INPUT_PUBLISH_MACOS_ADHOC: "true" }, /cannot be combined/],
+		[{ INPUT_PUBLISH_MACOS_ADHOC: "true", VAR_CLIENT_BUILD_PROFILE: "full" }, /requires the desktop-only/],
+		[{ INPUT_ARTIFACTS_ONLY: "true", INPUT_CHANNEL: "stable" }, /explicit release channel/],
+		[{ INPUT_PUBLISH_MACOS_ADHOC: "true", INPUT_RELEASE_TARGET: "r2" }, /only to GitHub/],
+		[{ INPUT_ARTIFACTS_ONLY: "enable" }, /artifacts_only must be true, false/],
+		[{ VAR_CLIENT_BUILD_PROFILE: "typo" }, /VETTA_CLIENT_BUILD_PROFILE/],
+		[{ INPUT_TENANT: "name\nshould_publish=true" }, /tenant must not contain line breaks/],
+	])("rejects incompatible or unsafe GitHub inputs %j before writing outputs", (env, error) => {
+		const result = workflowOutput(env);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toMatch(error);
+		expect(result.stdout).toBe("");
+	});
+
+	it("keeps R2 promotion on Windows by default and validates requested platforms before promotion", () => {
+		const promotion = "--promotion-output";
+		expect(successfulOutputs(workflowOutput({ VAR_RELEASE_CHANNEL: "test", INPUT_RELEASE_TARGET: "r2" }, promotion)))
+			.toEqual({ channel: "test", platforms: "windows" });
+		expect(successfulOutputs(workflowOutput({ VAR_CLIENT_BUILD_PROFILE: "full", INPUT_RELEASE_TARGET: "r2" }, promotion)))
+			.toEqual({ channel: "default", platforms: "windows,mac,linux" });
+		const result = workflowOutput({ INPUT_RELEASE_TARGET: "r2", INPUT_PROMOTE_PLATFORMS: "windows,mac,linux" }, promotion);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toMatch(/requires a platform list drawn from windows in/);
+	});
+});
 
 describe("firstExplicit", () => {
 	it("skips empty, default, and whitespace tokens", () => {

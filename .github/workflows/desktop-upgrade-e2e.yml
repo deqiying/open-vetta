@@ -24,8 +24,24 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Resolve upgrade platforms
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve upgrade matrix
+        id: matrix
+        env:
+          VETTA_CLIENT_BUILD_PROFILE: ${{ vars.VETTA_CLIENT_BUILD_PROFILE }}
+        run: node scripts/quality/resolve-client-check-matrix.mjs upgrade
+
   upgrade:
     name: ${{ matrix.platform }} real install and restart
+    needs: scope
     runs-on: ${{ matrix.runner }}
     environment: desktop-test
     timeout-minutes: 45
@@ -34,14 +50,7 @@ jobs:
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows
-            runner: windows-latest
-          - platform: macos
-            runner: macos-latest
-          - platform: linux
-            runner: ubuntu-latest
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +94,9 @@ jobs:
       - name: Write test-channel upgrade summary
         if: always()
         env:
+          SUMMARY_PLATFORM: ${{ matrix.platform }}
+          SUMMARY_BASELINE: ${{ inputs.baseline_version }}
+          SUMMARY_CANDIDATE: ${{ inputs.candidate_version }}
           SUMMARY_FEED: ${{ inputs.update_url || vars.VETTA_UPDATE_URL_TEST }}
           SUMMARY_NOTES: ${{ inputs.notes }}
         shell: bash
@@ -94,9 +106,9 @@ jobs:
             echo ""
             echo "| Key | Value |"
             echo "| --- | --- |"
-            echo "| platform | `${{ matrix.platform }}` |"
-            echo "| baseline | `${{ inputs.baseline_version }}` |"
-            echo "| candidate | `${{ inputs.candidate_version }}` |"
-            echo "| feed | `${SUMMARY_FEED}` |"
-            if [[ -n "${SUMMARY_NOTES}" ]]; then echo "| notes | ${SUMMARY_NOTES} |"; fi
+            printf '| platform | `%s` |\n' "$SUMMARY_PLATFORM"
+            printf '| baseline | `%s` |\n' "$SUMMARY_BASELINE"
+            printf '| candidate | `%s` |\n' "$SUMMARY_CANDIDATE"
+            printf '| feed | `%s` |\n' "$SUMMARY_FEED"
+            if [[ -n "$SUMMARY_NOTES" ]]; then printf '| notes | %s |\n' "$SUMMARY_NOTES"; fi
           } >> "${GITHUB_STEP_SUMMARY}"

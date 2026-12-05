@@ -100,6 +100,7 @@ describe("useUpdateRestartDialogModel", () => {
 			currentVersion: "1.0.0",
 			latestVersion: "1.3.0",
 			releaseNote: "- 1.3",
+			releasePageUrl: "https://github.com/openvetta/open-vetta/releases",
 			earlierReleaseNotes: [
 				{ version: "1.2.0", note: "- 1.2" },
 				{ version: "1.1.0", note: "- 1.1" },

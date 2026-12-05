@@ -40,9 +40,36 @@ const PACKAGE_CONFIG_PATTERN =
 const RUNTIME_CONTRACT_PATTERN = /(?:^|\/)plugin\.json$/i;
 const QUALITY_GATES_TEST = "scripts/quality/quality-gates.test.mjs";
 const PLUGIN_MANIFESTS_TEST = "scripts/quality/plugin-manifests.test.mjs";
-const WORKFLOW_CONTRACT_TESTS = new Map([
-	[".github/workflows/desktop-packaged.yml", "scripts/quality/desktop-packaging-scope.test.mjs"],
-	[".github/workflows/desktop-release.yml", "scripts/quality/desktop-release-workflow.test.mjs"],
+const CLIENT_PROFILE_TEST = "scripts/quality/client-build-profile-workflows.test.mjs";
+const DESKTOP_RELEASE_WORKFLOW_TEST = "scripts/quality/desktop-release-workflow.test.mjs";
+const DESKTOP_MAC_PACKAGING_TEST = "scripts/quality/desktop-mac-packaging.test.mjs";
+const REPOSITORY_CONTRACT_TESTS = new Map([
+	// Packaging tests use node:test and are not included in Desktop's source-only Vitest config.
+	...[
+		"desktop-build-environment.mjs",
+		"desktop-build-environment.test.mjs",
+		"mac-packaging-contract.mjs",
+		"mac-signing-config.mjs",
+		"prepare-pack.js",
+		"run-electron-builder.js",
+		"run-electron-builder.node-test.mjs",
+		"verify-mac-adhoc-dmg.mjs",
+		"verify-mac-adhoc-dmg.node-test.mjs",
+	].map((script) => [`apps/desktop/scripts/${script}`, [DESKTOP_MAC_PACKAGING_TEST]]),
+	[
+		".github/workflows/desktop-packaged.yml",
+		[CLIENT_PROFILE_TEST, "scripts/quality/desktop-packaging-scope.test.mjs", DESKTOP_RELEASE_WORKFLOW_TEST],
+	],
+	[".github/workflows/desktop-release.yml", [DESKTOP_RELEASE_WORKFLOW_TEST]],
+	[".github/workflows/desktop-promote.yml", [DESKTOP_RELEASE_WORKFLOW_TEST]],
+	[".github/workflows/desktop-upgrade-e2e.yml", [CLIENT_PROFILE_TEST, DESKTOP_RELEASE_WORKFLOW_TEST]],
+	[".github/workflows/kotlin.yml", [CLIENT_PROFILE_TEST, QUALITY_GATES_TEST]],
+	[".github/workflows/mobile-apple.yml", [CLIENT_PROFILE_TEST, QUALITY_GATES_TEST]],
+	["scripts/quality/resolve-client-check-matrix.mjs", [CLIENT_PROFILE_TEST]],
+	[
+		"scripts/release/client-build-profile.mjs",
+		[CLIENT_PROFILE_TEST, DESKTOP_RELEASE_WORKFLOW_TEST, "scripts/release/resolve-desktop-release-config.test.mjs"],
+	],
 ]);
 
 /**
@@ -266,8 +293,13 @@ function qualityTestsForFiles(files, pathExists) {
 			tests.push(PLUGIN_MANIFESTS_TEST);
 			continue;
 		}
+		const contracts = REPOSITORY_CONTRACT_TESTS.get(file);
+		if (contracts) {
+			tests.push(...contracts);
+			continue;
+		}
 		if (file.startsWith(".github/workflows/")) {
-			tests.push(WORKFLOW_CONTRACT_TESTS.get(file) ?? QUALITY_GATES_TEST);
+			tests.push(QUALITY_GATES_TEST);
 			continue;
 		}
 		if (file.startsWith("scripts/")) {
@@ -310,7 +342,8 @@ export function createImpactTestPlan(
 		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
 	}
 	for (const file of normalizedFiles) {
-		if (file.startsWith("scripts/") || ROOT_GLOBAL_TEST_FILES.has(file)) continue;
+		if (file.startsWith("scripts/") || ROOT_GLOBAL_TEST_FILES.has(file) || REPOSITORY_CONTRACT_TESTS.has(file))
+			continue;
 		const workspace = workspaceForFile(file);
 		if (!workspace) continue;
 		const relativeFile = file.slice(workspace.dir.length + 1);

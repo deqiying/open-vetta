@@ -24,11 +24,26 @@ export function resolveMacSigningConfig(env = process.env) {
 		throw new Error('VETTA_SKIP_NOTARIZE must be "0" or "1"');
 	}
 
-	if (!hasMacSigningEnvironment(env)) {
+	const requestedMode = env.VETTA_MAC_SIGNING_MODE?.trim();
+	if (requestedMode && requestedMode !== "adhoc") {
+		throw new Error('VETTA_MAC_SIGNING_MODE must be "adhoc" or unset');
+	}
+	const hasCredentials = hasMacSigningEnvironment(env);
+	if (requestedMode === "adhoc") {
+		if (hasCredentials) {
+			throw new Error("VETTA_MAC_SIGNING_MODE=adhoc conflicts with macOS signing credentials");
+		}
 		if (skipNotarizeValue === "1") {
 			throw new Error("VETTA_SKIP_NOTARIZE=1 requires macOS signing credentials");
 		}
-		return { enabled: false };
+		return { mode: "adhoc", notarize: false };
+	}
+
+	if (!hasCredentials) {
+		if (skipNotarizeValue === "1") {
+			throw new Error("VETTA_SKIP_NOTARIZE=1 requires macOS signing credentials");
+		}
+		return { mode: "unsigned", notarize: false };
 	}
 
 	const skipNotarize = skipNotarizeValue === "1";
@@ -58,7 +73,7 @@ export function resolveMacSigningConfig(env = process.env) {
 	}
 
 	return {
-		enabled: true,
+		mode: "developer-id",
 		notarize: !skipNotarize,
 		teamId: env.APPLE_TEAM_ID.trim(),
 	};

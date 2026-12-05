@@ -16,6 +16,7 @@ import {
 import { handOffToInstaller, MACOS_SHIPIT_JOB_LABEL } from "./mac-installer-handoff.js";
 import { runQuitCleanup } from "./quit-cleanup.js";
 import { markPendingUpdateRelaunch } from "./update-relaunch-marker.js";
+import { resolveReleasePageUrl, resolveUpdaterMode } from "./updater-build-config.js";
 import { ElectronUpdaterEngine } from "./updater-engine.js";
 import { UpdaterService } from "./updater-service.js";
 
@@ -30,6 +31,12 @@ export function getAppVersion(): string {
 // electron-updater 是 CommonJS 包；主进程产物为 ESM 且将它 externalize，
 // 因此必须从默认导出解构，不能保留 ESM 命名导入。
 const { autoUpdater } = electronUpdater;
+const updateMode = resolveUpdaterMode({
+	isPackaged: app.isPackaged,
+	platform: process.platform,
+	macSigningMode: process.env.VETTA_MAC_SIGNING_MODE,
+	isUpdaterActive: () => autoUpdater.isUpdaterActive(),
+});
 
 /**
  * Packaged E2E runs against an explicitly supplied test feed. Keeping this
@@ -37,7 +44,7 @@ const { autoUpdater } = electronUpdater;
  * changing the update source in production builds.
  */
 function configureE2eUpdateFeed(): void {
-	if (!app.isPackaged || process.env.VETTA_E2E !== "1") return;
+	if (!app.isPackaged || updateMode === "manual" || process.env.VETTA_E2E !== "1") return;
 	const feedUrl = process.env.VETTA_E2E_UPDATE_URL?.trim();
 	if (!feedUrl) return;
 	try {
@@ -130,8 +137,8 @@ const systemEvents = {
 		return () => powerMonitor.off("resume", listener);
 	},
 };
-const updateMode = !app.isPackaged ? "development" : autoUpdater.isUpdaterActive() ? "in-app" : "external";
 export const updaterService = new UpdaterService(updaterEngine, currentVersion, updateMode, mainT, {
+	releasePageUrl: resolveReleasePageUrl(process.env.VETTA_UPDATE_GITHUB_OWNER, process.env.VETTA_UPDATE_GITHUB_REPO),
 	systemEvents,
 });
 
@@ -188,7 +195,7 @@ async function writeUpgradeE2eState(
  * The marker file is deliberately opt-in and is never created by production code.
  */
 export async function runUpgradeE2e(): Promise<void> {
-	if (!app.isPackaged) return;
+	if (!app.isPackaged || updateMode === "manual") return;
 	const statePaths = upgradeE2eStatePaths();
 	const marker = await readUpgradeE2eState(statePaths);
 	if (!marker) return;

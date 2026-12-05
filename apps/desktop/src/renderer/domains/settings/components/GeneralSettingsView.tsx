@@ -36,6 +36,7 @@ export function GeneralSettingsView({ model }: GeneralSettingsViewProps): JSX.El
 					onViewCurrent={updates.onViewCurrent}
 					phase={updates.phase}
 					progress={updates.progress}
+					releasePageAction={updates.releasePageAction}
 				/>
 			}
 			executionMode={model.executionMode}

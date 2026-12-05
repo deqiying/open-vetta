@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       packaged-smoke: ${{ steps.detect.outputs.packaged-smoke }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
 
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +43,12 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: node scripts/quality/desktop-packaging-scope.mjs
 
+      - name: Resolve packaged smoke matrix
+        id: matrix
+        env:
+          VETTA_CLIENT_BUILD_PROFILE: ${{ vars.VETTA_CLIENT_BUILD_PROFILE }}
+        run: node scripts/quality/resolve-client-check-matrix.mjs packaged
+
   smoke:
     name: ${{ matrix.platform }} packaged E2E
     needs: scope
@@ -50,17 +57,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: Windows
-            runner: windows-latest
-            build-command: pack:win:test
-          - platform: macOS
-            runner: macos-latest
-            build-command: dist:mac:test
-          - platform: Linux
-            runner: ubuntu-latest
-            build-command: dist:linux:test
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4

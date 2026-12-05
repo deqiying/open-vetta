@@ -44,6 +44,7 @@ jobs:
         run: scripts/interop.sh
 
       - name: Build iOS app for the simulator
+        if: vars.VETTA_CLIENT_BUILD_PROFILE == 'full'
         run: |
           brew install xcodegen
           xcodegen generate

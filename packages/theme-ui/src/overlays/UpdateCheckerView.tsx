@@ -38,10 +38,12 @@ export interface UpdateCheckerViewProps {
 	readonly phase: UpdateCheckerPhase;
 	readonly progress?: number;
 	readonly releaseNote?: string;
+	/** Alternate action for installs that must obtain releases outside the app. */
+	readonly releasePageAction?: { readonly label: string; readonly onClick: () => void };
 	readonly statusText: string;
 }
 
-/** Settings 行右侧：「版本介绍」（可选）+ 与 App 引导同款 outline sm 的检查更新按钮。 */
+/** Settings 行右侧：「版本介绍」（可选）+ 应用内检查或跳转发布页。 */
 export function UpdateCheckerAction({
 	checking,
 	labels,
@@ -49,7 +51,11 @@ export function UpdateCheckerAction({
 	onViewCurrent,
 	phase,
 	progress,
-}: Pick<UpdateCheckerViewProps, "checking" | "labels" | "onCheck" | "onViewCurrent" | "phase" | "progress">): JSX.Element {
+	releasePageAction,
+}: Pick<
+	UpdateCheckerViewProps,
+	"checking" | "labels" | "onCheck" | "onViewCurrent" | "phase" | "progress" | "releasePageAction"
+>): JSX.Element {
 	// 下载中不能再点检查更新：按钮直接变成不可点的下载进度，重新进入设置页也一致。
 	const downloading = phase === "downloading";
 	const busy = checking || downloading;
@@ -61,7 +67,12 @@ export function UpdateCheckerAction({
 					{labels.viewCurrent}
 				</Button>
 			)}
-			{onCheck && (
+			{releasePageAction ? (
+				<Button variant="field" onClick={releasePageAction.onClick}>
+					<span aria-hidden="true" className="icon-[mdi--open-in-new] h-3.5 w-3.5" />
+					{releasePageAction.label}
+				</Button>
+			) : onCheck ? (
 				<Button
 					variant="field"
 					onClick={onCheck}
@@ -76,7 +87,7 @@ export function UpdateCheckerAction({
 							? labels.checkingBtn
 							: labels.check}
 				</Button>
-			)}
+			) : null}
 		</div>
 	);
 }
@@ -207,6 +218,7 @@ export function UpdateCheckerView(props: UpdateCheckerViewProps): JSX.Element {
 					labels={props.labels}
 					onCheck={props.onCheck}
 					phase={props.phase}
+					releasePageAction={props.releasePageAction}
 				/>
 			</div>
 			<UpdateCheckerDetail

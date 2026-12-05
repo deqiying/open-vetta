@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import type { BrowserWindow } from "electron";
 
 import type { UpdaterState } from "../preload/api-types/updater.js";
+import type { UpdaterMode } from "./updater-build-config.js";
 import type { UpdateEngine, UpdateEngineDownload, UpdateEngineInfo } from "./updater-engine.js";
 
 const EVENT_CHANNEL = "vetta:updater:state";
@@ -37,6 +38,7 @@ export interface UpdaterServiceOptions {
 	periodicCheckIntervalMs?: number;
 	/** 机会性补查（唤醒、打开设置菜单）与上一次检查之间要求的最小间隔。 */
 	backgroundCheckMinGapMs?: number;
+	releasePageUrl?: string;
 	systemEvents?: UpdaterSystemEvents;
 }
 
@@ -65,7 +67,7 @@ export class UpdaterService {
 	constructor(
 		private readonly engine: UpdateEngine,
 		currentVersion: string,
-		private readonly mode: "in-app" | "external" | "development",
+		private readonly mode: UpdaterMode,
 		private readonly translate: UpdaterTranslate,
 		options: UpdaterServiceOptions = {},
 	) {
@@ -73,6 +75,8 @@ export class UpdaterService {
 			phase: "idle",
 			currentVersion,
 			...(mode === "external" && { externallyManaged: true }),
+			...(mode === "manual" && { manualUpdate: true }),
+			...(options.releasePageUrl && { releasePageUrl: options.releasePageUrl }),
 		};
 		this.autoDownloadDelayMs = options.autoDownloadDelayMs ?? DEFAULT_AUTO_DOWNLOAD_DELAY_MS;
 		this.autoDownloadRetryDelaysMs = options.autoDownloadRetryDelaysMs ?? DEFAULT_AUTO_DOWNLOAD_RETRY_DELAYS_MS;
@@ -111,7 +115,7 @@ export class UpdaterService {
 	}
 
 	check(): Promise<UpdaterState> {
-		if (this.mode === "external") return Promise.resolve(this.getState());
+		if (this.mode === "external" || this.mode === "manual") return Promise.resolve(this.getState());
 		if (this.checkPromise) return this.checkPromise;
 		this.lastCheckStartedAt = Date.now();
 		this.checkPromise = this.runCheck().finally(() => {
@@ -182,6 +186,7 @@ export class UpdaterService {
 	}
 
 	async startDownload(options?: { auto?: boolean }): Promise<UpdaterState> {
+		if (this.mode === "manual") return this.getState();
 		const auto = options?.auto === true;
 		if (this.state.phase === "downloading" || this.state.phase === "ready") return this.getState();
 		if (this.mode === "development") {

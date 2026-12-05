@@ -15,8 +15,6 @@ import type { UpdateRestartDialogViewProps } from "./UpdateRestartDialogView";
 export type UpdateRestartDialogModel = UpdateRestartDialogViewProps;
 
 const BANNER_SRC = "./update-banner.webp";
-// GitHub 的发布列表只带最近约 10 版说明，落后更多版本时由这里看完整记录。
-const RELEASES_URL = "https://github.com/openvetta/open-vetta/releases";
 
 /** 说明配图交给通用灯箱：文件名取自 Release 地址，开发态内嵌的 data URL 按类型补一个。 */
 export function releaseNoteImagePreviewItem(image: ReleaseNoteImageTarget): FilePreviewItem {
@@ -95,6 +93,7 @@ export function useUpdateRestartDialogModel(): UpdateRestartDialogModel {
 	}
 
 	const latest = state.latestVersion ?? "";
+	const { releasePageUrl } = state;
 	// 跨多个版本更新：最新一版直接展示，更早的各版折叠，末尾给出完整更新记录的入口。
 	const earlier = state.earlierReleaseNotes?.length
 		? {
@@ -104,10 +103,12 @@ export function useUpdateRestartDialogModel(): UpdateRestartDialogModel {
 					title: t("updateDialog.versionHeading", { version: item.version }),
 				})),
 				earlierTitle: t("updateDialog.earlierTitle"),
-				viewAll: {
-					label: t("updateDialog.viewAll"),
-					onClick: () => void window.vetta.shell.openExternal(RELEASES_URL),
-				},
+				viewAll: releasePageUrl
+					? {
+							label: t("updateDialog.viewAll"),
+							onClick: () => void window.vetta.shell.openExternal(releasePageUrl),
+						}
+					: undefined,
 			}
 		: {};
 
