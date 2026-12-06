@@ -16,6 +16,7 @@ export interface ReadImageViewProps {
 	originalPath: string | null;
 	showInFolderLabel: string;
 	onOpenOriginal?: () => void;
+	onPreview?: () => void;
 }
 
 /**
@@ -32,24 +33,40 @@ export function ReadImageView({
 	originalPath,
 	showInFolderLabel,
 	onOpenOriginal,
+	onPreview,
 }: ReadImageViewProps): JSX.Element {
 	const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
 	const dims =
 		hostProcessedDims ??
 		(naturalSize ? `${naturalSize.width} x ${naturalSize.height}` : unknownDimsLabel);
 
+	const imageNode = (
+		<img
+			src={src}
+			alt={alt}
+			className="max-h-[420px] max-w-full object-contain"
+			onLoad={(event) => {
+				const img = event.currentTarget;
+				setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+			}}
+		/>
+	);
+
 	return (
 		<div className="space-y-2">
 			<div className="overflow-hidden rounded-md border border-muted-foreground/10 bg-muted/20">
-				<img
-					src={src}
-					alt={alt}
-					className="max-h-[420px] max-w-full object-contain"
-					onLoad={(event) => {
-						const img = event.currentTarget;
-						setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
-					}}
-				/>
+				{onPreview ? (
+					<button
+						type="button"
+						onClick={onPreview}
+						aria-label={alt}
+						className="block max-w-full cursor-zoom-in text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+					>
+						{imageNode}
+					</button>
+				) : (
+					imageNode
+				)}
 			</div>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/55">
 				<span className="whitespace-nowrap">

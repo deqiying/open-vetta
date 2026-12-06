@@ -1,5 +1,8 @@
 import { isMac, isWindows } from "@shared/lib/platform";
+import { pathBasename } from "@shared/lib/utils";
+import { filePreviewAtom } from "@shared/store/atoms";
 import type { ReadImageViewProps } from "@vetta-org/theme-ui/chat";
+import { useSetAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, formatDimensions } from "../components/blocks/tool-views/shared/format";
@@ -20,6 +23,7 @@ export interface ToolImagePreviewLike {
 
 export function useReadImageViewModel(image: ToolImagePreviewLike): ReadImageViewProps {
 	const { t } = useTranslation("chat");
+	const setFilePreview = useSetAtom(filePreviewAtom);
 
 	return useMemo(() => {
 		const processedWidth = image.processedWidth && image.processedWidth > 0 ? image.processedWidth : undefined;
@@ -39,8 +43,12 @@ export function useReadImageViewModel(image: ToolImagePreviewLike): ReadImageVie
 				? `${t("imagePreview.originalLabel")} ${formatDimensions(originalWidth, originalHeight)} · ${formatBytes(image.originalSizeBytes)}`
 				: null;
 
+		const src = `data:${image.mimeType};base64,${image.data}`;
+		const extension = image.mimeType.split("/")[1]?.split("+")[0] || "png";
+		const previewName = originalPath ? pathBasename(originalPath) : `image.${extension}`;
+
 		return {
-			src: `data:${image.mimeType};base64,${image.data}`,
+			src,
 			alt: t("imagePreview.altText"),
 			sizeLinePrefix: wasProcessed ? t("imagePreview.processedLabel") : t("imagePreview.imageLabel"),
 			processedSizeLabel: formatBytes(image.processedSizeBytes),
@@ -60,6 +68,13 @@ export function useReadImageViewModel(image: ToolImagePreviewLike): ReadImageVie
 						void window.vetta.shell.showItemInFolder(originalPath);
 					}
 				: undefined,
+			onPreview: () => {
+				setFilePreview(
+					originalPath
+						? { name: previewName, path: originalPath, kind: "image", mime: image.mimeType }
+						: { name: previewName, url: src, kind: "image", mime: image.mimeType },
+				);
+			},
 		};
-	}, [image, t]);
+	}, [image, setFilePreview, t]);
 }

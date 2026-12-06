@@ -9,6 +9,8 @@ const MIME_MAP: Record<string, string> = {
 	gif: "image/gif",
 	webp: "image/webp",
 	svg: "image/svg+xml",
+	bmp: "image/bmp",
+	avif: "image/avif",
 	ico: "image/x-icon",
 };
 
@@ -32,7 +34,13 @@ export function useImageSrc(item: FilePreviewItem): { src: string; error: boolea
 			.then(({ content, encoding }) => {
 				if (cancelled) return;
 				const mime = MIME_MAP[getExtension(item.name)] ?? "image/png";
-				setSrc(encoding === "base64" ? `data:${mime};base64,${content}` : content);
+				if (encoding === "base64") {
+					setSrc(`data:${mime};base64,${content}`);
+				} else if (mime === "image/svg+xml" && !content.startsWith("data:")) {
+					setSrc(`data:${mime};charset=utf-8,${encodeURIComponent(content)}`);
+				} else {
+					setSrc(content);
+				}
 			})
 			.catch(() => {
 				if (!cancelled) setError(true);
