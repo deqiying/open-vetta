@@ -246,6 +246,62 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/domains/turn-review/services/turn-review-services.test.ts",
 		),
 	]),
+	// 设置侧栏与侧边栏导航共享视图/纯类型合同由桌面端组件测试经公开导出渲染覆盖（ADR-0167）。
+	[
+		"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+		desktopTests("src/renderer/domains/settings/components/SettingsSidebar.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/sidebar/SidebarNavMorePanel.tsx",
+		desktopTests("src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx"),
+	],
+	...[
+		"packages/theme-sdk/src/sidebar/types.ts",
+		"packages/theme-ui/src/sidebar/SidebarNavigation.tsx",
+		"packages/theme-ui/src/sidebar/DefaultSidebar.tsx",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+			"src/renderer/domains/project/components/sidebar/SidebarNavigationIndicator.test.tsx",
+		),
+	]),
+	// 设置内「更多选项」已迁出至主界面侧边栏「更多 → 插件配置」并统一走整页工作区路由（ADR-0167）。
+	...[
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettings.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.test.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/useExtensionsSettingsModel.ts",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+			"src/renderer/domains/settings/registry.test.ts",
+			"src/renderer/initialize-hosted-routes.test.ts",
+		),
+	]),
+	// `plugin-sdk/src/ui.ts` 是纯类型与 JSDoc 合同，presets 入口文件由同包静态权限/配置测试验证。
+	[
+		"packages/plugins/plugin-sdk/src/ui.ts",
+		{
+			workspaceKey: "plugin-sdk",
+			tests: ["test/public-api.test.ts", "test/manual-coverage.test.ts"],
+		},
+	],
+	[
+		"packages/plugins/presets/browser/src/index.tsx",
+		{
+			workspaceKey: "presets/browser",
+			tests: ["test/manifest-permissions.test.ts", "test/browser-console.test.tsx"],
+		},
+	],
+	[
+		"packages/plugins/presets/git/src/index.tsx",
+		{
+			workspaceKey: "presets/git",
+			tests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
+		},
+	],
 ]);
 
 function workspaceForFile(file) {

@@ -589,6 +589,52 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("maps deleted ExtensionsSettings files and shared sidebar/settings views (ADR-0167) to desktop tests", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettings.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.test.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/useExtensionsSettingsModel.ts",
+			"packages/theme-sdk/src/sidebar/types.ts",
+			"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+			"packages/theme-ui/src/sidebar/DefaultSidebar.tsx",
+			"packages/theme-ui/src/sidebar/SidebarNavMorePanel.tsx",
+			"packages/theme-ui/src/sidebar/SidebarNavigation.tsx",
+			"packages/plugins/plugin-sdk/src/ui.ts",
+			"packages/plugins/presets/browser/src/index.tsx",
+			"packages/plugins/presets/git/src/index.tsx",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+					"src/renderer/domains/project/components/sidebar/SidebarNavigationIndicator.test.tsx",
+					"src/renderer/domains/settings/components/SettingsSidebar.test.tsx",
+					"src/renderer/domains/settings/registry.test.ts",
+					"src/renderer/initialize-hosted-routes.test.ts",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "plugin-sdk",
+				directTests: ["test/manual-coverage.test.ts", "test/public-api.test.ts"],
+				relatedSources: [],
+			},
+			{
+				key: "presets/browser",
+				directTests: ["test/browser-console.test.tsx", "test/manifest-permissions.test.ts"],
+				relatedSources: [],
+			},
+			{
+				key: "presets/git",
+				directTests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
 	it("maps shared theme-ui model settings views and runtime-ssh sources to targeted tests", () => {
 		const plan = createImpactTestPlan([
 			"packages/theme-ui/src/settings/AddAiServiceDialogView.tsx",
