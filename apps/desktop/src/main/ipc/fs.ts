@@ -23,6 +23,7 @@ import type {
 import { FS_READ_TEXT_PREVIEW_CHANNEL } from "../../preload/fs-types.js";
 import { isRemoteMcpServer } from "../../shared/mcp-server-kind.js";
 import { normalizeNotificationPreferences } from "../../shared/notification-preferences.js";
+import { normalizeTerminalShell } from "../../shared/terminal-ipc.js";
 import {
 	type AppshotConfig,
 	type AppshotGesture,
@@ -489,6 +490,8 @@ export function registerFsIpc(): () => void {
 					patch.linkOpenTarget !== undefined
 						? normalizeLinkOpenTarget(patch.linkOpenTarget)
 						: current.linkOpenTarget,
+				terminalShell:
+					patch.terminalShell !== undefined ? normalizeTerminalShell(patch.terminalShell) : current.terminalShell,
 				language: patch.language ?? current.language,
 				inputMcpReferences:
 					typeof patch.inputMcpReferences === "boolean" ? patch.inputMcpReferences : current.inputMcpReferences,

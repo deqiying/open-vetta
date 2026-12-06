@@ -34,6 +34,20 @@ export interface GeneralSettingsViewLabels {
 	readonly reset: string;
 }
 
+export interface GeneralTerminalShellOption {
+	readonly value: string;
+	readonly label: string;
+	readonly title?: string;
+}
+
+export interface GeneralTerminalShellSettingProps {
+	readonly title: string;
+	readonly description: string;
+	readonly value: string;
+	readonly options: readonly GeneralTerminalShellOption[];
+	readonly onChange: (value: string) => void;
+}
+
 export interface GeneralSettingsViewProps {
 	readonly labels: GeneralSettingsViewLabels;
 	readonly sections: {
@@ -55,6 +69,8 @@ export interface GeneralSettingsViewProps {
 	/** 对话里网址链接的默认打开位置。 */
 	readonly linkOpenTarget: "builtin" | "system";
 	readonly onLinkOpenTargetChange: (target: "builtin" | "system") => void;
+	/** 内置终端默认 Shell 选择（仅在探测到本机可用终端时展示）。 */
+	readonly terminalShell?: GeneralTerminalShellSettingProps;
 	readonly notifications: Omit<NotificationSettingsViewProps, "section">;
 	readonly debugMode: boolean;
 	readonly onDebugChange: (checked: boolean) => void;
@@ -88,6 +104,7 @@ export function GeneralSettingsView({
 	sandboxUnavailableReason,
 	linkOpenTarget,
 	onLinkOpenTargetChange,
+	terminalShell,
 	notifications,
 	debugMode,
 	onDebugChange,
@@ -135,7 +152,11 @@ export function GeneralSettingsView({
 						]}
 					/>
 				</SettingRow>
-				<SettingRow title={labels.linkOpenTarget} description={labels.linkOpenTargetDescription} border={false}>
+				<SettingRow
+					title={labels.linkOpenTarget}
+					description={labels.linkOpenTargetDescription}
+					border={Boolean(terminalShell && terminalShell.options.length > 0)}
+				>
 					<MotionSelect
 						value={linkOpenTarget}
 						onValueChange={(value) => onLinkOpenTargetChange(value === "system" ? "system" : "builtin")}
@@ -145,6 +166,16 @@ export function GeneralSettingsView({
 						]}
 					/>
 				</SettingRow>
+				{terminalShell && terminalShell.options.length > 0 ? (
+					<SettingRow title={terminalShell.title} description={terminalShell.description} border={false}>
+						<MotionSelect
+							aria-label={terminalShell.title}
+							value={terminalShell.value}
+							onValueChange={terminalShell.onChange}
+							options={terminalShell.options}
+						/>
+					</SettingRow>
+				) : null}
 			</SettingSection>
 
 			<NotificationSettingsView {...notifications} section={sections.notifications} />

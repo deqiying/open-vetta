@@ -14,6 +14,7 @@ import {
 } from "../../shared/notification-preferences.js";
 import type { DesktopSessionAssistancePreferences } from "../../shared/session-assistance-preferences.js";
 import { normalizeShortcutsConfig, type ShortcutsConfig } from "../../shared/shortcuts.js";
+import { normalizeTerminalShell, type TerminalShellId } from "../../shared/terminal-ipc.js";
 import { normalizeUiZoomFactor } from "../../shared/ui-zoom.js";
 import { DEFAULT_AGENT_MODE, isAgentMode } from "../agent-modes/index.js";
 import { DEFAULT_PROXY_CONFIG, type DesktopProxyConfig, normalizeProxyConfig } from "../proxy/proxy-settings.js";
@@ -56,6 +57,8 @@ export interface DesktopConfig {
 	notificationPreferences: DesktopNotificationPreferences;
 	/** 对话里的网址链接默认在哪打开（设置 → 通用）。缺省 builtin，即右侧活动面板的内置浏览器。 */
 	linkOpenTarget?: LinkOpenTarget;
+	/** 内置终端默认使用的 Shell（设置 → 通用）。缺省按本机默认优先级自动选择。 */
+	terminalShell?: TerminalShellId;
 	language?: LanguagePreference;
 	/** 主窗口界面缩放比例（设置 → 外观 → 界面大小）。缺省 1。 */
 	uiZoomFactor?: number;
@@ -341,6 +344,7 @@ function parseDesktopConfig(parsed: Record<string, unknown>): DesktopConfig {
 		notificationsEnabled: typeof parsed.notificationsEnabled === "boolean" ? parsed.notificationsEnabled : true,
 		notificationPreferences: normalizeNotificationPreferences(parsed.notificationPreferences),
 		linkOpenTarget: normalizeLinkOpenTarget(parsed.linkOpenTarget),
+		terminalShell: normalizeTerminalShell(parsed.terminalShell),
 		language: isLanguagePreference(parsed.language) ? parsed.language : undefined,
 		uiZoomFactor: typeof parsed.uiZoomFactor === "number" ? normalizeUiZoomFactor(parsed.uiZoomFactor) : undefined,
 		appIconId: isAppIconId(parsed.appIconId) ? parsed.appIconId : undefined,

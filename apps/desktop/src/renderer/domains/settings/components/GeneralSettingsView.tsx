@@ -44,6 +44,17 @@ export function GeneralSettingsView({ model }: GeneralSettingsViewProps): JSX.El
 			sandboxUnavailableReason={model.sandboxUnavailableReason}
 			linkOpenTarget={model.linkOpenTarget}
 			onLinkOpenTargetChange={model.actions.changeLinkOpenTarget}
+			terminalShell={
+				model.terminalShellOptions.length > 0
+					? {
+							title: model.labels.terminalShell,
+							description: model.labels.terminalShellDescription,
+							value: model.terminalShell,
+							options: model.terminalShellOptions,
+							onChange: (value) => void model.actions.changeTerminalShell(value),
+						}
+					: undefined
+			}
 			notifications={{
 				sectionTitle: model.labels.sections.notifications,
 				labels: {

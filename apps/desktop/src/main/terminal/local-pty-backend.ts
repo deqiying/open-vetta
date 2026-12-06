@@ -138,7 +138,10 @@ export function createLocalPtyBackendFactory(): TerminalBackendFactory {
 	return {
 		async open(options: OpenTerminalBackendOptions): Promise<TerminalBackend> {
 			const pty = loadNodePty();
-			const shell = resolveTerminalShell({ customShellPath: options.shellPath });
+			const shell = resolveTerminalShell({
+				customShellPath: options.shellPath,
+				preferredShell: options.preferredShell,
+			});
 			const spawned = pty.spawn(shell.file, [...shell.args], {
 				cwd: options.cwd,
 				cols: options.cols,

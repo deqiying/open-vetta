@@ -6,6 +6,7 @@ export function createTerminalApi(ipc: IpcRenderer): Pick<DesktopApi, "terminal"
 	return {
 		terminal: {
 			capabilities: () => ipc.invoke(TERMINAL_CHANNELS.CAPABILITIES),
+			availableShells: () => ipc.invoke(TERMINAL_CHANNELS.AVAILABLE_SHELLS),
 			open: (request) => ipc.invoke(TERMINAL_CHANNELS.OPEN, request),
 			write: (terminalId, data) => ipc.invoke(TERMINAL_CHANNELS.WRITE, terminalId, data),
 			resize: (terminalId, cols, rows) => ipc.invoke(TERMINAL_CHANNELS.RESIZE, terminalId, cols, rows),

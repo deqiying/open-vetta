@@ -1217,6 +1217,18 @@
   "linkOpenTargetDescription": "对话里的链接默认在哪打开；右键链接或按住 ⌘/Ctrl 点击可改用另一种",
   "linkOpenTargetBuiltin": "Vetta 内置浏览器",
   "linkOpenTargetSystem": "系统默认浏览器",
+  "terminalShell": "默认终端",
+  "terminalShellDescription": "内置终端新建标签页时使用的 Shell；仅列出本机已安装的终端，已打开的终端不受影响",
+  "terminalShellNames": {
+    "pwsh": "PowerShell 7 (pwsh)",
+    "powershell": "Windows PowerShell 5",
+    "cmd": "命令提示符 (cmd)",
+    "git-bash": "Git Bash",
+    "zsh": "zsh",
+    "bash": "bash",
+    "fish": "fish",
+    "sh": "sh"
+  },
   "sandboxTitle": "默认沙盒状态",
   "systemNotificationsDesc": "agent 完成一轮回答时发系统通知；你正在前台查看该会话时不打扰",
   "debugModeDesc": "打开调试模式，可以协助开发者定位问题",

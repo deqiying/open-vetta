@@ -21,14 +21,22 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/shared/notification-preferences";
+import { type AvailableTerminalShell, isTerminalShellId, type TerminalShellId } from "@/shared/terminal-ipc";
 import { SETTINGS_SECTION } from "../registry";
 import { recordSettingsUsage } from "./recordSettingsUsage";
+
+export interface GeneralSettingsTerminalShellOption {
+	readonly value: TerminalShellId;
+	readonly label: string;
+	readonly title: string;
+}
 
 export interface GeneralSettingsModel {
 	actions: {
 		changeExecutionMode: (mode: string) => Promise<void>;
 		exportDiagnostics: () => void;
 		changeLinkOpenTarget: (target: LinkOpenTarget) => void;
+		changeTerminalShell: (shell: string) => Promise<void>;
 		resetWorkspace: () => Promise<void>;
 		selectWorkspace: () => Promise<void>;
 		startAppGuide: () => void;
@@ -49,6 +57,8 @@ export interface GeneralSettingsModel {
 	notificationsEnabled: boolean;
 	notificationPreferences: DesktopNotificationPreferences;
 	sandboxUnavailableReason: string | null;
+	terminalShell: TerminalShellId | "";
+	terminalShellOptions: readonly GeneralSettingsTerminalShellOption[];
 	workspacePath: string;
 }
 
@@ -94,6 +104,8 @@ interface GeneralSettingsLabels {
 	notificationScopes: Record<NotificationDeliveryScope, string>;
 	notificationSounds: Record<BuiltinNotificationSoundId, string>;
 	title: string;
+	terminalShell: string;
+	terminalShellDescription: string;
 	useSandbox: string;
 	workspaceDescription: string;
 	workspaceTitle: string;
@@ -111,11 +123,16 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 	const [sandboxUnavailableReason, setSandboxUnavailableReason] = useState<string | null>(null);
 	const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 	const [notificationPreferences, setNotificationPreferences] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
+	const [availableTerminalShells, setAvailableTerminalShells] = useState<readonly AvailableTerminalShell[]>([]);
+	const [configuredTerminalShell, setConfiguredTerminalShell] = useState<TerminalShellId | undefined>(undefined);
 
 	useEffect(() => {
+		let active = true;
 		void window.vetta.config.get().then((config) => {
+			if (!active) return;
 			setNotificationsEnabled(config.notificationsEnabled !== false);
 			setNotificationPreferences(config.notificationPreferences);
+			setConfiguredTerminalShell(isTerminalShellId(config.terminalShell) ? config.terminalShell : undefined);
 			const mode = config.defaultExecutionMode ?? "full-access";
 			setExecutionMode(mode);
 			localStorage.setItem("vetta-session-execution-mode", mode);
@@ -128,6 +145,19 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			}
 			setSandboxUnavailableReason(null);
 		});
+		const loadShells = window.vetta?.terminal?.availableShells;
+		if (loadShells) {
+			void loadShells()
+				.then((shells) => {
+					if (active) setAvailableTerminalShells(shells);
+				})
+				.catch((error: unknown) => {
+					console.error("[GeneralSettings] failed to detect terminal shells:", error);
+				});
+		}
+		return () => {
+			active = false;
+		};
 	}, [setExecutionMode, t]);
 
 	const selectWorkspace = useCallback(async () => {
@@ -238,6 +268,40 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 		[linkOpenTarget, setLinkOpenTarget],
 	);
 
+	const terminalShell: TerminalShellId | "" = useMemo(() => {
+		if (configuredTerminalShell && availableTerminalShells.some((shell) => shell.id === configuredTerminalShell)) {
+			return configuredTerminalShell;
+		}
+		return availableTerminalShells[0]?.id ?? "";
+	}, [availableTerminalShells, configuredTerminalShell]);
+
+	const terminalShellOptions = useMemo<readonly GeneralSettingsTerminalShellOption[]>(
+		() =>
+			availableTerminalShells.map((shell) => ({
+				value: shell.id,
+				label: t(`terminalShellNames.${shell.id}`),
+				title: shell.path,
+			})),
+		[availableTerminalShells, t],
+	);
+
+	const changeTerminalShell = useCallback(
+		async (value: string) => {
+			if (!isTerminalShellId(value)) return;
+			if (value === terminalShell && configuredTerminalShell === value) return;
+			const previous = configuredTerminalShell;
+			setConfiguredTerminalShell(value);
+			try {
+				await window.vetta.config.set({ terminalShell: value });
+				recordSettingsUsage({ tab: "general", action: "changed", target: "terminal-shell", value });
+			} catch (error) {
+				setConfiguredTerminalShell(previous);
+				console.error("[GeneralSettings] failed to save terminal shell:", error);
+			}
+		},
+		[configuredTerminalShell, terminalShell],
+	);
+
 	const startAppGuide = useCallback(() => {
 		openSetupWizard();
 		recordSettingsUsage({ tab: "general", action: "selected", target: "setup-guide" });
@@ -295,6 +359,8 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 				"digital-pulse": t("notificationSoundDigitalPulse"),
 			},
 			title: t("general"),
+			terminalShell: t("terminalShell"),
+			terminalShellDescription: t("terminalShellDescription"),
 			useSandbox: t("useSandbox"),
 			workspaceDescription: t("workspaceDescription"),
 			workspaceTitle: t("workspace.title"),
@@ -306,6 +372,7 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 		actions: {
 			changeExecutionMode,
 			changeLinkOpenTarget,
+			changeTerminalShell,
 			exportDiagnostics,
 			resetWorkspace,
 			selectWorkspace,
@@ -333,6 +400,8 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 		notificationsEnabled,
 		notificationPreferences,
 		sandboxUnavailableReason,
+		terminalShell,
+		terminalShellOptions,
 		workspacePath,
 	};
 }

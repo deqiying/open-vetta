@@ -83,6 +83,21 @@ describe("链接打开方式", () => {
 	});
 });
 
+describe("默认终端", () => {
+	it("持久化合法终端选项，缺省或非法值视为未配置（走本机默认优先级）", async () => {
+		const store = await loadStoreWithConfig({});
+		expect((await store.readDesktopConfig()).terminalShell).toBeUndefined();
+
+		await store.updateDesktopConfig((current) => ({ ...current, terminalShell: "git-bash" }));
+		expect((await store.readDisk()).terminalShell).toBe("git-bash");
+		expect((await store.readDesktopConfig()).terminalShell).toBe("git-bash");
+
+		expect(
+			(await (await loadStoreWithConfig({ terminalShell: "unknown-shell" })).readDesktopConfig()).terminalShell,
+		).toBeUndefined();
+	});
+});
+
 describe("输入框引用 MCP", () => {
 	it("缺省关闭；打开后写回磁盘仍在，非布尔值视为关闭", async () => {
 		const store = await loadStoreWithConfig({});

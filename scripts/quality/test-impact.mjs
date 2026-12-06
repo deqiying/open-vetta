@@ -169,6 +169,13 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		desktopTests("src/renderer/shared/components/UpdateChecker.test.tsx"),
 	],
 	[
+		"packages/theme-ui/src/settings/GeneralSettingsView.tsx",
+		desktopTests(
+			"src/renderer/domains/settings/components/GeneralSettings.test.tsx",
+			"src/renderer/shared/components/UpdateChecker.test.tsx",
+		),
+	],
+	[
 		"packages/theme-ui/src/settings/ModelsFetchedModelsDrawerView.tsx",
 		desktopTests("src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx"),
 	],
