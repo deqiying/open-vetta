@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { parseProjectLocation } from "@vetta/ssh-transport/project-uri";
 import {
+	type AvailableTerminalShell,
 	clampTerminalSize,
 	type OpenTerminalRequest,
 	type OpenTerminalResult,
 	type TerminalCapabilities,
+	type TerminalShellId,
 } from "../../shared/terminal-ipc.js";
+import { readDesktopConfig } from "../config/desktop-config-store.js";
 import { createLocalPtyBackendFactory, probeLocalPty } from "./local-pty-backend.js";
 import { createRemotePtyBackendFactory } from "./remote-pty-backend.js";
+import { detectAvailableTerminalShells } from "./resolve-terminal-shell.js";
 import type { OpenTerminalBackendOptions, TerminalBackend, TerminalBackendFactory } from "./terminal-backend.js";
 import { TerminalSession } from "./terminal-session.js";
 
@@ -37,6 +41,8 @@ export interface TerminalServiceOptions {
 	readonly maxSessions?: number;
 	readonly newId?: () => string;
 	readonly probeLocal?: () => { available: boolean; reason?: string };
+	readonly listAvailableShells?: () => readonly AvailableTerminalShell[];
+	readonly getPreferredShell?: () => Promise<TerminalShellId | undefined> | TerminalShellId | undefined;
 }
 
 export class TerminalOpenError extends Error {}
@@ -54,6 +60,8 @@ export class TerminalService {
 	private readonly maxSessions: number;
 	private readonly newId: () => string;
 	private readonly probeLocalPtyFn: () => { available: boolean; reason?: string };
+	private readonly listAvailableShellsFn: () => readonly AvailableTerminalShell[];
+	private readonly getPreferredShellFn: () => Promise<TerminalShellId | undefined> | TerminalShellId | undefined;
 
 	constructor(options: TerminalServiceOptions = {}) {
 		this.localFactory = options.localFactory ?? createLocalPtyBackendFactory();
@@ -61,11 +69,17 @@ export class TerminalService {
 		this.maxSessions = options.maxSessions ?? MAX_SESSIONS;
 		this.newId = options.newId ?? (() => randomUUID());
 		this.probeLocalPtyFn = options.probeLocal ?? probeLocalPty;
+		this.listAvailableShellsFn = options.listAvailableShells ?? (() => detectAvailableTerminalShells());
+		this.getPreferredShellFn = options.getPreferredShell ?? (async () => (await readDesktopConfig()).terminalShell);
 	}
 
 	capabilities(): TerminalCapabilities {
 		const probe = this.probeLocalPtyFn();
 		return probe.available ? { localPty: true } : { localPty: false, unavailableReason: probe.reason };
+	}
+
+	availableShells(): AvailableTerminalShell[] {
+		return [...this.listAvailableShellsFn()];
 	}
 
 	async open(ownerId: number, request: OpenTerminalRequest): Promise<OpenTerminalResult> {
@@ -91,7 +105,13 @@ export class TerminalService {
 			backendKind = opened.degraded ? "ssh-tty" : "ssh-helper";
 			if (opened.degraded) degraded = { reason: "helper-unavailable", noResize: true };
 		} else {
-			backend = await this.localFactory.open({ cwd: location.path, cols: size.cols, rows: size.rows });
+			const preferredShell = await this.getPreferredShellFn();
+			backend = await this.localFactory.open({
+				cwd: location.path,
+				cols: size.cols,
+				rows: size.rows,
+				...(preferredShell ? { preferredShell } : {}),
+			});
 			backendKind = "local";
 		}
 

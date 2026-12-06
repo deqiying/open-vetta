@@ -14,6 +14,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import "./style.css";
 import { createImageRepository, type ImageRepository } from "./image-repository";
 import { registerImageTools } from "./image-tools";
+import { resolveActiveSessionId } from "./session-id";
 
 /**
  * Card type this plugin renders. Both this renderer registration and the
@@ -557,13 +558,6 @@ function pendingPreviewCard(toolCall: PluginPendingToolCall): CardDescriptor | n
 
 // ─── Activity tab: 生图历史 (all edit lineages in the current session) ───
 
-const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/** Agent session id = the UUID embedded in the session file path. */
-function sessionIdFromPath(sessionPath: string | null): string | undefined {
-	return sessionPath?.match(UUID_RE)?.[0];
-}
-
 // ─── Stacked group + expandable grid (生图历史 内的紧凑展示) ───
 
 const STACK_VISIBLE = 4; // 最多铺 4 张，超出第 5 个位置显示「+n」
@@ -756,8 +750,11 @@ function StackedGroup({
 
 function GenHistoryPanel() {
 	const { t } = useTranslation();
-	const { sessionPath, isStreaming } = useActiveConversation();
-	const sessionId = useMemo(() => sessionIdFromPath(sessionPath), [sessionPath]);
+	const { id: activeConversationId, sessionPath, isStreaming } = useActiveConversation();
+	const sessionId = useMemo(
+		() => resolveActiveSessionId({ id: activeConversationId, sessionPath }),
+		[activeConversationId, sessionPath],
+	);
 	const attachedId = usePromptAttachment()?.id ?? null;
 	const [lineages, setLineages] = useState<PluginImageRef[][]>([]);
 	const reqId = useRef(0);

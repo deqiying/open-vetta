@@ -6,9 +6,33 @@
  * 模式同形），而不是每个终端开一个新 channel 名——后者会随 tab 数量无界增长。
  */
 
+export const WINDOWS_TERMINAL_SHELL_IDS = ["pwsh", "powershell", "cmd", "git-bash"] as const;
+export const POSIX_TERMINAL_SHELL_IDS = ["zsh", "bash", "fish", "sh"] as const;
+export const TERMINAL_SHELL_IDS = [...WINDOWS_TERMINAL_SHELL_IDS, ...POSIX_TERMINAL_SHELL_IDS] as const;
+
+export type WindowsTerminalShellId = (typeof WINDOWS_TERMINAL_SHELL_IDS)[number];
+export type PosixTerminalShellId = (typeof POSIX_TERMINAL_SHELL_IDS)[number];
+export type TerminalShellId = (typeof TERMINAL_SHELL_IDS)[number];
+
+export interface AvailableTerminalShell {
+	readonly id: TerminalShellId;
+	/** 本机探测到的可执行文件绝对路径。 */
+	readonly path: string;
+}
+
+export function isTerminalShellId(value: unknown): value is TerminalShellId {
+	return typeof value === "string" && (TERMINAL_SHELL_IDS as readonly string[]).includes(value);
+}
+
+export function normalizeTerminalShell(value: unknown): TerminalShellId | undefined {
+	return isTerminalShellId(value) ? value : undefined;
+}
+
 export const TERMINAL_CHANNELS = {
 	/** 本机 PTY 是否可用（缺预编译二进制时为否），用于决定终端入口是否出现。 */
 	CAPABILITIES: "vetta:terminal:capabilities",
+	/** 探测本机已安装的交互式终端列表（按默认优先级排序），供设置页选择。 */
+	AVAILABLE_SHELLS: "vetta:terminal:available-shells",
 	/** 建终端；返回 terminalId 与订阅前已经产生的输出。 */
 	OPEN: "vetta:terminal:open",
 	WRITE: "vetta:terminal:write",

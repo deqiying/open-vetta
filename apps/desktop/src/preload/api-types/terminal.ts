@@ -1,4 +1,5 @@
 import type {
+	AvailableTerminalShell,
 	OpenTerminalRequest,
 	OpenTerminalResult,
 	TerminalCapabilities,
@@ -8,6 +9,8 @@ import type {
 export interface DesktopTerminalApi {
 	/** 本机 PTY 是否可用；为否时底部面板不提供终端入口。 */
 	capabilities(): Promise<TerminalCapabilities>;
+	/** 本机探测到的可用终端列表，按默认优先级排序。 */
+	availableShells(): Promise<AvailableTerminalShell[]>;
 	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
 	write(terminalId: string, data: string): Promise<void>;
 	resize(terminalId: string, cols: number, rows: number): Promise<void>;

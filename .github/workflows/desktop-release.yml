@@ -102,19 +102,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-        run: |
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            echo "should-build=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          VERSION="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "${REF_NAME}" == "v${VERSION}" ]]; then
-            echo "should-build=true" >> "${GITHUB_OUTPUT}"
-          else
-            # 版本号对不上的 tag 以前只被跳过，run 显示成功却什么都没发；现在直接失败，一眼可见。
-            echo "::error::Tag ${REF_NAME} does not match the desktop package version ${VERSION}. Run node scripts/release/release-preflight.mjs before tagging."
-            exit 1
-          fi
+        run: node scripts/release/resolve-desktop-release-scope.mjs --github-output >> "${GITHUB_OUTPUT}"
 
       - name: Resolve release configuration
         if: steps.scope.outputs.should-build == 'true'
@@ -467,10 +455,11 @@ jobs:
         run: node scripts/publish-update-artifacts-r2.mjs --stage-metadata
 
       # R2 是更新源，GitHub Release 是对外的下载入口和版本说明归档，两者同时发布；
-      # test 渠道的构建不进正式 Release 列表。第一个完成的平台创建 Release，
-      # 其余平台追加安装包；更新清单不上传，由开发者自行处理。
+      # test 渠道的构建不进正式 Release 列表。Windows 与 macOS 各架构并行构建，
+      # 任一平台完成构建与校验后立即单独追加安装包到 GitHub Release，不等其他平台；
+      # 更新清单不在此处上传，等全部平台成功后统一发布。
       - name: Add installers to GitHub Release
-        if: needs.prepare.outputs.should-publish == 'true' && matrix.macSigningMode != 'adhoc' && needs.prepare.outputs.channel != 'test'
+        if: needs.prepare.outputs.should-publish == 'true' && needs.prepare.outputs.channel != 'test'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.release-version }}

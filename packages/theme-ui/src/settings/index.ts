@@ -44,7 +44,12 @@ export type {
 	EnvironmentSettingsViewProps,
 } from "./EnvironmentSettingsView";
 export { EnvironmentSettingsView } from "./EnvironmentSettingsView";
-export type { GeneralSettingsViewLabels, GeneralSettingsViewProps } from "./GeneralSettingsView";
+export type {
+	GeneralSettingsViewLabels,
+	GeneralSettingsViewProps,
+	GeneralTerminalShellOption,
+	GeneralTerminalShellSettingProps,
+} from "./GeneralSettingsView";
 export { GeneralSettingsView } from "./GeneralSettingsView";
 export type {
 	ImChannelCardIcon,

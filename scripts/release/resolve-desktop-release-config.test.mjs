@@ -69,11 +69,21 @@ describe("GitHub Actions release and promotion inputs", () => {
 
 	it.each([
 		{ INPUT_CHANNEL: "stable" },
-		{ INPUT_CHANNEL: "test", INPUT_RELEASE_TARGET: "r2" },
 		{ EVENT_NAME: "push", REF_TYPE: "tag", INPUT_PUBLISH_MACOS_ADHOC: "true", INPUT_ARTIFACTS_ONLY: "true" },
-	])("routes %j to the two existing Windows release jobs", (env) => {
+	])("routes %j to parallel Windows and ad-hoc macOS release jobs by default", (env) => {
 		const outputs = successfulOutputs(workflowOutput({ EVENT_NAME: "workflow_dispatch", ...env }));
 		expect(outputs).toMatchObject({ should_publish: "true", publish_macos_adhoc: "false", promotion_platforms: "windows" });
+		expect(ids(outputs)).toEqual([...WINDOWS_IDS, ...MAC_IDS]);
+		expect(matrixFrom(outputs).map((entry) => entry.macSigningMode)).toEqual(["", "", "adhoc", "adhoc"]);
+	});
+
+	it("keeps the R2 test channel on Windows only in the desktop-only profile", () => {
+		const outputs = successfulOutputs(workflowOutput({
+			EVENT_NAME: "workflow_dispatch", INPUT_CHANNEL: "test", INPUT_RELEASE_TARGET: "r2",
+		}));
+		expect(outputs).toMatchObject({
+			channel: "test", should_publish: "true", publish_macos_adhoc: "false", promotion_platforms: "windows",
+		});
 		expect(ids(outputs)).toEqual(WINDOWS_IDS);
 	});
 

@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("electron", () => ({}));
+vi.mock("../logger.js", () => ({ getAppLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
+
 import type { TerminalEvent } from "../../shared/terminal-ipc.js";
 import type { TerminalBackend, TerminalBackendFactory, TerminalExitEvent } from "./terminal-backend.js";
 import {
@@ -89,6 +93,7 @@ function service(overrides: TerminalServiceOptions = {}) {
 	return new TerminalService({
 		localFactory: factoryFor(new FakeBackend()),
 		probeLocal: () => ({ available: true }),
+		getPreferredShell: () => undefined,
 		newId: () => `t${++counter}`,
 		...overrides,
 	});
@@ -268,5 +273,28 @@ describe("TerminalService", () => {
 		const target = service({ probeLocal: () => ({ available: false, reason: "pty.node not found" }) });
 
 		expect(target.capabilities()).toEqual({ localPty: false, unavailableReason: "pty.node not found" });
+	});
+
+	it("返回本机可用终端列表，并在本地打开终端时传递用户配置的 preferredShell（不影响远程 SSH）", async () => {
+		const localOpened: unknown[] = [];
+		const remoteOpened: unknown[] = [];
+		const shells = [
+			{ id: "pwsh" as const, path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" },
+			{ id: "git-bash" as const, path: "C:\\Program Files\\Git\\bin\\bash.exe" },
+		];
+		const target = service({
+			localFactory: factoryFor(new FakeBackend(), localOpened),
+			remoteFactory: remoteFactory(new FakeBackend(), false, remoteOpened),
+			listAvailableShells: () => shells,
+			getPreferredShell: () => "git-bash",
+		});
+
+		expect(target.availableShells()).toEqual(shells);
+
+		await target.open(1, { cwd: "/repo", cols: 80, rows: 24 });
+		expect(localOpened[0]).toMatchObject({ cwd: "/repo", preferredShell: "git-bash" });
+
+		await target.open(1, { cwd: "ssh://host-1/srv/app", cols: 80, rows: 24 });
+		expect(remoteOpened[0]).toEqual({ cwd: "ssh://host-1/srv/app", cols: 80, rows: 24 });
 	});
 });

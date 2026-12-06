@@ -3,6 +3,7 @@ import type {
 	DesktopSessionAssistancePatch,
 	DesktopSessionAssistancePreferences,
 } from "../../shared/session-assistance-preferences.js";
+import type { TerminalShellId } from "../../shared/terminal-ipc.js";
 import type { ProjectEntry } from "./shared.js";
 
 export type {
@@ -77,6 +78,8 @@ export interface DesktopConfigData {
 	notificationPreferences: DesktopNotificationPreferences;
 	/** 对话里的网址链接默认打开位置。缺省视为 "builtin"（内置浏览器）。 */
 	linkOpenTarget?: "builtin" | "system";
+	/** 内置终端默认使用的 Shell；未设置时按本机默认优先级自动选择。 */
+	terminalShell?: TerminalShellId;
 	/** 实验性功能开关分组（「Agent配置 → 扩展功能」）。缺省视为全部开启。 */
 	experimental?: {
 		/** Vetta CLI 提示词开关。仅对桌面端对话会话生效，缺省开。 */

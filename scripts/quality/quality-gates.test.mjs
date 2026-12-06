@@ -32,7 +32,7 @@ import {
 } from "./lib.mjs";
 import { changedLockfileWorkspaceImpacts, changedLockfileWorkspaceKeys } from "./lockfile-impact.mjs";
 import { createChangedTestPlan, parseArgs } from "./test-changed.mjs";
-import { createImpactTestPlan, parseImpactArgs } from "./test-impact.mjs";
+import { createImpactTestPlan, parseImpactArgs, runTargetedTests } from "./test-impact.mjs";
 
 describe("changed file selection", () => {
 	it("combines committed, working tree, and untracked paths", () => {
@@ -739,6 +739,46 @@ describe("affected package selection", () => {
 				directTests: [],
 				relatedSources: ["src/chat/UnmappedView.tsx"],
 			},
+		]);
+	});
+
+	it("accepts related sources whose only covering test already ran as a direct test, while still failing truly uncovered sources", () => {
+		const target = {
+			key: "presets/image-gen",
+			dir: "packages/plugins/presets/image-gen",
+			prerequisites: [],
+			vitestArgs: [],
+			directTests: ["src/history-panel.test.tsx"],
+			relatedSources: ["src/index.tsx", "src/session-id.ts"],
+		};
+		const capturedCalls = [];
+		const coveredCode = runTargetedTests(target, {
+			runBunCommand: () => 0,
+			runCapturedBunCommand: (args) => {
+				capturedCalls.push(args);
+				if (args.includes("--exclude=src/history-panel.test.tsx")) {
+					return { code: 1, output: "No test files found, exiting with code 1" };
+				}
+				return { code: 0, output: "1 passed" };
+			},
+			logOk: () => {},
+			logError: () => {},
+		});
+		expect(coveredCode).toBe(0);
+		expect(capturedCalls).toHaveLength(2);
+		expect(capturedCalls[0]).toContain("--exclude=src/history-panel.test.tsx");
+		expect(capturedCalls[1]).not.toContain("--exclude=src/history-panel.test.tsx");
+
+		const errors = [];
+		const uncoveredCode = runTargetedTests(target, {
+			runBunCommand: () => 0,
+			runCapturedBunCommand: () => ({ code: 1, output: "No test files found, exiting with code 1" }),
+			logOk: () => {},
+			logError: (message) => errors.push(message),
+		});
+		expect(uncoveredCode).toBe(1);
+		expect(errors).toEqual([
+			"[test:impact] presets/image-gen: no related tests found; add a regression test or explicit test mapping",
 		]);
 	});
 

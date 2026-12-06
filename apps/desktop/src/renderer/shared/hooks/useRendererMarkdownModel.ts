@@ -15,6 +15,7 @@ import {
 } from "@shared/store/atoms";
 import { showToast } from "@shared/store/toast-atoms";
 import { isSshProjectUri } from "@vetta/ssh-transport/project-uri";
+import { getExtension, IMAGE_EXTENSIONS } from "@vetta-org/theme-ui/file-preview/types";
 import { getFileIcon } from "@vetta-org/theme-ui/shared/fileIcons";
 import { atom, useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
@@ -22,6 +23,14 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useMarkdownHost } from "./useMarkdownHost";
 import { useMarkdownLabels } from "./useMarkdownLabels";
+
+const EXTRA_LIGHTBOX_IMAGE_EXTENSIONS = new Set(["svg", "bmp", "avif"]);
+
+/** 判断文件名是否为图片生成物，点击时优先在全局放大浮窗中查看而非打开侧边栏文件列表。 */
+export function isImageFileName(name: string): boolean {
+	const ext = getExtension(name);
+	return IMAGE_EXTENSIONS.has(ext) || EXTRA_LIGHTBOX_IMAGE_EXTENSIONS.has(ext);
+}
 
 const activeCwdAtom = selectAtom(activeSessionAtom, (session) => session?.cwd ?? null);
 const noActiveCwdAtom = atom(null);
@@ -51,6 +60,10 @@ export function useRendererMarkdownModel(
 		(path: string) => {
 			const resolved = resolveLocalFilePath(path, cwd);
 			const name = pathBasename(resolved);
+			if (isImageFileName(name)) {
+				setFilePreview({ name, path: resolved, kind: "image" });
+				return;
+			}
 			if (preferInlinePreview && !narrow && cwd && isSubPath(resolved, cwd)) {
 				setActivityPanelOpen(true);
 				if (workspaceId) {

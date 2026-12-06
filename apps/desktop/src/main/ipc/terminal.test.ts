@@ -11,6 +11,7 @@ vi.mock("electron", () => ({
 		removeHandler: mocks.removeHandler,
 	},
 }));
+vi.mock("../logger.js", () => ({ getAppLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
 
 import { TERMINAL_CHANNELS, type TerminalEvent, type TerminalEventEnvelope } from "../../shared/terminal-ipc.js";
 import type { TerminalService } from "../terminal/terminal-service.js";
@@ -82,6 +83,10 @@ function fakeService(session: ReturnType<typeof fakeSession>) {
 		disposedOwners: [] as number[],
 		disposeAllCalls: 0,
 		capabilities: () => ({ localPty: true }),
+		availableShells: () => [
+			{ id: "pwsh" as const, path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" },
+			{ id: "cmd" as const, path: "C:\\Windows\\System32\\cmd.exe" },
+		],
 		async open(ownerId: number, request: unknown) {
 			this.opened.push({ ownerId, request });
 			return { terminalId: "t1", backend: "local" as const, replay: "boot\n", replayTruncated: false };
@@ -126,6 +131,14 @@ describe("terminal ipc 合同", () => {
 			.sort();
 
 		expect(registered).toEqual(expected);
+	});
+
+	it("返回本机探测到的可用终端列表", () => {
+		const sender = fakeSender();
+		expect(invoke(TERMINAL_CHANNELS.AVAILABLE_SHELLS, sender)).toEqual([
+			{ id: "pwsh", path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" },
+			{ id: "cmd", path: "C:\\Windows\\System32\\cmd.exe" },
+		]);
 	});
 
 	it("open 返回订阅前的输出，随后增量走单一 EVENT 频道", async () => {

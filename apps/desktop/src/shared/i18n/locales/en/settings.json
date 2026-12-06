@@ -1217,6 +1217,18 @@
   "linkOpenTargetDescription": "Where links in conversations open. Right-click a link or ⌘/Ctrl-click it to use the other option",
   "linkOpenTargetBuiltin": "Vetta browser",
   "linkOpenTargetSystem": "System browser",
+  "terminalShell": "Default terminal",
+  "terminalShellDescription": "Shell used for new built-in terminal tabs; only lists shells detected on this machine and does not affect open terminals",
+  "terminalShellNames": {
+    "pwsh": "PowerShell 7 (pwsh)",
+    "powershell": "Windows PowerShell 5",
+    "cmd": "Command Prompt (cmd)",
+    "git-bash": "Git Bash",
+    "zsh": "zsh",
+    "bash": "bash",
+    "fish": "fish",
+    "sh": "sh"
+  },
   "sandboxTitle": "Default sandbox mode",
   "systemNotificationsDesc": "System notification when agent finishes a response round",
   "debugModeDesc": "Enable debug mode to help developers diagnose issues",

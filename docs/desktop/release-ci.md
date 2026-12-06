@@ -8,9 +8,9 @@
 
 | 入口 | 构建平台 | 下载位置 |
 | --- | --- | --- |
+| `main` 分支匹配桌面版本的 `v*` tag，或手动 `channel=stable` | Windows x64 / ARM64 和 macOS ARM64 / x64（ad-hoc） | 四条平台并行构建；任一平台构建并校验完成后立即单独推送安装包到正式 `v<版本>` GitHub Release（不在 `main` 分支的 `v*` tag 自动跳过）；全部成功后才上线 Windows `latest.yml` |
 | 手动勾选 `artifacts_only` | Windows x64 / ARM64 和 macOS ARM64 / x64 | 本次 Actions 运行的 Artifacts，不创建 Release |
 | 手动勾选 `publish_macos_adhoc` | macOS ARM64 / x64 | 两个 DMG 验签成功后，发布到 `macos-adhoc-<版本>-<run_id>` 的 GitHub Pre-release，不设为 Latest |
-| `stable` 或匹配桌面版本的 `v*` tag | Windows x64 / ARM64 | 正式 `v<版本>` Release；两架构都成功后才上线 `latest.yml` |
 | `test` | Windows x64 / ARM64 | R2 测试渠道 |
 
 两个手动开关不可同时选择，开启其一时 `channel` 留 `default`，不会被仓库的发布通道变量覆盖。首次验收请选择 `artifacts_only`，确认产物无误后再运行发布入口。
@@ -28,11 +28,11 @@ Mac Pre-release 只包含两个 DMG；DMG 内的 App 已 ad-hoc 签名但未公�
 正式和测试发布先执行 `prepare` → `quality`，再并行构建所选桌面平台；`full` 的非 test 正式发布同时构建 `android`。
 本次所选的桌面平台全部成功后才上线更新清单；Android 独立发布，不参与这一门禁。每个桌面平台构建成功后在同一个任务里：
 
-1. 校验更新清单与安装包（`verify-update-artifacts`，macOS 含签名与公证）；Windows 的校验会真实安装一遍，发版跳过。
-2. 上传 Actions 制品 `desktop-<platform>`（安装包、blockmap 与 `latest*.yml`，保留 30 天）。
-3. R2 目标：安装包与 blockmap 上传到 `<prefix>/`（如 `desktop/stable/`），更新清单只上传到
+1. 校验更新清单与安装包（`verify-update-artifacts`，正式 `full` 模式下的 macOS 含签名与公证；`desktop-only` 下的 ad-hoc macOS 执行 `verify-mac-adhoc-dmg.mjs` 验签并命名）；Windows 的校验会真实安装一遍，发版跳过。
+2. 上传 Actions 制品 `desktop-<platform>`（安装包、blockmap 与 `latest*.yml`，ad-hoc macOS 为验签后的 DMG，保留 30 天）。
+3. R2 目标：Windows（以及 `full` 模式下的 macOS / Linux）安装包与 blockmap 上传到 `<prefix>/`（如 `desktop/stable/`），更新清单只上传到
    `<prefix>/pending/<版本>/`。安装包按版本命名、不会被已安装的客户端读到，所以可以先传。
-4. 非 test 渠道：第一个完成的平台创建 GitHub Release（正文取发布说明），其余平台追加安装包与 blockmap；
+4. 非 test 渠道：Windows 双架构与 macOS 双架构并行构建，第一个完成的平台创建 GitHub Release（正文取发布说明），其余平台各自构建完成后立即单独追加安装包（ad-hoc macOS 追加验签后的 DMG）；
    不上传 `latest*.yml`。
 
 Release 页面会随各平台完成逐步补齐，刚创建时只有先完成的平台的安装包。

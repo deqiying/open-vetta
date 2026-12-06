@@ -1,3 +1,5 @@
+import type { TerminalShellId } from "../../shared/terminal-ipc.js";
+
 /**
  * 一个已经跑起来的伪终端。本地由 node-pty 提供，远程由 SSH helper 提供，
  * 会话层只依赖这个接口，不关心命令到底在哪台机器上执行。
@@ -25,6 +27,8 @@ export interface OpenTerminalBackendOptions {
 	readonly cwd: string;
 	readonly cols: number;
 	readonly rows: number;
+	/** 用户在设置里选择的终端类型，仅本地 backend 使用。 */
+	readonly preferredShell?: TerminalShellId;
 	/** 用户在设置里指定的 shell，缺省由各 backend 自行解析。 */
 	readonly shellPath?: string;
 }

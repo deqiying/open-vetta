@@ -1,5 +1,6 @@
 import { ipcMain, type WebContents } from "electron";
 import {
+	type AvailableTerminalShell,
 	clampTerminalSize,
 	type OpenTerminalRequest,
 	type OpenTerminalResult,
@@ -97,6 +98,9 @@ export function registerTerminalIpc(): () => void {
 	};
 
 	ipcMain.handle(TERMINAL_CHANNELS.CAPABILITIES, (): TerminalCapabilities => terminalService().capabilities());
+	ipcMain.handle(TERMINAL_CHANNELS.AVAILABLE_SHELLS, (): AvailableTerminalShell[] =>
+		terminalService().availableShells(),
+	);
 
 	ipcMain.handle(TERMINAL_CHANNELS.OPEN, async (event, request: unknown): Promise<OpenTerminalResult> => {
 		const parsed = parseOpenRequest(request);
