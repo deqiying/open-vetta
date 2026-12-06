@@ -97,9 +97,18 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 
 | Variable | Description |
 | --- | --- |
-| `VETTA_SPEECH_INPUT_ENABLED` | `false` excludes the speech models, the Sherpa native runtime and the speech entry point. Enabled by default |
+| `VETTA_SPEECH_INPUT_ENABLED` | Build-wide speech input switch; only `true` / `false`, enabled by default. When enabled, only Windows x64 packages include the Sherpa native engine, the recognition host and the microphone entry; `false` excludes all three. No value bundles the speech model |
 | `VETTA_TENANT` | System-plugin tenant, decides which presets get packaged. See `packages/plugins/tenants.json` |
 | `VETTA_BUILD_ENV` | Selects which `.env.<mode>` to load |
+
+### What default packages leave out
+
+No default package contains speech model data or a Node.js / Python interpreter ([ADR-0164](../adr/0164-on-demand-speech-models.md), [ADR-0165](../adr/0165-local-first-node-python-runtimes.md)). Building and packaging never contact the model or interpreter download sources, and there is no extra "bundled model" or "bundled runtime" build mode:
+
+- Users download the speech model inside the app after confirming; `bun run prepare:speech-models[:dev]` exists only for development and real-model smoke tests.
+- Node.js / Python prefer a compatible installation already on the machine; when none exists, users can install a private copy for Vetta from Settings → Environment.
+- `VETTA_VENDOR_PLATFORM` is still a target platform tag for the CLI, IM gateway, native dependencies and speech target resolution; it no longer downloads interpreters. `VETTA_SKIP_VENDOR` has no effect.
+- During packaging, `prepare-pack.js` refuses to register `speech-models` / `vendor` resources, and the electron-builder `afterPack` hook checks the real output: neither directory may exist, and Sherpa may only appear in a speech-enabled Windows x64 package.
 
 ### Development toggles
 

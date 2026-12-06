@@ -8,6 +8,7 @@ export interface PlatformEntry {
 	filename: string;
 	dir: string;
 	archive: "tar.gz" | "zip";
+	sha256: string;
 }
 
 /** MinGit 归档不带顶层目录，下载后按 sha256 校验。 */
@@ -20,7 +21,6 @@ export interface RuntimeManifest {
 	node: { version: string; sources: string[]; platforms: Record<string, PlatformEntry> };
 	python: { version: string; release: string; sources: string[]; platforms: Record<string, PlatformEntry> };
 	git: { version: string; tag: string; sources: string[]; platforms: Record<string, GitPlatformEntry> };
-	mirrors: { npmRegistry: string; pipIndexUrl: string; pipTrustedHost: string };
 }
 
 export const RUNTIME_MANIFEST = manifest as unknown as RuntimeManifest;
@@ -71,64 +71,19 @@ export function binDirsFor(type: RuntimeType, version: string = runtimeVersion(t
 }
 
 /** 运行时主可执行文件的绝对路径(用于校验「就绪」与系统对比)。 */
+export function runtimeExecutableIn(type: RuntimeType, root: string): string {
+	if (process.platform === "win32") return join(root, type === "python" ? "python.exe" : "node.exe");
+	return join(root, "bin", type === "python" ? "python3" : "node");
+}
+
 export function executablePathFor(type: RuntimeType, version: string = runtimeVersion(type)): string {
-	const root = installDir(type, version);
-	if (process.platform === "win32") {
-		return type === "python" ? join(root, "python.exe") : join(root, "node.exe");
-	}
-	return type === "python" ? join(root, "bin", "python3") : join(root, "bin", "node");
+	return runtimeExecutableIn(type, installDir(type, version));
 }
 
 /** npm 全局安装前缀(私有目录,与运行时版本解耦、不污染系统)。 */
 export function npmGlobalPrefixDir(): string {
 	return join(runtimesDir(), ".npm-global");
 }
-
-/** npm 全局包可执行文件目录(加入 PATH)。 */
-export function npmGlobalBinDir(): string {
-	// npm 在 win 把 bin 放 prefix 根、unix 放 prefix/bin
-	return process.platform === "win32" ? npmGlobalPrefixDir() : join(npmGlobalPrefixDir(), "bin");
-}
-
-export function npmCacheDir(): string {
-	return join(runtimesDir(), ".npm-cache");
-}
-
-export function pipCacheDir(): string {
-	return join(runtimesDir(), ".pip-cache");
-}
-
-/** 本地安装登记表路径：~/.vetta/runtimes/.cache/registry.json */
-export function registryPath(): string {
-	return join(runtimesDir(), ".cache", "registry.json");
-}
-
-/** 内置 vendor 根目录(打包后在 Resources/vendor;开发态通常不存在 → 走下载兜底)。 */
-export function vendorDir(): string {
-	// process.resourcesPath 仅在 packaged Electron 下有意义;dev 下指向无 vendor 的目录,
-	// existsSync 检查会自然 false,seed 退回下载。
-	return join(process.resourcesPath ?? "", "vendor");
-}
-
-/** 内置 vendor 中某运行时的原始发布归档。 */
-export function vendorRuntimeArchivePath(type: RuntimeType): string {
-	const entry = platformEntry(type);
-	if (!entry) return join(vendorDir(), type, "missing");
-	return join(vendorDir(), type, entry.filename);
-}
-
-/**
- * 内置 vendor 中某运行时的解压目录。
- * macOS 只能以这种形态内置——归档内部的 Mach-O 签不到名，而 Apple 公证会解开
- * 归档逐个校验，详见 docs/desktop/macos-auto-update.md。其余平台内置归档，
- * 该目录不存在。
- */
-export function vendorRuntimeDir(type: RuntimeType): string {
-	const entry = platformEntry(type);
-	if (!entry) return join(vendorDir(), type, "missing");
-	return join(vendorDir(), type, entry.dir);
-}
-
 /** 当前平台的托管 Git 条目；只有 Windows 提供，其余平台返回 undefined。 */
 export function gitPlatformEntry(): GitPlatformEntry | undefined {
 	return RUNTIME_MANIFEST.git.platforms[currentPlatformTag()];

@@ -57,7 +57,7 @@ desktop/
 
 ## 4. 双架构与元数据合并
 
-内置的 node / python 运行时按 `VETTA_VENDOR_PLATFORM` **单架构落盘**，一次 electron-builder 调用出不了两套正确产物，因此 arm64 与 x64 必须分两次构建：
+Electron 和原生 sidecar 按目标架构打包，arm64 与 x64 分开构建：
 
 ```json
 "dist:mac:arm64": "cross-env VETTA_VENDOR_PLATFORM=darwin-arm64 VETTA_CLI_TARGET_PLATFORMS=darwin-arm64 ... --arch arm64"
@@ -219,7 +219,7 @@ scripts/release-mac.sh local --version 0.5.63
 - **产物累积不清空**。`~/.vetta/local-updates` 只覆盖 `latest-mac.yml`，旧版本的 zip 与 blockmap 全部保留——差分要读旧版 blockmap（见 5.4）。
 - **分发服务必须支持 Range**。`scripts/serve-local-updates.mjs` 自己实现了 206；不要随手换成 `python3 -m http.server`，它会无视 Range 头返回 200 全量，差分要么退化要么失败，测出来的结论是假的。
 
-想临时压缩签名耗时，可以再叠 `VETTA_SKIP_VENDOR=1`——更新链路不依赖内置 node/python，而它们解压后是几千个待签名的 Mach-O。
+默认包不再内置 Node.js / Python，更新链路不依赖它们（[ADR-0165](../adr/0165-local-first-node-python-runtimes.md)）。
 
 ### 7.1 前提：签名凭据
 
@@ -275,7 +275,7 @@ bun run merge:updates:mac
 
 在 arm64 机器上交叉构建 x64 包可以完成，但**无法在本机验证其可运行性**（`uiohook-napi`、`electron-liquid-glass` 的 x64 prebuild 是否齐全只有 Intel 机器能确认）。
 
-签名 + 公证会让构建明显变慢：产物内置 node / python 运行时与多个 sidecar 二进制，逐个签名再上传公证，整体多出 10～30 分钟属正常。
+签名与公证仍会增加构建时间：应用和多个 sidecar 二进制都要签名，再提交公证。
 
 ### 7.4 `verify:updates:mac` 检查什么
 
@@ -384,7 +384,7 @@ tag v<version>
   -> 发布到 desktop/stable
 ```
 
-两个 macOS job 并行，墙钟时间约等于单架构。签名+公证会让每个 job 比未签名构建多出 10～30 分钟（产物里内置 Node/Python 运行时与多个 sidecar 二进制，逐个签名再上传公证），build job 的 `timeout-minutes` 因此设为 120。
+两个 macOS job 并行，签名与公证仍会增加单个 job 的耗时，build job 的 `timeout-minutes` 保持为 120。
 
 必须先在 `test` 通道完成真实的「旧安装版 → CDN → 新版本 → 重启」闭环，再发布 stable。
 
@@ -483,7 +483,7 @@ pkill -f "Vetta.app/Contents/MacOS/Vetta"   # ShipIt 必须等目标退出才替
 - 让用户跑 `xattr -l /Applications/Vetta.app`，若只有 `com.apple.quarantine` 而 app 是公证过的，通常是下载过程被网络中间设备改写导致签名失效，换直链或换网络重下。
 - 其余排查见 `../deploy/apple-code-signing.md` 第 6 节。
 
-### 10.6 公证报 vendor 运行时未签名
+### 10.6 旧产物公证报 vendor 运行时未签名
 
 **现象**：`notarytool` 返回 `Invalid`，issues 里全是这种路径：
 
@@ -498,15 +498,11 @@ Vetta.app/Contents/Resources/vendor/python/cpython-...tar.gz/cpython-...tar/pyth
 
 **原因**：内置运行时曾统一以原始 `tar.gz` 形态打包（为了避免 Inno 每次重建数千个不变小文件）。electron-builder 只签得到文件系统上可见的二进制，签不进归档内部，于是 `python3.13`、`libpython3.13.dylib`、`libtcl9.0.dylib` 和一堆 `.so` 全部裸奔。
 
-**修复**：`prepare-pack.js` 按目标平台分支——darwin 内置**解压目录**，Windows / Linux 保留归档。解压后 osx-sign 会像处理 `im-gateway`、`cli-host` 那样逐个签名（可用 `codesign -dvv` 验证它们带 `flags=0x10000(runtime)`）。`RuntimeManager.seedFromVendor` 相应地优先使用解压目录，找不到才回退归档解压。
-
-代价是 macOS 的 `.app` 体积增大，Squirrel 暂存也更慢——5.3 的 600 秒兜底超时正是为此留的余量。
-
-**注意**：从解压目录 seed 时必须用 `cp(..., { verbatimSymlinks: true })`。Node 的 `fs.cp` 默认会把相对符号链接（`python3 -> python3.13`）重写成指向源目录的绝对路径，安装后就指回了 app bundle 内部，更新替换 `.app` 时整片悬空。
+**当前方案**：不再随包携带 Node.js / Python，而是复用本机环境或由用户显式安装私有版本。因此新产物不应出现 `Contents/Resources/vendor/`（[ADR-0165](../adr/0165-local-first-node-python-runtimes.md)）。
 
 ### 10.7 公证返回 Invalid（其它嵌套二进制）
 
-产物里有没签到的嵌套 Mach-O 二进制。`Contents/Resources/` 下带了 `im-gateway`、`cli-host`、`vendor/node`、`vendor/python`、`appshot` 等一堆可执行文件，用 `xcrun notarytool log <submissionId>` 看具体路径。排查时可先 `VETTA_SKIP_VENDOR=1` 摘掉内置运行时缩小范围。
+产物里可能有未签名的嵌套 Mach-O，例如 `Contents/Resources/` 下的 `im-gateway`、独立 CLI 或 `appshot`。用 `xcrun notarytool log <submissionId>` 获取具体路径，再排查对应打包步骤。
 
 ## 11. 日志与诊断
 

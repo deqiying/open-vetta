@@ -139,7 +139,6 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "mcp", id: "mcp-json", title: "编辑 JSON", titleKey: "section_mcp-json" },
 	{ tab: "environment", id: "environment-runtime", title: "运行时", titleKey: "section_environment-runtime" },
 	{ tab: "environment", id: "environment-tools", title: "开发工具", titleKey: "section_environment-tools" },
-	{ tab: "environment", id: "environment-mirrors", title: "镜像源", titleKey: "section_environment-mirrors" },
 	{ tab: "storage", id: "storage-overview", title: "占用概览", titleKey: "section_storage-overview" },
 	{ tab: "storage", id: "storage-clean", title: "清理", titleKey: "section_storage-clean" },
 	{ tab: "storage", id: "storage-largest", title: "占用最大的对话和项目", titleKey: "section_storage-largest" },

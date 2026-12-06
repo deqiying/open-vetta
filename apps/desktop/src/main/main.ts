@@ -650,10 +650,8 @@ if (!gotSingleLock) {
 			mainLog.error("failed to ensure im-gateway conversation dir", err);
 		}
 
-		// 托管运行时(ADR-0011):首启从内置 vendor 拷贝 node/python 到 ~/.vetta/runtimes,
-		// 再把它们 + 国内镜像源注入全局 process.env。必须早于 getImHost().bootstrap()——
-		// 快速应用已经存在的托管运行时路径；vendor seed、系统探测和 shim 修复放到
-		// 首帧之后执行，避免这些维护工作阻塞窗口出现。
+		// 继承登录环境；解释器探测在首帧之后异步进行，不在启动时安装或下载。
+		// 先应用现有 MinGit 后备，使其余启动逻辑仍可使用 Git。
 		const runtimeManager = getRuntimeManager();
 		runtimeManager.applyEnv();
 		// 应用代理紧跟托管运行时的 env 注入：它既装 Provider 传输解析器，也写代理
@@ -667,7 +665,6 @@ if (!gotSingleLock) {
 			try {
 				const runtimeStartedAt = Date.now();
 				await runtimeManager.initialize();
-				runtimeManager.applyEnv();
 				mainLog.info("runtime startup initialization complete", { durationMs: Date.now() - runtimeStartedAt });
 			} catch (err) {
 				mainLog.error("runtime manager init failed", err);
@@ -852,10 +849,14 @@ if (!gotSingleLock) {
 				// Bootstrap IM bridge subsystem (im-gateway sidecar). Errors during
 				// bootstrap are non-fatal — IM is an opt-in feature and the rest of
 				// the desktop-app must keep working.
-				void getImHost()
-					.bootstrap()
-					.catch((err: unknown) => {
-						mainLog.error("im-host bootstrap failed", err);
+				void runtimeManager
+					.initialize()
+					.catch((error: unknown) => {
+						mainLog.warn("runtime detection before IM bootstrap failed", error);
+					})
+					.then(() => getImHost().bootstrap())
+					.catch((error: unknown) => {
+						mainLog.error("im-host bootstrap failed", error);
 					});
 			})
 			.catch((error: unknown) => {

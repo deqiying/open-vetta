@@ -1,56 +1,29 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import {
-	type ManagedNodeCommandPaths,
-	resolveCommandInvocation,
-	spawnCrossPlatformCommand,
-} from "./command-launcher.js";
+import { spawnCrossPlatformCommand } from "./command-launcher.js";
 
-const existingPaths: ManagedNodeCommandPaths = {
-	node: process.execPath,
-	npmCli: process.execPath,
-	npxCli: process.execPath,
-};
-const testRoot = join(process.cwd(), `.tmp-command-launcher-${process.pid}`);
-
-afterAll(async () => {
-	await rm(testRoot, { recursive: true, force: true });
-});
+const testRoot = await mkdtemp(join(tmpdir(), "vetta-command-launcher-"));
+afterAll(() => rm(testRoot, { recursive: true, force: true }));
 
 describe("plugin command launcher", () => {
-	it("maps npm and npx to the managed Node runtime", () => {
-		expect(resolveCommandInvocation("npm", ["install"], existingPaths)).toEqual({
-			file: process.execPath,
-			args: [process.execPath, "install"],
+	it("launches the toolchain selected in the child PATH instead of overriding it", async () => {
+		const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+		const env = { ...process.env, [pathKey]: [dirname(process.execPath), process.env[pathKey]].join(delimiter) };
+		const child = spawnCrossPlatformCommand("node", ["--version"], { env, stdio: ["ignore", "pipe", "pipe"] });
+		let output = "";
+		child.stdout?.on("data", (chunk: Buffer) => {
+			output += chunk.toString();
 		});
-		expect(resolveCommandInvocation("npx", ["vite"], existingPaths)).toEqual({
-			file: process.execPath,
-			args: [process.execPath, "vite"],
-		});
-	});
-
-	it("maps node itself to the managed executable", () => {
-		expect(resolveCommandInvocation("node", ["--version"], existingPaths)).toEqual({
-			file: process.execPath,
-			args: ["--version"],
-		});
-	});
-
-	it("preserves logical commands when the managed runtime is unavailable", () => {
-		const missingPaths: ManagedNodeCommandPaths = {
-			node: join(testRoot, "missing-node"),
-			npmCli: join(testRoot, "missing-npm-cli.js"),
-			npxCli: join(testRoot, "missing-npx-cli.js"),
-		};
-		expect(resolveCommandInvocation("npm", ["--version"], missingPaths)).toEqual({
-			file: "npm",
-			args: ["--version"],
-		});
-		expect(resolveCommandInvocation("git", ["status"], existingPaths)).toEqual({
-			file: "git",
-			args: ["status"],
-		});
+		await expect(
+			new Promise<number | null>((resolve, reject) => {
+				child.once("error", reject);
+				child.once("close", resolve);
+			}),
+		).resolves.toBe(0);
+		expect(output.trim()).toBe(execFileSync(process.execPath, ["--version"], { encoding: "utf8" }).trim());
 	});
 
 	it.runIf(process.platform === "win32")("launches Windows cmd shims without caller shell mode", async () => {

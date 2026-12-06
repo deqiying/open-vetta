@@ -11,6 +11,7 @@ import { createPluginCommandEnvironment } from "./command-environment.js";
 import { spawnCrossPlatformCommand } from "./command-launcher.js";
 import { listPlugins } from "./plugin-catalog.js";
 import { runRemotePluginCommand } from "./remote-command-runner.js";
+import { prepareLocalRuntimeCommand } from "./runtime-command.js";
 
 const commandLog = getAppLogger("plugin");
 
@@ -101,10 +102,11 @@ export async function runPluginCommand(
 	if (file === "git" && getRuntimeManager().shouldBlockGitCommand()) {
 		throw new Error(`Command failed to start: ${file} (ENOENT)`);
 	}
+	const command = await prepareLocalRuntimeCommand(file, normalizedArgs, env);
 
 	let child: ChildProcess;
 	try {
-		child = spawnCrossPlatformCommand(file, normalizedArgs, {
+		child = spawnCrossPlatformCommand(command.file, command.args, {
 			cwd,
 			env: createPluginCommandEnvironment(env),
 			windowsHide: true,

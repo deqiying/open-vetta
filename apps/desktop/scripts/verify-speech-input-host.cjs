@@ -4,7 +4,7 @@ const { app, utilityProcess } = require("electron");
 
 const desktopRoot = join(__dirname, "..");
 const hostPath = join(desktopRoot, "dist", "main", "speech-input-host.js");
-const modelRoot = join(
+const modelRoot = process.env.VETTA_SPEECH_SMOKE_MODEL_DIR ?? join(
 	desktopRoot,
 	"resources",
 	"speech-models",

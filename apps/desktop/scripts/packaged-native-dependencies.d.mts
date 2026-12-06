@@ -8,6 +8,8 @@ export interface PackagedNativeDependencyOptions {
 	speechInputEnabled?: boolean;
 }
 
+export const SPEECH_INPUT_NATIVE_DEPENDENCIES: readonly string[];
+
 export function resolvePackagedNativeDependencies(
 	platformFamilies: Set<string>,
 	options?: PackagedNativeDependencyOptions,

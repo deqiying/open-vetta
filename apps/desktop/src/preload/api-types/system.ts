@@ -64,11 +64,13 @@ export interface DesktopPermissionsApi {
 	openPane(kind: PermissionKind): Promise<void>;
 }
 
-/** 托管运行时(环境管理面板)。见 ADR-0011。 */
+/** 本机发现和 Vetta 私有安装（环境设置页）。 */
 export interface DesktopRuntimesApi {
 	getStatus(): Promise<RuntimesStatus>;
-	/** 强制重新获取(内置 vendor 拷贝,失败回退下载)推荐版本。 */
+	/** 显式安装或修复推荐版本，不影响本机环境。 */
 	reinstall(type: RuntimeType): Promise<RuntimeStatus>;
+	uninstall(type: RuntimeType): Promise<RuntimeStatus>;
+	cancelInstall(type: RuntimeType): Promise<void>;
 	/** 重新探测系统已装运行时。 */
 	redetect(): Promise<RuntimesStatus>;
 	/** macOS 调起系统安装窗口后立即返回；Windows 下载托管 MinGit 后返回。 */

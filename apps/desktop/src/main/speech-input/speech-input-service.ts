@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, utilityProcess } from "electron";
-import type { SpeechInputEvent, SpeechInputStatus } from "../../preload/api-types/speech-input.js";
+import { getVettaHomePath } from "@vetta/action-rpc";
+import { utilityProcess } from "electron";
+import type { SpeechInputEvent, SpeechInputStatus, SpeechModelState } from "../../preload/api-types/speech-input.js";
 import { isSpeechInputBuildEnabled } from "../../shared/feature-flags.js";
 import { getAppLogger } from "../logger.js";
 import { resolveSpeechModelPaths, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
@@ -12,6 +13,7 @@ import { isSpeechHostEvent, type SpeechHostCommand, type SpeechHostEvent } from 
 const log = getAppLogger("speech-input");
 const HOST_SPAWN_TIMEOUT_MS = 10_000;
 const HOST_INITIALIZE_TIMEOUT_MS = 60_000;
+const HOST_RELEASE_TIMEOUT_MS = 5_000;
 
 interface SpeechHostChild {
 	on(event: "message", listener: (message: unknown) => void): unknown;
@@ -55,12 +57,24 @@ export interface SpeechModelAccess {
 	readonly supported: boolean;
 	readonly modelDirectory: string;
 	getStatus(): Promise<SpeechInputStatus>;
+	getModelState(): Promise<SpeechModelState>;
+	install(): Promise<SpeechModelState>;
+	cancelInstall(): Promise<SpeechModelState>;
+	remove(): Promise<SpeechModelState>;
+	onStateChange(listener: (state: SpeechModelState) => void): () => void;
+	dispose(): void;
+}
+
+/** 已安装模型位于 Vetta 用户数据目录，不写应用目录或临时缓存；应用升级后同 ID 模型可直接复用。 */
+export function resolveSpeechModelRoot(): string {
+	return join(getVettaHomePath(), "speech-models");
 }
 
 export class SpeechInputService {
 	private readonly sendEvent: (event: SpeechInputEvent) => void;
 	private readonly forkChild: () => SpeechHostChild;
 	private readonly modelManager: SpeechModelAccess;
+	private readonly unsubscribeModelState: () => void;
 	private child: SpeechHostChild | null = null;
 	private initialized = false;
 	private initializeWaiter: Deferred | null = null;
@@ -70,6 +84,7 @@ export class SpeechInputService {
 	private activeSessionId: string | null = null;
 	private transientStatus: SpeechInputStatus | null = null;
 	private preloadPromise: Promise<void> | null = null;
+	private removingModel = false;
 
 	constructor(options: SpeechInputServiceOptions) {
 		this.sendEvent = options.sendEvent;
@@ -88,10 +103,10 @@ export class SpeechInputService {
 			options.modelManager ??
 			new SpeechModelManager({
 				enabled: isSpeechInputBuildEnabled(),
-				modelRoot: app.isPackaged
-					? join(process.resourcesPath, "speech-models")
-					: join(process.cwd(), "resources", "speech-models"),
+				modelRoot: resolveSpeechModelRoot(),
+				onInstallFailed: (error) => log.warn("speech model installation failed", { error }),
 			});
+		this.unsubscribeModelState = this.modelManager.onStateChange((state) => this.handleModelState(state));
 	}
 
 	async getStatus(): Promise<SpeechInputStatus> {
@@ -100,23 +115,48 @@ export class SpeechInputService {
 		return this.modelManager.getStatus();
 	}
 
+	getModelState(): Promise<SpeechModelState> {
+		return this.modelManager.getModelState();
+	}
+
+	/** 由用户显式确认后触发；这是语音功能中唯一会访问网络的入口。 */
+	installModel(): Promise<SpeechModelState> {
+		return this.modelManager.install();
+	}
+
+	cancelModelInstall(): Promise<SpeechModelState> {
+		return this.modelManager.cancelInstall();
+	}
+
+	/** 先结束录音并释放识别宿主（Windows 上宿主持有模型文件句柄），再移除模型目录。 */
+	async removeModel(): Promise<SpeechModelState> {
+		this.removingModel = true;
+		try {
+			await this.releaseHost();
+			return await this.modelManager.remove();
+		} finally {
+			this.removingModel = false;
+			await this.publishModelStatus();
+		}
+	}
+
 	/**
 	 * 在用户点击录音前启动识别宿主并加载模型，避免首次录音承担初始化延迟。
 	 * 模型校验失败时不启动子进程，状态仍由现有 getStatus/事件链路负责展示。
 	 */
 	async preload(): Promise<void> {
-		if (!this.modelManager.supported) return;
+		if (!this.modelManager.supported || this.removingModel) return;
 		if (this.preloadPromise) return this.preloadPromise;
 
 		this.preloadPromise = (async () => {
 			try {
 				const status = await this.modelManager.getStatus();
-				if (status.phase !== "ready") return;
+				if (status.phase !== "ready" || this.removingModel) return;
 				this.publishTransient("loading");
 				await this.ensureInitialized();
 				if (!this.activeSessionId) this.publishTransient("ready");
 			} catch {
-				this.publishTransient("error", "recognizer-start-failed");
+				if (!this.removingModel) this.publishTransient("error", "recognizer-start-failed");
 			}
 		})();
 
@@ -129,6 +169,7 @@ export class SpeechInputService {
 
 	async start(): Promise<{ sessionId: string }> {
 		if (this.activeSessionId) return { sessionId: this.activeSessionId };
+		if (this.removingModel) throw new Error("Speech recognition model is being removed");
 		const status = await this.modelManager.getStatus();
 		if (status.phase !== "ready") throw new Error("Speech recognition model is not ready");
 
@@ -170,11 +211,46 @@ export class SpeechInputService {
 	}
 
 	dispose(): void {
+		this.unsubscribeModelState();
+		this.modelManager.dispose();
 		this.rejectWaiters(new Error("Speech input service disposed"));
 		this.activeSessionId = null;
 		this.initialized = false;
 		this.child?.kill();
 		this.child = null;
+	}
+
+	private handleModelState(state: SpeechModelState): void {
+		this.sendEvent({ type: "model", state });
+		// 安装完成、失败或取消后同步录音状态，让麦克风从「需要下载」切换到可用（或反之）。
+		if (state.phase !== "downloading") void this.publishModelStatus();
+	}
+
+	private async publishModelStatus(): Promise<void> {
+		if (this.activeSessionId || this.initializeWaiter || this.removingModel) return;
+		try {
+			this.publishStatus(await this.modelManager.getStatus());
+		} catch (error) {
+			log.warn("failed to refresh speech input status", { error });
+		}
+	}
+
+	/** 结束当前会话并等待识别宿主退出，确保其不再持有模型文件。 */
+	private async releaseHost(): Promise<void> {
+		this.activeSessionId = null;
+		this.rejectWaiters(new Error("Speech recognition host released"));
+		this.initialized = false;
+		const child = this.child;
+		this.child = null;
+		if (!child) return;
+		await new Promise<void>((resolve) => {
+			const timeout = setTimeout(resolve, HOST_RELEASE_TIMEOUT_MS);
+			child.on("exit", () => {
+				clearTimeout(timeout);
+				resolve();
+			});
+			child.kill();
+		});
 	}
 
 	private async ensureInitialized(): Promise<void> {
@@ -191,7 +267,7 @@ export class SpeechInputService {
 			if (this.hostDiagnostic) this.hostDiagnostic.phase = "spawned";
 		});
 		child.on("message", (message) => this.handleHostMessage(message));
-		child.on("exit", (code) => this.handleHostExit(code));
+		child.on("exit", (code) => this.handleHostExit(child, code));
 		const waiter = createDeferred();
 		this.initializeWaiter = waiter;
 
@@ -272,7 +348,9 @@ export class SpeechInputService {
 		this.publishTransient("error", message.code);
 	}
 
-	private handleHostExit(code: number): void {
+	private handleHostExit(child: SpeechHostChild, code: number): void {
+		// 已被主动释放或超时替换的宿主退出时，不再影响当前状态。
+		if (this.child !== child) return;
 		this.child = null;
 		this.initialized = false;
 		if (!this.initializeWaiter && !this.activeSessionId) return;

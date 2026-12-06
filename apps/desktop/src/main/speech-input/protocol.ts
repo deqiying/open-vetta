@@ -24,8 +24,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const ERROR_CODES = new Set([
 	"unsupported-platform",
-	"bundled-model-missing",
-	"bundled-model-invalid",
+	"model-missing",
+	"model-invalid",
 	"recognizer-start-failed",
 	"recognizer-failed",
 ]);

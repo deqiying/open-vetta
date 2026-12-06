@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSy
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import runtimeManifest from "../src/main/runtimes/manifest.json" with { type: "json" };
+import { DEFAULT_PACKAGE_FORBIDDEN_RESOURCE_DIRS } from "./packaged-resource-contract.mjs";
 
 function resolveArchitecture(argv) {
 	if (argv.length !== 2 || argv[0] !== "--arch" || !["arm64", "x64"].includes(argv[1])) {
@@ -46,21 +46,28 @@ function verifyBinary(run, app, appRelativePath, expectedArchitecture) {
 	return binary;
 }
 
-function verifyMountedApp(run, mountPoint, arch) {
+function verifyMountedApp(run, mountPoint, arch, readLink) {
 	const entries = readdirSync(mountPoint, { withFileTypes: true }).filter(({ name }) => !name.startsWith("."));
 	const appPath = join(mountPoint, "Vetta.app");
 	if (
 		entries.length !== 2 ||
 		!entries.some((entry) => entry.name === "Vetta.app" && entry.isDirectory()) ||
 		!entries.some((entry) => entry.name === "Applications" && entry.isSymbolicLink()) ||
-		readlinkSync(join(mountPoint, "Applications")) !== "/Applications"
+		readLink(join(mountPoint, "Applications")) !== "/Applications"
 	) {
 		throw new Error("Expected the DMG to contain only Vetta.app and an /Applications shortcut");
 	}
 	const app = realpathSync(appPath);
 	const resources = join(app, "Contents", "Resources");
-	if (readdirSync(resources).includes("app-update.yml")) {
+	const resourceEntries = readdirSync(resources);
+	if (resourceEntries.includes("app-update.yml")) {
 		throw new Error("macOS ad-hoc DMG must not contain Contents/Resources/app-update.yml");
+	}
+	// 默认包不内置 Node.js / Python，也不带语音模型（ADR-0164、ADR-0165）。
+	for (const directory of DEFAULT_PACKAGE_FORBIDDEN_RESOURCE_DIRS) {
+		if (resourceEntries.includes(directory)) {
+			throw new Error(`macOS ad-hoc DMG must not contain Contents/Resources/${directory}`);
+		}
 	}
 
 	run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]);
@@ -71,13 +78,9 @@ function verifyMountedApp(run, mountPoint, arch) {
 
 	const expectedArchitecture = arch === "x64" ? "x86_64" : arch;
 	verifyBinary(run, app, "Contents/MacOS/Vetta", expectedArchitecture);
-	const platform = `darwin-${arch}`;
-	const { node, python } = runtimeManifest;
 	for (const binaryPath of [
 		"Contents/Frameworks/Vetta Helper.app/Contents/MacOS/Vetta Helper",
 		"Contents/Resources/appshot/Vetta Computer Use.app/Contents/MacOS/Vetta Computer Use",
-		`Contents/Resources/vendor/node/${node.platforms[platform].dir}/bin/node`,
-		`Contents/Resources/vendor/python/${python.platforms[platform].dir}/bin/python3`,
 	]) {
 		const binary = verifyBinary(run, app, binaryPath, expectedArchitecture);
 		// Resources is not a standard nested-code directory. Check these binaries individually too.
@@ -97,7 +100,7 @@ function detach(run, mountPoint) {
 	}
 }
 
-export function verifyMacAdhocDmg({ argv, cwd = process.cwd(), spawn = spawnSync }) {
+export function verifyMacAdhocDmg({ argv, cwd = process.cwd(), spawn = spawnSync, readLink = readlinkSync }) {
 	const arch = resolveArchitecture(argv);
 	const dmg = resolveDmgPath(cwd);
 	const mountPoint = mkdtempSync(join(tmpdir(), "vetta-adhoc-dmg-"));
@@ -108,7 +111,7 @@ export function verifyMacAdhocDmg({ argv, cwd = process.cwd(), spawn = spawnSync
 	try {
 		run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mountPoint, dmg]);
 		mounted = true;
-		verifyMountedApp(run, mountPoint, arch);
+		verifyMountedApp(run, mountPoint, arch, readLink);
 	} catch (error) {
 		verificationError = error;
 		throw error;

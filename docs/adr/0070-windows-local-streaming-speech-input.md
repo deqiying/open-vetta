@@ -2,7 +2,8 @@
 
 ## 状态
 
-Accepted
+Accepted。模型分发部分（构建期下载、作为 `extraResources` 随包分发、运行时不提供下载）已由
+[ADR-0164](./0164-on-demand-speech-models.md) 取代：默认包不再包含模型，由用户在应用内按需安装；其余决策不变。
 
 ## 背景
 

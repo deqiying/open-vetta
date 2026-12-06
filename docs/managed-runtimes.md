@@ -1,105 +1,76 @@
-# 托管运行时与 bash 源重定向 — 实现策略
+# Node.js / Python 运行时 — 本机优先与 Vetta 私有版
 
-> 面向普通用户的「下载下来就有 Node / Python 环境」。本文是**实现/运维指南**;**为什么这么设计**见 [ADR-0011](./adr/0011-bundled-portable-runtimes-and-source-redirection.md),术语见 [CONTEXT.md](../CONTEXT.md)（托管运行时 / 运行时来源三层 / 源重定向 / 环境管理）。
+> 现行实现/运维指南。**为什么这么设计**见 [ADR-0165](./adr/0165-local-first-node-python-runtimes.md)（取代 [ADR-0011](./adr/0011-bundled-portable-runtimes-and-source-redirection.md) 中「随包内置 + 托管版永远优先 + 全局镜像注入」的部分）；Git 的既有合同见 [ADR-0134](./adr/0134-git-detection-over-bundling.md)，保持不变。落地计划与验收条件见 [安装包瘦身方案](./desktop/on-demand-voice-and-local-runtimes-plan.md)。
 
-## 1. 解决的问题
+## 1. 合同摘要
 
-agent 能力大量依赖 Node / Python 与 npm / pip 包,但目标用户**没有开发环境**:机器上没装 node/python,网络只能直连国内公共镜像,**官方源(nodejs.org / pypi.org / registry.npmjs.org / github.com)不可达、也没有代理**。
+- **安装包不带 Node.js / Python。** 默认包没有 `Resources/vendor/`；应用启动不 seed、不下载、不自动升级解释器。没有解释器时 Vetta 照常启动、进入会话，只有依赖它的功能给出解释与安装入口。
+- **本机兼容版优先。** 检测到满足调用要求的本机解释器就用它，即使 Vetta 私有版也存在。
+- **私有版是后备。** 本机没有可用候选时，使用 Vetta 用户目录中仍兼容的私有版：优先当前推荐版本，否则继续使用已安装的兼容版本。升级不删除旧私有版、项目文件或登记信息。
+- **都没有时不阻塞。** 「设置 → 应用环境」显示「未检测到」或「版本不兼容」，提供「重新检测」「为 Vetta 安装」「修复 / 卸载」。
+- **不改全局环境。** 不写系统 PATH、注册表、用户登录脚本、系统级包目录、全局 npm 前缀或 pip 配置；只影响 Vetta 启动的子进程。
+- **新结果只作用于新进程。** 重新检测或安装完成后，新启动的命令使用新结果；已经启动的终端、MCP 子进程、插件服务和 IM sidecar 不强行重启，需要时提示用户重启相应会话、服务或 Vetta。
+- **SSH 项目** 使用远端自己的环境；Electron 自带 Node 与独立 Vetta CLI 自带的 Bun 不参与外部运行时选择。
 
-策略两条:
-1. **内置可移植运行时**,随安装包发,首启拷到用户目录,PATH 永远优先。
-2. **bash 执行时注入国内镜像源**,让 `npm i` / `pip install` 自动走 npmmirror / 清华。
+## 2. 选择规则
 
-明确**不碰原生编译工具链**(gcc/make/MSVC)——那是另一类无底洞。已知边界:pip 装仅 sdist 的 C 扩展包会因无工具链失败。
+| 条件 | 选择结果 |
+| --- | --- |
+| 检测到满足调用要求的本机环境 | 使用本机环境，显示来源、实际路径和版本 |
+| 本机没有可用候选，Vetta 用户目录有兼容版本 | 使用私有版；优先推荐版本，否则继续使用仍兼容的已安装版本 |
+| 两者都不可用 | 应用继续工作；设置与依赖功能给出解释和安装入口 |
 
-## 2. 三层来源模型
+- 探测在 Vetta 注入任何私有路径之前的 PATH 基线上进行，排除 Vetta 自己的运行时与 shim 目录，以绝对路径限时执行；不存在或无法执行的候选不算可用。macOS / Linux 图形启动复用登录 shell 的 PATH 补全，Windows 处理 PATH 键大小写、命令 shim 与 Store 占位入口。
+- 「解释器可运行」与「具备功能所需工具」分开判断：例如 UI 设计引擎安装依赖需要 Node `^20.19.0 || >=22.12.0` 和 `npm`；仅运行 JS 的调用不强制要求 `npm`。Python 需要是可运行的 Python 3，装包或建虚拟环境时再分别验证 `pip` 与 `venv`。
+- 项目显式指定的解释器或已激活的虚拟环境不被私有版覆盖。使用本机环境时尊重用户与项目的 npm registry、pip 配置和虚拟环境，不统一注入镜像源。
+- Vetta 管理的同一逻辑命令（`node` / `npm` / `npx`，`python` / `pip`）来自同一次选择，不混用不同安装。
 
-| 层 | 触发 | 机制 |
-|---|---|---|
-| ① 内置 vendor | 首启 / 当前平台 / 推荐版本 | 随安装包打入 `Resources/vendor/`,首启**零网络本地拷贝**到 `~/.vetta/runtimes/`,秒级可用——普通用户主路径 |
-| ② 下载源列表 | 升级 / 装非内置版本 / 无 vendor 兜底 | `urlTemplate + priority` 有序回退;源是配置项,将来插自建 CDN 只是加一行 |
-| ③ 系统探测 | 展示 / 兜底 | 扫已有 node/python,**仅供面板展示**,不参与 PATH 优先级(永远优先托管版) |
+## 3. 私有版的来源与安装
 
-Node 有 npmmirror(稳定);Python 用 python-build-standalone,**仅 GitHub 发布、国内无稳定公共镜像**——所以 Python 几乎只能靠①内置(实测清华 `/python/` 只有源码要编译、`.pkg` 要 root 不可重定位,详见 ADR-0011)。
+| 组件 | 下载源 | 落地位置 |
+| --- | --- | --- |
+| Node.js | 官方 `https://nodejs.org/dist/` 对应版本、平台与架构的归档 | `~/.vetta/runtimes/node/<version>/` |
+| Python | GitHub 上 `astral-sh/python-build-standalone` 发布的 `install_only` 归档 | `~/.vetta/runtimes/python/<version>/` |
 
-## 3. 关键文件地图
+- 推荐版本、平台文件名、来源与校验信息统一维护在 [`apps/desktop/src/main/runtimes/manifest.json`](../apps/desktop/src/main/runtimes/manifest.json)。本次切换不同时升级推荐版本（Node.js `22.22.2`、Python `3.13.12`）。
+- 安装流程：按清单核验 → 安全解包 → 验证目标可执行文件 → 原子提交。失败或取消保留原来可用的安装。
+- 清单中没有当前平台条目时，设置只提供检测和自行安装引导，不生成错误的安装选项。
+- 卸载只删除用户确认的 Vetta 私有目录；确认文案说明其中可能包含用户在该解释器下安装的包。旧私有版中的 npm / pip 包不迁移到系统环境，项目应继续使用自己的锁文件、虚拟环境或显式依赖。
+- Vetta 自身需要类似 `npm -g` 的内部操作时，通过显式的私有 prefix 落盘，不写系统目录。Windows 沙箱只放行项目与已授权的 Vetta 私有写入目录，不为本机解释器目录或系统 `site-packages` 增加写权限。
+
+## 4. 关键文件
 
 ```
 apps/desktop/
 ├── src/main/runtimes/
-│   ├── manifest.json     # 单一推荐版本 + 各平台字面量文件名 + 镜像源(单一真源)
-│   ├── paths.ts          # 路径/平台标识/bin 目录/vendor 解析
-│   ├── types.ts          # 对外状态 + 本地 registry 形状
-│   └── manager.ts        # RuntimeManager:探测/seed/下载/applyEnv/status
-├── src/main/main.ts      # 启动接线:initialize() + applyEnv()(早于 IM bootstrap)
-├── src/main/ipc/runtimes.ts        # vetta:runtimes:get-status / reinstall / redetect
-├── src/preload/{index,api}.ts      # window.vetta.runtimes 桥接 + 类型
-├── src/renderer/domains/settings/components/EnvironmentSettings.tsx  # 「环境管理」面板
-└── scripts/prepare-pack.js         # 打包时 stageVendorRuntimes() + extraResources
+│   ├── manifest.json     # 推荐版本 + 各平台字面量文件名 + 来源（单一事实源）
+│   └── manager.ts        # RuntimeManager：探测、选择、安装、状态与子进程环境
+├── src/main/plugins/     # 插件命令与 host-node 服务按同一选择结果启动
+├── src/renderer/domains/settings/            # 「应用环境」设置页
+└── scripts/
+    ├── prepare-pack.js                # 不再 stage vendor；拒绝 vendor extraResources
+    ├── packaged-resource-contract.mjs # 默认包资源合同（vendor / speech-models 禁入）
+    └── after-pack.mjs                 # electron-builder afterPack 产物检查
 ```
 
-落地目录:`~/.vetta/runtimes/<type>/<version>/`,npm 私有全局 `~/.vetta/runtimes/.npm-global`,缓存 `.npm-cache`,本地登记 `.cache/registry.json`。
+## 5. 打包合同
 
-## 4. 首启 seed 流程(`RuntimeManager.initialize`)
+- `prepare-pack.js` 不下载、不解包、不复制 Node.js / Python；写 electron-builder 配置前调用 `assertDefaultPackageExtraResources`，登记 `vendor`（或 `speech-models`）即失败。
+- electron-builder `afterPack` 检查真实产物，`Resources/vendor/` 存在即失败（三平台通用，在 Windows 版本目录重排之前执行）。
+- `bun run verify:desktop:contracts` 静态检查 `build` / `dist` / `package` / `pack` 链路不运行 vendor 准备脚本。
+- `VETTA_VENDOR_PLATFORM` 保留为目标平台标签，继续供 CLI、IM gateway、原生依赖与语音能力的目标解析使用，不改变构建矩阵；`VETTA_SKIP_VENDOR` 已无作用。
+- macOS 不再需要为内置解释器逐个签名公证；签名只覆盖应用自身、helper 与 sidecar。
 
-每个运行时:
-1. `detectSystem()` —— 用**注入前的 PATH 快照**探测系统版(否则会把自己注入的托管版当成系统版),写进 registry 的 `systemDetection`(仅展示)。
-2. 若托管版未就绪 → `seedFromVendor()`:`Resources/vendor/<type>/...` → 拷到 `~/.vetta/runtimes/<type>/<version>/`,写 `.vendor-version` 标记(幂等:版本一致则跳过)。**只走零网络拷贝**,下载是面板触发的次要路径,不在启动阻塞。
-3. 就绪则 `recordManaged()` 登记 `source: "managed"`。
+## 6. 升级与回退
 
-> ⚠️ macOS 图形启动的 app 拿到的是 launchd 最小 PATH,`systemDetection` 可能探不到 homebrew/nvm 装的版本——只影响面板「系统已装」栏的准确性,不影响核心行为。
+- 从内置 vendor 的旧版升级：已解压到 `~/.vetta/runtimes/` 的私有版与登记信息保留，作为后备继续可用；本机兼容版改为优先。
+- 回退到旧版：旧版按自己的规则读取随包 vendor，不删除用户目录中的私有版。
+- 升级推荐版本：改 `manifest.json` 的版本号、平台文件名与校验信息后随应用发版；用户在设置中安装或修复时获得新版本，不自动升级。
 
-## 5. env 注入(A1:全局 process.env)与两种执行模型
+## 7. 排障
 
-`applyEnv()` 在启动时**一次性 mutate Electron main 的 `process.env`**(必须早于 `getImHost().bootstrap()`):
-
-```
-PATH                = <托管node bin>:<托管python bin>:<npm全局bin>:<原PATH>   # 大小写不敏感找 PATH/Path 键
-npm_config_registry = https://registry.npmmirror.com/
-npm_config_prefix   = ~/.vetta/runtimes/.npm-global   # 全局包落私有目录,与版本解耦、不污染系统
-npm_config_cache    = ~/.vetta/runtimes/.npm-cache
-PIP_INDEX_URL       = https://pypi.tuna.tsinghua.edu.cn/simple
-PIP_TRUSTED_HOST    = pypi.tuna.tsinghua.edu.cn
-```
-
-为什么一处注入能覆盖所有 bash:
-
-- **桌面普通会话 = in-process**:`RuntimeHost.createSession` 直接 `await createAgentSession()`(无 spawn/fork),coding-agent 跑在 main 进程内。bash 工具 `getShellEnv()` 返回 `{ ...process.env, PATH }`,spread 的就是 main 这份被注入的 env。**同进程,直接可见**。
-- **IM / Claw 会话 = 独立子进程**:`electron --agent-rpc` 由 im-gateway spawn。env 靠**继承**:main(已注入)→ sidecar(继承)→ Go `cmd.Env=os.Environ()+extra` → agent → bash。因 `applyEnv()` 早于 sidecar spawn,继承到的就是注入后的 env。
-
-> `read` 等不起子进程的工具与 env 无关,只有 bash 这类 spawn 子进程的才相关。
-
-### 作用域边界(重要)
-只动 Vetta 自己进程的内存 env,**不写任何文件**(不碰 `~/.npmrc` / `pip.conf` / shell 配置),**不影响用户其他进程**(他自己开终端跑 node/npm/pip 照旧)。唯一受影响的是 **agent 替他跑的命令**:用托管版 + 国内镜像,且因 `npm_config_*`/`PIP_INDEX_URL` 环境变量**优先级高于项目 `.npmrc`/`pip.conf`**,会覆盖项目里钉的私有 registry——对普通用户是优点,对「项目有私有源的程序员」是已知取舍。未来要按项目放行,用 per-session `createSession(config.env)` 通道(A2,v1 未接)。
-
-## 6. 构建管线(打包时远程拉,不预存源)
-
-与 im-gateway(仓库存 Go 源码、本地交叉编译)不同:**仓库不存 node/python 任何东西**,`prepare-pack.js` 的 `stageVendorRuntimes()` 在**打包时从远程下载预编译包**(Node←npmmirror、Python←GitHub),解压进 `tmpdir/vetta-desktop-build/vendor/`,再由 electron-builder `extraResources` 收进 `Resources/vendor/`。
-
-- 缓存:`.vendor-version` 标记,同机重复打包版本未变则跳过下载(tmpdir 清掉则重下,非持久缓存)。
-- 解压:统一用系统 `tar`(Win10 1803+ 自带 bsdtar,zip/tar.gz 通吃)。
-- **构建期外部依赖**:构建机必须能访问 npmmirror + GitHub。GitHub 不通则 python 这步失败 → 打包失败;逃生口 `VETTA_SKIP_VENDOR=1`(出无内置包,退化为面板手动下载)。
-
-## 7. 多平台打包(必须分平台,二进制不通用)
-
-node/python 是**原生平台+架构专属二进制**,不能跨平台共用。vendor **刻意只装单目标平台**(im-gateway 那种全量内置对 ~140MB/平台的运行时会让安装包膨胀到 ~700MB,不可取)。
-
-- 默认按构建宿主:`platformTag = process.env.VETTA_VENDOR_PLATFORM || \`${process.platform}-${process.arch}\``。
-- 标准做法:**CI 矩阵每平台原生打**(arm64 mac 打 mac-arm64、Windows 打 win32-x64……),各自自动拿对二进制。
-- 交叉打包:设 `VETTA_VENDOR_PLATFORM`(取值同 manifest 键:`darwin-arm64` / `darwin-x64` / `linux-x64` / `linux-arm64` / `win32-x64`)+ 让 electron-builder 也指向同一目标。
-- 平台不支持(如 `win32-arm64` manifest 无此项)→ 打包**直接抛错**,不出坏包。
-- **当前不支持 mac universal**:python vendor 解压目录两种架构都叫 `python/` 会撞名;要支持需改成按架构分子目录 + 运行时按 `process.arch` 选。
-
-## 8. 升级运行时版本
-
-单一推荐版,版本钉在 `manifest.json`。升级 = **改 manifest 版本号(+ python 的 `release` + 各平台 `filename`)→ 发新 app**;用户更新后首启 seed 自然换新版。面板「重新获取」按钮只是**重铺当前钉死的版本(修复/兜底)**,不会拉到比 app 内置更新的版本。
-
-## 9. 排障
-
-- 查内置:`ls "<App>/Contents/Resources/vendor"`(或 Windows `resources\vendor`)。
-- 查 seed:`ls ~/.vetta/runtimes` + `cat ~/.vetta/runtimes/.cache/registry.json`。
-- 验内置二进制能跑:`~/.vetta/runtimes/node/<ver>/bin/node --version`。
-- **验 agent 真用托管版**(决定性):在 Vetta 对话框让 agent 跑
-  `which node && node --version && which python3 && echo "npm=$npm_config_registry"`,
-  `which node` 指向 `~/.vetta/runtimes/...` 即端到端生效。对照:自己终端跑应仍是系统版(证明作用域隔离)。
-- 出无内置包做对照:`VETTA_SKIP_VENDOR=1`。
+- 看实际生效来源：「设置 → 应用环境」显示来源（本机 / Vetta 私有）、路径和版本；改动后点「重新检测」。
+- 在 Vetta 会话中让 Agent 执行 `which node && node --version && which python3 && python3 --version`（Windows 用 `where`），确认与设置页一致。
+- 查私有版：`ls ~/.vetta/runtimes` 与 `cat ~/.vetta/runtimes/.cache/registry.json`。
+- 安装后旧终端或 MCP 仍用旧环境属于预期，重启对应会话、服务或 Vetta。
+- 确认安装包没有内置解释器：`ls "<App>/Contents/Resources"`（Windows 为 `versions\<版本>\resources`）中不应出现 `vendor`。

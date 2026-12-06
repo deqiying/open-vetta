@@ -1,4 +1,6 @@
 import type { SpeechInputErrorCode, SpeechInputStatus } from "@preload/api";
+import { speechModelProgressPercent } from "@shared/components/SpeechModelControls";
+import { useSpeechModel } from "@shared/hooks/useSpeechModel";
 import { isWindows } from "@shared/lib/platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,20 +15,40 @@ const INITIAL_STATUS: SpeechInputStatus = {
 	modelId: "",
 };
 
+/** 模型缺失或损坏时，麦克风改为打开下载提示，而不是开始录音。 */
+function needsModelDownload(status: SpeechInputStatus): boolean {
+	return (
+		status.phase === "unavailable" && (status.errorCode === "model-missing" || status.errorCode === "model-invalid")
+	);
+}
+
 export function useSpeechInput(enabled: boolean): SpeechInputModel {
 	const { t } = useTranslation("chat");
 	const buildEnabled = isSpeechInputBuildEnabled();
+	const speechEnabled = buildEnabled && isWindows;
 	const [status, setStatus] = useState<SpeechInputStatus>(INITIAL_STATUS);
+	const [promptOpen, setPromptOpen] = useState(false);
+	const speechModel = useSpeechModel(speechEnabled);
 	const captureRef = useRef<MicrophonePcmCapture | null>(null);
 	const sessionIdRef = useRef<string | null>(null);
 	const busyRef = useRef(false);
 
 	useEffect(() => {
-		if (!buildEnabled || !isWindows) return;
+		if (!speechEnabled) return;
 		let active = true;
 		const unsubscribe = window.vetta.speechInput.onEvent((event) => {
 			if (!active) return;
-			if (event.type === "status") setStatus(event.status);
+			if (event.type === "status") {
+				setStatus(event.status);
+				// 主进程在移除模型前会结束会话；此时本地也要立刻停止采集麦克风。
+				if (event.status.phase === "unavailable" && sessionIdRef.current) {
+					sessionIdRef.current = null;
+					const capture = captureRef.current;
+					captureRef.current = null;
+					void capture?.stop();
+					clearSpeechText();
+				}
+			}
 			if (event.type === "partial") replaceSpeechText(event.text);
 			if (event.type === "final" && event.text) {
 				replaceSpeechText(event.text);
@@ -47,7 +69,7 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 			if (sessionIdRef.current) void window.vetta.speechInput.cancel(sessionIdRef.current);
 			clearSpeechText();
 		};
-	}, [buildEnabled]);
+	}, [speechEnabled]);
 
 	const stop = useCallback(async (): Promise<void> => {
 		const sessionId = sessionIdRef.current;
@@ -60,7 +82,7 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 	}, []);
 
 	const toggle = useCallback(async (): Promise<void> => {
-		if (!buildEnabled || !enabled || !isWindows) return;
+		if (!speechEnabled || !enabled) return;
 		if (busyRef.current) return;
 		busyRef.current = true;
 		try {
@@ -68,10 +90,19 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 				await stop();
 				return;
 			}
+			// 未安装或下载中：只打开下载提示，不联网、不申请麦克风权限。
+			if (needsModelDownload(status)) {
+				setPromptOpen(true);
+				return;
+			}
 			let readyStatus = status;
 			if (status.phase === "error") {
 				readyStatus = await window.vetta.speechInput.getStatus();
 				setStatus(readyStatus);
+				if (needsModelDownload(readyStatus)) {
+					setPromptOpen(true);
+					return;
+				}
 			}
 			if (readyStatus.phase !== "ready") return;
 
@@ -100,14 +131,14 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 		} finally {
 			busyRef.current = false;
 		}
-	}, [buildEnabled, enabled, status, stop]);
+	}, [enabled, speechEnabled, status, stop]);
 
 	const errorText = useCallback(
 		(code?: SpeechInputErrorCode): string => {
 			switch (code) {
-				case "bundled-model-invalid":
+				case "model-invalid":
 					return t("inputBar.speech.errors.integrity");
-				case "bundled-model-missing":
+				case "model-missing":
 					return t("inputBar.speech.errors.missing");
 				case "unsupported-platform":
 					return t("inputBar.speech.errors.unsupported");
@@ -118,30 +149,45 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 		[t],
 	);
 
+	const modelState = speechModel.state;
+	const installModel = speechModel.install;
+	const cancelModelInstall = speechModel.cancel;
+
 	return useMemo(() => {
+		const downloadingText =
+			modelState?.phase === "downloading"
+				? t("inputBar.speech.states.downloading", { progress: speechModelProgressPercent(modelState) })
+				: null;
 		const titleByPhase: Record<SpeechInputStatus["phase"], string> = {
 			unsupported: t("inputBar.speech.errors.unsupported"),
-			unavailable: errorText(status.errorCode),
+			unavailable: downloadingText ?? errorText(status.errorCode),
 			ready: t("inputBar.speech.actions.start"),
 			loading: t("inputBar.speech.states.loading"),
 			listening: t("inputBar.speech.actions.stop"),
 			stopping: t("inputBar.speech.states.stopping"),
 			error: errorText(status.errorCode),
 		};
+		// 未安装模型是默认状态，不在输入框下常驻提示；只展示进行中的下载与真实错误。
 		const statusText =
-			status.phase === "loading" || status.phase === "stopping"
+			status.phase === "loading" || status.phase === "stopping" || status.phase === "error"
 				? titleByPhase[status.phase]
-				: status.phase === "error" || status.phase === "unavailable"
-					? titleByPhase[status.phase]
+				: status.phase === "unavailable"
+					? downloadingText
 					: null;
 		return {
-			visible: buildEnabled && isWindows,
+			visible: speechEnabled,
 			active: status.phase === "listening",
-			disabled:
-				!enabled || status.phase === "unavailable" || status.phase === "loading" || status.phase === "stopping",
+			disabled: !enabled || status.phase === "loading" || status.phase === "stopping",
 			title: titleByPhase[status.phase],
 			statusText,
 			onToggle: () => void toggle(),
+			modelPrompt: {
+				open: promptOpen,
+				state: modelState,
+				onOpenChange: setPromptOpen,
+				onInstall: installModel,
+				onCancel: cancelModelInstall,
+			},
 		};
-	}, [buildEnabled, enabled, errorText, status, t, toggle]);
+	}, [cancelModelInstall, enabled, errorText, installModel, modelState, promptOpen, speechEnabled, status, t, toggle]);
 }

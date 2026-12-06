@@ -94,9 +94,18 @@ VETTA_UPDATE_URL=https://releases.openvetta.com/desktop/test
 
 | 变量 | 说明 |
 | --- | --- |
-| `VETTA_SPEECH_INPUT_ENABLED` | `false` 时不打包语音模型、Sherpa 原生运行时与语音入口。缺省开启 |
+| `VETTA_SPEECH_INPUT_ENABLED` | 整个构建范围的语音能力开关，只接受 `true` / `false`，缺省开启。开启时仅 Windows x64 包编入 Sherpa 原生引擎、识别宿主与麦克风入口；`false` 时三者都不进入产物。任何取值都不打包语音模型 |
 | `VETTA_TENANT` | 系统插件租户，决定打包哪些 preset 插件。取值见 `packages/plugins/tenants.json` |
 | `VETTA_BUILD_ENV` | 指定加载哪个 `.env.<mode>` |
+
+### 默认包不含的内容
+
+所有默认包都不含语音模型数据，也不含 Node.js / Python 解释器（[ADR-0164](../adr/0164-on-demand-speech-models.md)、[ADR-0165](../adr/0165-local-first-node-python-runtimes.md)）。构建与打包不访问模型或解释器下载源，没有新增的「捆绑模型」或「捆绑运行时」构建模式：
+
+- 语音模型由用户在应用内确认后下载；`bun run prepare:speech-models[:dev]` 只用于开发和实模型 smoke。
+- Node.js / Python 优先使用本机已安装的兼容版本，缺失时用户可在「设置 → 环境」为 Vetta 安装私有版本。
+- `VETTA_VENDOR_PLATFORM` 仍是目标平台标签，供 CLI、IM gateway、原生依赖与语音目标解析使用，不再下载解释器；`VETTA_SKIP_VENDOR` 已无作用。
+- 打包时 `prepare-pack.js` 拒绝登记 `speech-models` / `vendor` 资源，electron-builder `afterPack` 再检查真实产物：不得出现这两个目录，Sherpa 只能出现在开启语音的 Windows x64 包中。
 
 ### 开发期开关
 

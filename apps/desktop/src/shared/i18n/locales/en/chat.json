@@ -643,12 +643,13 @@
 			},
 			"states": {
 				"loading": "Loading offline speech model…",
-				"stopping": "Finishing speech recognition…"
+				"stopping": "Finishing speech recognition…",
+				"downloading": "Downloading offline speech model {{progress}}%"
 			},
 			"errors": {
 				"unsupported": "Voice input currently requires Windows x64",
-				"missing": "The speech model is missing from this installation. Reinstall the app",
-				"integrity": "The bundled speech model is incomplete. Reinstall the app",
+				"missing": "Offline speech model not installed. Click to download",
+				"integrity": "The offline speech model is damaged. Click to download it again",
 				"recognizer": "Speech recognition failed to start. Click to retry"
 			}
 		},
@@ -1234,5 +1235,38 @@
 		"budget": "These screenshots are too large to send together. Remove some and try again.",
 		"hint": "Hover to highlight, click to select, or drag with the left mouse button to draw a region. Escape cancels.",
 		"changed": "The page changed. Select the target again."
+	},
+	"speechModel": {
+		"section": "Voice input",
+		"title": "Offline speech model",
+		"description": "Voice input recognizes Chinese speech on this device; audio never leaves it. The model is about {{size}} and works offline once downloaded.",
+		"dialog": {
+			"title": "Download offline speech model",
+			"description": "Voice input needs an offline Chinese recognition model of about {{size}}. It is downloaded from Hugging Face and stored on this device. After that, recognition runs without network access and audio is never uploaded.",
+			"readyHint": "The model is ready. Click the microphone again to start voice input.",
+			"close": "Close"
+		},
+		"states": {
+			"notInstalled": "Not installed",
+			"damaged": "The model files are damaged or do not match this version and must be downloaded again",
+			"downloading": "Downloading {{downloaded}} / {{total}}",
+			"ready": "Ready for offline use",
+			"failed": "Download failed"
+		},
+		"errors": {
+			"network": "Could not reach the download source. Check your network and retry",
+			"timeout": "The download timed out. Check your network and retry",
+			"integrity": "The downloaded files failed verification. Please retry",
+			"storage": "Could not write the model files. Check disk space or permissions and retry",
+			"action": "The operation failed. Please try again later"
+		},
+		"actions": {
+			"download": "Download",
+			"redownload": "Download again",
+			"cancel": "Cancel download",
+			"retry": "Retry",
+			"remove": "Remove"
+		},
+		"progressLabel": "Offline speech model download progress"
 	}
 }

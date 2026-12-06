@@ -62,7 +62,7 @@ interface PluginServiceProviderDependencies {
 	installer: Pick<PluginServiceRuntimeInstaller, "getPlatform" | "install" | "resolve">;
 	fetchClient: (url: string, init?: RequestInit) => Promise<Response>;
 	spawnProcess: typeof spawnCrossPlatformCommand;
-	resolveHostNodeExecutable: () => string;
+	resolveHostNodeExecutable: () => string | Promise<string>;
 	killProcess: typeof killTree;
 	allocatePort: typeof allocateLoopbackPort;
 	broadcast(channel: string, payload: unknown): void;
@@ -669,7 +669,8 @@ export class PluginServiceProviderService {
 				Object.entries(record.service.process.env ?? {}).map(([key, value]) => [key, replaceTokens(value, values)]),
 			);
 			const launchExecutable =
-				paths.runtimeKind === "host-node" ? this.dependencies.resolveHostNodeExecutable() : paths.executable;
+				paths.runtimeKind === "host-node" ? await this.dependencies.resolveHostNodeExecutable() : paths.executable;
+			if (record.generation !== generation) return record.status;
 			const launchArgs = paths.runtimeKind === "host-node" ? [paths.entry ?? "", ...args] : args;
 			if (paths.runtimeKind === "host-node" && !paths.entry) throw new Error("Host-node service entry is missing");
 			const child = this.dependencies.spawnProcess(launchExecutable, launchArgs, {

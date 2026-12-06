@@ -91,10 +91,14 @@
 ## Windows 语音输入构建开关
 
 `VETTA_SPEECH_INPUT_ENABLED` 是严格的构建期开关，只接受 `true` 或 `false`，未设置时默认启用。
-它与目标平台共同决定语音能力：只有开关启用且目标包含 `win32-x64` 时才构建语音输入。
+它与目标平台共同决定语音能力：只有开关启用且目标包含 `win32-x64` 时才编入语音引擎。
 `build` / `pack` / `dist` 及纯 Node 构建脚本默认统一读取 `.env.production`；开发启动器显式读取
 `.env.development`，`dist:*:test` 的 `VETTA_BUILD_ENV=test` 仍优先读取 `.env.test`。Shell 中直接设置的
 变量优先级最高。
+
+语音模型不随任何默认包分发（ADR-0164）。启用时，Windows x64 包只携带 Sherpa-ONNX 原生依赖、识别宿主
+与麦克风入口；模型由用户在应用内确认后下载到 Vetta 用户目录。`build`、`prepare-pack.js` 与发布 CI
+不读取模型 manifest，不下载、不复制模型，也没有 `speech-models` extraResources。
 
 关闭版 Windows 包示例：
 
@@ -103,58 +107,70 @@ $env:VETTA_SPEECH_INPUT_ENABLED="false"
 bun run dist:win
 ```
 
-关闭时构建链路会同时：
+关闭时整个功能不进入产物：
 
-- 跳过模型 manifest 读取、下载与校验，不产生网络请求。
-- 不复制 `speech-models` extraResources。
 - 不暂存或解包 `sherpa-onnx-win-x64`。
 - 不生成 `speech-input-host.js`，不开放主窗口麦克风权限，也不显示 Renderer 麦克风入口。
 
-开关只控制发布产物，不删除 `resources/speech-models` 中已校验的本地构建缓存。以后重新启用时仍可复用，
-避免重复下载。必须在完整的 `build` / `prepare:desktop-pack` / `dist:*` 命令之前设置变量；不能只在
-electron-builder 阶段设置，否则编译产物与打包资源可能不一致。
+开关是整个构建范围的语义，不是「模型下载方式」的切换，也没有额外的捆绑模型模式。必须在完整的
+`build` / `prepare:desktop-pack` / `dist:*` 命令之前设置变量；不能只在 electron-builder 阶段设置，
+否则编译产物与打包资源可能不一致。
 
-开发环境需要单独准备模型时使用 `bun run prepare:speech-models:dev`，以确保开关取自
-`.env.development`；`bun run prepare:speech-models` 默认按生产构建读取 `.env.production`。
+`bun run prepare:speech-models:dev`（读取 `.env.development`）与 `bun run prepare:speech-models`
+（读取 `.env.production`）只用于开发调试和实模型 smoke（例如 `bun run verify:speech-host`）。它们把校验过的
+模型放进被忽略的 `resources/speech-models/`，不会被打包链路调用。
+
+## 默认包资源合同
+
+默认包不包含语音模型数据，也不包含 Node.js / Python 解释器归档或解压目录（ADR-0164、ADR-0165）。
+两层检查共用 `packaged-resource-contract.mjs`：
+
+- `prepare-pack.js` 在写 electron-builder 配置前拒绝把 `speech-models` 或 `vendor` 登记为 extraResources
+  （`from` 或 `to` 任一命中都算）。
+- electron-builder `afterPack`（`after-pack.mjs`，在 Windows 版本目录重排之前）检查真实产物：Resources
+  下不得出现 `speech-models/` 或 `vendor/`；`sherpa-onnx-win-x64` 必须同时出现在 `app.asar` 头部和
+  `app.asar.unpacked/node_modules/` 中且包含原生代码，当且仅当本次产物是 `win32-x64` 且语音开关为启用。
+  Windows ARM64、macOS、Linux 及关闭构建出现 Sherpa 即失败。afterPack 与 `prepare-pack.js` 一样在副本上
+  加载 `.env.<mode>`，所以 `.env` 中的开关值两边一致。
+- `verify-packaging-contract.mjs`（`bun run verify:desktop:contracts`）静态检查 `build` / `dist` /
+  `package` / `pack` / `prepare:desktop-pack` 及其递归调用的 `bun run` 脚本不运行模型或 vendor 准备脚本，
+  并检查 `prepare-pack.js` 接入了上述两层检查。
+
+`VETTA_VENDOR_PLATFORM` 仍是目标平台标签之一（见上方 IM gateway 优先级），继续供 CLI、IM gateway、原生依赖
+与语音能力的目标解析使用；它不再触发 Node.js / Python 归档下载。`VETTA_SKIP_VENDOR` 已无作用。
 
 ## extraResources 过滤
 
 `prepare-pack.js` 对 extraResources 做了发布包过滤：
 
 - `coding-agent`: 排除 `**/*.map`
-- `vendor`: 排除 `**/*.pdb`
 - `build`: 按目标平台只复制运行时会查找的图标文件，桌宠资源 `pet/**/*` 保留。
 - `sandbox`: 按目标平台只复制对应沙箱运行时，Windows 包不带 Linux `bwrap`，Linux 包不带 Windows sandbox host。
 
 原因：
 
 - `coding-agent` 的 sourcemap 对最终用户运行不是必需资源。
-- Windows Python vendor 中的 PDB 调试符号体积大，普通用户运行不需要。
 - `resources/build` 会被主进程用于窗口/托盘图标，但 macOS `.icns`、Windows `.ico`、Linux `.png` 互不通用。
 - Windows sandbox host 与 Linux bubblewrap 互不通用，单平台包只需要本平台沙箱后端。
 
 影响：
 
 - 发布包不携带这些调试辅助文件。
-- 源包、构建缓存和下载的 vendor 解压目录不被删除；过滤只发生在 electron-builder 复制 extraResources 时。
+- 源包与构建缓存不被删除；过滤只发生在 electron-builder 复制 extraResources 时。
 - 如果需要调试符号或 sourcemap，应使用未过滤的本地构建目录或专门调试包，不应把它们默认放进用户安装包。
 
 ## 不裁剪的运行时能力
 
 以下文件看起来可以节省体积，但默认发布包不裁剪：
 
-- `vendor/node/**/node_modules/npm` 与 `corepack`
-- Python 标准库中的 `ensurepip`、`venv`、`idlelib`、`turtledemo`、`distutils`、`tcl/tk`
-- Python `include/`、`libs/`
 - `coding-agent` 的 `.d.ts`
 
 原因：
 
-- `RuntimeManager` 会从托管 Node 的 `node_modules/npm/bin/npm-cli.js` 和 `npx-cli.js` 生成 `npm`/`npx` shim，`coding-agent` 包管理器也会调用 `npm install`。因此 Node vendor 不只是 `node.exe`。
-- `RuntimeManager.ensurePip()` 显式调用 `python -m ensurepip`，并使用 bundled wheel 修复 pip 入口；裁剪 `ensurepip` 会破坏离线 pip 修复路径。
-- `venv`、`tcl/tk`、`idlelib` 等属于托管 Python 暴露给用户/Agent 的标准库能力。裁剪它们是功能取舍，不是纯冗余删除。
-- `include/` 与 `libs/` 会影响编译 Python C 扩展；虽然普通用户不一定需要，但裁剪会改变 `pip install` 能力边界。
 - `coding-agent` 的 `.d.ts` 是类型声明，不是源 `.ts`；当前仅排除 sourcemap。若要进一步删 README/CHANGELOG 或 `.d.ts`，需确认 CLI 帮助、更新提示、扩展开发体验不依赖这些文件。
+
+Node.js / Python 已不随包分发；用户为 Vetta 安装的私有版本使用上游完整归档（含 npm、`ensurepip`、`venv`），
+不在安装后裁剪，详见 [`docs/managed-runtimes.md`](../../../docs/managed-runtimes.md)。
 
 ## 变更原则
 

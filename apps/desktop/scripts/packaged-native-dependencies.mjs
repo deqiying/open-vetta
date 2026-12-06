@@ -38,6 +38,11 @@ const DEFINITIONS = [
 	{ name: "@lydell/node-pty-win32-arm64", platforms: ["win32"], unpack: true, optional: true },
 ];
 
+/** 语音输入的原生依赖：只允许出现在启用语音的 Windows x64 产物中（产物检查见 packaged-resource-contract）。 */
+export const SPEECH_INPUT_NATIVE_DEPENDENCIES = Object.freeze(
+	DEFINITIONS.filter((definition) => definition.feature === "speech-input").map((definition) => definition.name),
+);
+
 function matchesPlatform(definition, platformFamilies) {
 	return definition.platforms === "all" || definition.platforms.some((platform) => platformFamilies.has(platform));
 }

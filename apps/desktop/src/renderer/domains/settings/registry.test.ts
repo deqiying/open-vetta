@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { filterVisibleSettingsTabs, SETTINGS_TABS, type SettingsTabVisibilityContext } from "./registry";
+import {
+	filterVisibleSettingsTabs,
+	getSettingsSectionsByTab,
+	SETTINGS_TABS,
+	type SettingsTabVisibilityContext,
+} from "./registry";
 
 const BASE: SettingsTabVisibilityContext = {
 	isMac: false,
@@ -38,5 +43,14 @@ describe("更多选项入口", () => {
 	it("不带平台限制，任何环境都能进插件页面", () => {
 		expect(visibleKeys({})).toContain("extensions");
 		expect(visibleKeys({ isMac: true })).toContain("extensions");
+	});
+});
+
+describe("应用环境分区", () => {
+	it("只有运行时与开发工具两个分区，不再提供镜像源", () => {
+		expect(getSettingsSectionsByTab("environment").map((section) => section.id)).toEqual([
+			"environment-runtime",
+			"environment-tools",
+		]);
 	});
 });

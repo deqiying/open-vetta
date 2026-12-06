@@ -45,8 +45,25 @@ export function registerSpeechInputIpc(webContents: WebContents): () => void {
 		assertAuthorizedSender(event);
 		return typeof sessionId === "string" ? service.cancel(sessionId) : undefined;
 	});
+	// 模型通道忽略 Renderer 传入的任何参数：下载地址、校验值与安装目录只来自主进程清单。
+	ipcMain.handle(SPEECH_INPUT_CHANNELS.GET_MODEL_STATE, (event) => {
+		assertAuthorizedSender(event);
+		return service.getModelState();
+	});
+	ipcMain.handle(SPEECH_INPUT_CHANNELS.INSTALL_MODEL, (event) => {
+		assertAuthorizedSender(event);
+		return service.installModel();
+	});
+	ipcMain.handle(SPEECH_INPUT_CHANNELS.CANCEL_MODEL_INSTALL, (event) => {
+		assertAuthorizedSender(event);
+		return service.cancelModelInstall();
+	});
+	ipcMain.handle(SPEECH_INPUT_CHANNELS.REMOVE_MODEL, (event) => {
+		assertAuthorizedSender(event);
+		return service.removeModel();
+	});
 
-	// IPC 注册后立即预热模型；首次点击语音输入时宿主通常已经完成初始化。
+	// IPC 注册后预热已安装的模型（只读本地文件，不联网、不申请麦克风）；未安装时不启动宿主。
 	void service.preload();
 
 	return () => {

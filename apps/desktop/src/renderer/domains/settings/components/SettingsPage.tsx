@@ -31,6 +31,11 @@ const SETTINGS_CONTENT: Record<Exclude<SettingsTab, "mcp">, LazyExoticComponent<
 	sshHosts: lazy(SETTINGS_TAB_LOADERS.sshHosts),
 };
 
+/** 离线语音模型区段追加在「环境」页内容之后，不新增设置分类。 */
+const SpeechInputSettings = lazy(() =>
+	import("./SpeechInputSettings").then((module) => ({ default: module.SpeechInputSettings })),
+);
+
 export function SettingsPage(): JSX.Element {
 	const model = useSettingsPageModel();
 	const contentSurface = useThemeSurface("settings.pageContent");
@@ -55,6 +60,12 @@ export function SettingsPage(): JSX.Element {
 			{/* key=tab：切换侧栏时重挂载，避免不同 tab 复用同一组件实例的残留状态 */}
 			<div key={activeTab} className="w-full min-h-0">
 				<Content />
+				{activeTab === "environment" ? (
+					// 独立 Suspense：语音区段的分块加载不应让已渲染的环境页内容回退为空白。
+					<Suspense fallback={null}>
+						<SpeechInputSettings />
+					</Suspense>
+				) : null}
 			</div>
 		</Suspense>
 	);

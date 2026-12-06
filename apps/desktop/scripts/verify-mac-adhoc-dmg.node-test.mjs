@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
-import runtimeManifest from "../src/main/runtimes/manifest.json" with { type: "json" };
 import { verifyMacAdhocDmg } from "./verify-mac-adhoc-dmg.mjs";
 
 function fixture(testContext, {
@@ -25,20 +24,14 @@ function fixture(testContext, {
 	const volume = join(cwd, "volume");
 	const app = join(volume, "Vetta.app");
 	const resources = join(app, "Contents", "Resources");
-	const nodeDirectory = runtimeManifest.node.platforms[`darwin-${arch}`].dir;
-	const node = join(resources, "vendor", "node", nodeDirectory, "bin", "node");
-	const python = join(resources, "vendor", "python", "python", "bin", "python3.13");
 	for (const path of [
 		join(app, "Contents", "MacOS", "Vetta"),
 		join(app, "Contents", "Frameworks", "Vetta Helper.app", "Contents", "MacOS", "Vetta Helper"),
 		join(resources, "appshot", "Vetta Computer Use.app", "Contents", "MacOS", "Vetta Computer Use"),
-		node,
-		python,
 	]) {
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, "fake Mach-O", { mode: 0o755 });
 	}
-	symlinkSync("python3.13", join(dirname(python), "python3"));
 	symlinkSync("/Applications", join(volume, "Applications"));
 	writeFileSync(join(volume, ".DS_Store"), "hidden Finder metadata");
 
@@ -68,8 +61,12 @@ function fixture(testContext, {
 		return { status: 0, stdout: "", stderr: "" };
 	};
 	return {
-		calls, dmg, release, resources, node,
-		verify: (argv = ["--arch", arch]) => verifyMacAdhocDmg({ argv, cwd, spawn }),
+		calls, dmg, release, resources,
+		verify: (argv = ["--arch", arch]) => verifyMacAdhocDmg({
+			argv, cwd, spawn,
+			// Windows symlink APIs qualify the fixture's POSIX absolute path with the drive.
+			readLink: (path) => readlinkSync(path).replace(/^[A-Za-z]:/, "").replaceAll("\\", "/"),
+		}),
 		mount: () => mountPoint,
 		volume,
 	};
@@ -85,7 +82,7 @@ for (const arch of ["arm64", "x64"]) {
 		assert.deepEqual(calls[1], ["codesign", "--verify", "--deep", "--strict", "--verbose=2", appPath]);
 		assert.deepEqual(calls[2], ["codesign", "-dv", "--verbose=4", appPath]);
 		const checkedBinaries = calls.filter(([name]) => name === "lipo").map((call) => basename(call.at(-1)));
-		assert.deepEqual(checkedBinaries, ["Vetta", "Vetta Helper", "Vetta Computer Use", "node", "python3.13"]);
+		assert.deepEqual(checkedBinaries, ["Vetta", "Vetta Helper", "Vetta Computer Use"]);
 		assert.deepEqual(calls.at(-1), ["hdiutil", "detach", mount()]);
 		assert.equal(existsSync(mount()), false);
 	});
@@ -126,7 +123,8 @@ for (const { describe, options, arrange, error } of [
 	{ describe: "an App built for the wrong architecture", options: { architecture: "x86_64" }, error: /expected architecture arm64, found x86_64/ },
 	{ describe: "an embedded updater configuration", arrange: ({ resources }) => writeFileSync(join(resources, "app-update.yml"), "provider: github"), error: /must not contain Contents\/Resources\/app-update.yml/ },
 	{ describe: "an extra repair helper in the DMG layout", arrange: ({ volume }) => mkdirSync(join(volume, "修复已损坏.app")), error: /contain only Vetta.app and an \/Applications shortcut/ },
-	{ describe: "a missing bundled Node runtime", arrange: ({ node }) => renameSync(node, `${realpathSync(node)}.missing`), error: /vendor.*bin\/node/ },
+	{ describe: "a bundled Node.js / Python vendor directory", arrange: ({ resources }) => mkdirSync(join(resources, "vendor", "node"), { recursive: true }), error: /must not contain Contents\/Resources\/vendor/ },
+	{ describe: "a bundled speech model directory", arrange: ({ resources }) => mkdirSync(join(resources, "speech-models"), { recursive: true }), error: /must not contain Contents\/Resources\/speech-models/ },
 ]) {
 	test(`rejects ${describe} and still unmounts`, (t) => {
 		const data = fixture(t, options);

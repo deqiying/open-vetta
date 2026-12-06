@@ -643,12 +643,13 @@
 			},
 			"states": {
 				"loading": "正在加载离线语音模型…",
-				"stopping": "正在完成语音识别…"
+				"stopping": "正在完成语音识别…",
+				"downloading": "正在下载离线语音模型 {{progress}}%"
 			},
 			"errors": {
 				"unsupported": "语音输入目前仅支持 Windows x64",
-				"missing": "安装包中缺少语音模型，请重新安装应用",
-				"integrity": "安装包中的语音模型不完整，请重新安装应用",
+				"missing": "未安装离线语音模型，点击下载",
+				"integrity": "离线语音模型已损坏，点击重新下载",
 				"recognizer": "语音识别启动失败，点击重试"
 			}
 		},
@@ -1234,5 +1235,38 @@
 		"budget": "截图总体积过大，请移除部分截图后重试。",
 		"hint": "悬停高亮元素，单击选中，按住左键拖动框选区域，按 Esc 取消。",
 		"changed": "页面已变化，请重新选择目标。"
+	},
+	"speechModel": {
+		"section": "语音输入",
+		"title": "离线语音模型",
+		"description": "语音输入在本机识别中文，音频不会离开本机。模型约 {{size}}，下载完成后可离线使用。",
+		"dialog": {
+			"title": "下载离线语音模型",
+			"description": "语音输入需要先下载约 {{size}} 的离线中文识别模型。模型从 Hugging Face 下载并保存在本机，下载完成后识别过程无需联网，音频不会上传。",
+			"readyHint": "模型已就绪，再次点击麦克风即可开始语音输入。",
+			"close": "关闭"
+		},
+		"states": {
+			"notInstalled": "未安装",
+			"damaged": "模型文件已损坏或与当前版本不匹配，需要重新下载",
+			"downloading": "正在下载 {{downloaded}} / {{total}}",
+			"ready": "已就绪，可离线使用",
+			"failed": "下载失败"
+		},
+		"errors": {
+			"network": "无法连接下载源，请检查网络后重试",
+			"timeout": "下载超时，请检查网络后重试",
+			"integrity": "下载的文件校验未通过，请重试",
+			"storage": "无法写入模型文件，请检查磁盘空间或权限后重试",
+			"action": "操作失败，请稍后重试"
+		},
+		"actions": {
+			"download": "下载",
+			"redownload": "重新下载",
+			"cancel": "取消下载",
+			"retry": "重试",
+			"remove": "移除"
+		},
+		"progressLabel": "离线语音模型下载进度"
 	}
 }

@@ -5,6 +5,7 @@ import { SendButton } from "../SendButton";
 import type { ReactNode } from "react";
 import { ActiveActionCapsules, type ActiveActionCapsule } from "./ActiveActionCapsules";
 import { InputBarToolbarButton } from "./InputBarToolbarButton";
+import { SpeechModelPromptDialog } from "./SpeechModelPromptDialog";
 import type { SpeechInputModel } from "./types";
 import type { ContextRingModel } from "../../hooks/useContextRingModel";
 import type { ExecutionModeSelectorViewProps } from "../execution-mode-selector/types";
@@ -135,13 +136,16 @@ export interface InputBarSpeechActionProps {
 export function InputBarSpeechAction({ input }: InputBarSpeechActionProps): JSX.Element | null {
 	if (!input?.visible) return null;
 	return (
-		<InputBarToolbarButton
-			icon={input.active ? "icon-[solar--stop-circle-linear]" : "icon-[solar--microphone-3-linear]"}
-			title={input.title}
-			disabled={input.disabled}
-			onClick={input.onToggle}
-			active={input.active}
-		/>
+		<>
+			<InputBarToolbarButton
+				icon={input.active ? "icon-[solar--stop-circle-linear]" : "icon-[solar--microphone-3-linear]"}
+				title={input.title}
+				disabled={input.disabled}
+				onClick={input.onToggle}
+				active={input.active}
+			/>
+			<SpeechModelPromptDialog prompt={input.modelPrompt} />
+		</>
 	);
 }
 

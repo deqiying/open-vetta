@@ -1,8 +1,10 @@
-// Prepare the Windows-only Sherpa-ONNX model before build/package.
+// Explicit development / real-model smoke entry for the Windows-only Sherpa-ONNX model.
 //
-// Files are kept under resources/speech-models (gitignored), verified against
-// the source-controlled manifest, and later copied into Electron
-// extraResources. Runtime code never downloads model files.
+// Files are kept under resources/speech-models (gitignored) and verified against
+// the source-controlled manifest. This script is NOT part of `build`, prepare-pack
+// or the default release packaging (ADR-0164): default packages never bundle the
+// model, and users install it on demand inside the app. Run it only via
+// `prepare:speech-models[:dev]` or before `verify:speech-host`.
 
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";

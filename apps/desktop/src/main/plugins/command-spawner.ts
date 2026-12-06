@@ -5,6 +5,7 @@ import type { InstalledPlugin, PluginCommandSpawnStatus } from "../../preload/ap
 import { PLUGIN_EXECUTION_CHANNELS } from "../../shared/plugin-ipc.js";
 import { getAppLogger } from "../logger.js";
 import { listPlugins } from "./plugin-catalog.js";
+import { prepareLocalRuntimeCommand } from "./runtime-command.js";
 import { allocateRemotePort, forwardRemotePort, type SpawnedProcess, startProcess } from "./spawned-process.js";
 
 const spawnLog = getAppLogger("plugin");
@@ -158,6 +159,11 @@ export async function spawnPluginCommand(
 	let normalizedArgs = sanitizeArgs(args);
 	let env = sanitizeEnv(options?.env);
 	const cwd = typeof options?.cwd === "string" && options.cwd.trim().length > 0 ? options.cwd : undefined;
+	const local = cwd === undefined || !isSshProjectUri(cwd);
+	const launchFile = local
+		? await prepareLocalRuntimeCommand(file, normalizedArgs, env)
+		: { file, args: normalizedArgs };
+	normalizedArgs = launchFile.args;
 	// 长驻进程（dev server、预览引擎）靠本机端口与渲染进程通信，项目在远端时它读不到项目
 	// 文件，搬到远端执行则本机连不上它的端口。明确拒绝，而不是让 spawn 以一句看似「本机
 	// 没装 node」的 ENOENT 失败。
@@ -179,7 +185,7 @@ export async function spawnPluginCommand(
 		if (remote) cancelForward = await forwardRemotePort(remote, port, processPort);
 	}
 
-	const spawned = startProcess({ file, args: normalizedArgs, cwd, env });
+	const spawned = startProcess({ file: launchFile.file, args: normalizedArgs, cwd, env });
 
 	const spawnId = `spawn-${++counter}-${Date.now().toString(36)}`;
 	const record: SpawnRecord = {

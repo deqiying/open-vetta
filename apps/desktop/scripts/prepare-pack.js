@@ -11,9 +11,8 @@ import { loadBuildEnv } from "./load-build-env.mjs";
 import { resolveInstalledPackageRoot } from "./installed-package-root.mjs";
 import { resolveMacPackagingConfig } from "./mac-packaging-contract.mjs";
 import { resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
+import { assertDefaultPackageExtraResources } from "./packaged-resource-contract.mjs";
 import { resolveReleaseInfo } from "./resolve-release-info.mjs";
-import { prepareSpeechModels, SPEECH_MODEL_RESOURCE_ROOT } from "./fetch-speech-models.mjs";
-import { prepareVendorRuntimes } from "./fetch-vendor-runtimes.mjs";
 import {
 	resolveSpeechInputBuildConfig,
 	resolveSpeechInputTargetTags,
@@ -137,13 +136,15 @@ function resolvePlatformFamilies() {
 	return families;
 }
 
+// 语音开关只决定是否编入 Windows x64 的 Sherpa 引擎、识别宿主与麦克风入口；模型数据不随包分发，
+// 由用户在应用内按需下载（ADR-0164）。显式的模型准备脚本仅保留给开发与实模型 smoke，不进入本链路。
 const speechInputBuildConfig = resolveSpeechInputBuildConfig({
 	env: process.env,
 	platformTags: resolvePlatformTagsFromEnv(),
 });
 console.log(
 	speechInputBuildConfig.enabled
-		? `[prepare-pack] speech input enabled for ${speechInputBuildConfig.platformTags.join(", ")}`
+		? `[prepare-pack] speech input engine enabled for ${speechInputBuildConfig.platformTags.join(", ")} (model not bundled)`
 		: speechInputBuildConfig.configuredEnabled
 			? `[prepare-pack] speech input skipped for ${speechInputBuildConfig.platformTags.join(", ")}`
 			: "[prepare-pack] speech input disabled by VETTA_SPEECH_INPUT_ENABLED=false",
@@ -274,14 +275,6 @@ assertPackagedMainHasNoWorkspaceImports(join(projectRoot, "dist/main"));
 // Clean previous build stage
 rmSync(buildStageDir, { recursive: true, force: true });
 mkdirSync(buildStageDir, { recursive: true });
-
-const preparedSpeechModel = await prepareSpeechModels({
-	env: process.env,
-	platformTags: resolvePlatformTagsFromEnv(),
-});
-if (preparedSpeechModel) {
-	cpSync(SPEECH_MODEL_RESOURCE_ROOT, join(buildStageDir, "speech-models"), { recursive: true });
-}
 
 // Write the staged package metadata. Electron-builder decides which
 // node_modules entries belong in app.asar from production dependencies, so
@@ -584,56 +577,9 @@ if (existsSync(runtimeCoreSandboxDir)) {
 	}
 }
 
-// =============================================================================
-// 托管运行时 vendor 二进制 (extraResources) —— ADR-0011
-// =============================================================================
-//
-// 把当前构建目标平台的 Node + Python(python-build-standalone)原始归档内置进
-// Resources/vendor/{node,python}/,首启时由 main 进程解压到 ~/.vetta/runtimes/。
-// 这是普通用户「下载下来就有环境」的本体。Node 走 npmmirror、Python 走 GitHub
-// (国内无稳定公共镜像,故必须内置)。构建机有网即可;无法联网的构建可设
-// VETTA_SKIP_VENDOR=1 跳过(产物退化为「面板手动下载」,不推荐发版用)。
-//
-// 默认按构建宿主平台;跨平台打包请设 VETTA_VENDOR_PLATFORM,取值与
-// src/main/runtimes/manifest.json 的 platforms 键一致(如 darwin-arm64 /
-// win32-x64 / linux-x64)。
-async function stageVendorRuntimes() {
-	if (process.env.VETTA_SKIP_VENDOR === "1") {
-		console.warn("[prepare-pack] VETTA_SKIP_VENDOR=1 —— 跳过内置运行时,产物将依赖面板手动下载");
-		return;
-	}
-	const platformTag = process.env.VETTA_VENDOR_PLATFORM || `${process.platform}-${process.arch}`;
-	const stagedVendorDir = join(buildStageDir, "vendor");
-	const archives = await prepareVendorRuntimes({ platformTag });
-	for (const { type, def, entry, archivePath } of archives) {
-		const destTypeDir = join(stagedVendorDir, type);
-		rmSync(destTypeDir, { recursive: true, force: true });
-		mkdirSync(destTypeDir, { recursive: true });
-
-		// macOS 必须内置解压目录：electron-builder 只签得到文件系统上可见的 Mach-O，
-		// 而 Apple 公证服务会解开归档递归校验，归档内的 python/node 二进制一律被判
-		// 「未签名 / 无安全时间戳 / 未启用 hardened runtime」。解压后 osx-sign 会像
-		// 处理 im-gateway、cli-app 那样逐个签名。详见 docs/desktop/macos-auto-update.md。
-		//
-		// 其余平台保留上游原始归档，避免每个桌面版本都让 Inno 重建数千个不变小文件；
-		// RuntimeManager 仅在托管运行时缺失或升级时解压一次。
-		if (platformTag.startsWith("darwin-")) {
-			execFileSync("tar", ["-xf", archivePath, "-C", destTypeDir], { stdio: "inherit" });
-			const extractedDir = join(destTypeDir, entry.dir);
-			if (!existsSync(extractedDir)) {
-				throw new Error(`[prepare-pack] vendor ${type} 解压后未找到预期目录: ${extractedDir}`);
-			}
-			console.log(`[prepare-pack] vendor ${type} ${def.version} extracted -> ${extractedDir}`);
-			continue;
-		}
-
-		const stagedArchivePath = join(destTypeDir, entry.filename);
-		cpSync(archivePath, stagedArchivePath);
-		console.log(`[prepare-pack] vendor ${type} ${def.version} archive staged -> ${stagedArchivePath}`);
-	}
-}
-
-await stageVendorRuntimes();
+// Node.js / Python 不再随包内置（ADR-0165）：默认包不 stage vendor 目录，应用启动也不
+// seed、不下载。VETTA_VENDOR_PLATFORM 仍是目标平台标签之一，继续供 CLI、IM gateway、
+// 原生依赖与语音能力的目标解析使用（见 resolvePlatformTagsFromEnv），构建矩阵不变。
 
 // =============================================================================
 // 系统插件（extraResources）—— ADR-0024
@@ -692,11 +638,6 @@ function resolveExtraResources() {
 			filter: ["**/*"],
 		},
 		{
-			from: "vendor",
-			to: "vendor",
-			filter: ["**/*", "!**/*.pdb"],
-		},
-		{
 			from: "system-plugins",
 			to: "system-plugins",
 			filter: ["**/*"],
@@ -738,24 +679,20 @@ function resolveExtraResources() {
 			filter: ["**/*"],
 		});
 	}
-	if (speechInputBuildConfig.enabled) {
-		extraResources.push({
-			from: "speech-models",
-			to: "speech-models",
-			filter: ["**/*"],
-		});
-	}
 	return extraResources;
 }
 
+// 默认包不分发语音模型，也不内置 Node.js / Python（ADR-0164、ADR-0165）。登记这些目录
+// 在写 builder 配置前即失败；真实产物布局再由 after-pack.mjs 复核。
 const extraResources = resolveExtraResources();
+assertDefaultPackageExtraResources(extraResources);
 
 // Write electron-builder config
 const builderConfig = {
 	appId: "com.vetta.desktop",
 	productName: "Vetta",
 	executableName: "Vetta",
-	afterPack: join(projectRoot, "scripts", "windows-version-layout.mjs"),
+	afterPack: join(projectRoot, "scripts", "after-pack.mjs"),
 	electronVersion,
 	electronLanguages: ["zh-CN", "en-US"],
 	npmRebuild: false,

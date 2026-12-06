@@ -185,7 +185,6 @@ function runTask(task) {
 async function main() {
 	for (const task of [
 		{ command: "prepare:ocr-models", label: "OCR 模型" },
-		{ command: "prepare:speech-models", label: "语音模型" },
 	]) {
 		await new Promise((resolve, reject) => {
 			const child = spawn("bun", ["run", task.command], {

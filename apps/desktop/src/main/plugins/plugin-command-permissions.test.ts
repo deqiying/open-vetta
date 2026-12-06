@@ -40,7 +40,10 @@ vi.mock("./command-launcher.js", async () => {
 	};
 });
 vi.mock("../runtimes/manager.js", () => ({
-	getRuntimeManager: () => ({ shouldBlockGitCommand: () => pluginState.gitBlocked }),
+	getRuntimeManager: () => ({
+		shouldBlockGitCommand: () => pluginState.gitBlocked,
+		getExecutable: async () => process.execPath,
+	}),
 }));
 vi.mock("./plugin-catalog.js", () => ({
 	listPlugins: () => [

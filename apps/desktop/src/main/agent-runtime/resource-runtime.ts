@@ -23,10 +23,13 @@ import { createProjectResourceAccess, resolveProjectSettingsPath } from "@vetta/
 import {
 	createNodeCommandExecutor,
 	createNodeResourcePackageHost,
+	createNodeResourcePackageLocationFacts,
 	NodeScopedTextStorage,
 	nodeTextFileWatchPort,
 } from "@vetta/runtime-node/host";
 import { isSshProjectUri, parseProjectLocation } from "@vetta/ssh-transport";
+import { getRuntimeManager } from "../runtimes/manager.js";
+import { npmGlobalPrefixDir } from "../runtimes/paths.js";
 import { getSshConnection } from "../ssh/ssh-runtime.js";
 
 interface DesktopResourceRuntimeScope {
@@ -75,7 +78,25 @@ export function createDesktopSessionResourceRuntime(
 	// 同一个端口同时服务本地与远程项目：`ssh://` 路径读远端，其余读本机。远程项目的 cwd
 	// 是 URI，由它派生的每条路径（向上找 AGENTS.md、拼项目技能目录）因此都落到远端；
 	// 交给纯本机端口的话，URI 会被解析到本机进程 cwd 之下，再沿本机祖先目录向上读。
-	const host = { ...nodeHost, resourceAccess: createProjectResourceAccess(nodeHost.resourceAccess, getSshConnection) };
+	const privatePrefix = npmGlobalPrefixDir();
+	const host = {
+		...nodeHost,
+		locationFacts: createNodeResourcePackageLocationFacts({
+			globalNpmRoot: join(privatePrefix, ...(process.platform === "win32" ? [] : ["lib"]), "node_modules"),
+		}),
+		commands: {
+			async run(command: string, args: string[], options?: { cwd?: string }) {
+				if (command === "npm") await getRuntimeManager().getExecutable("node");
+				// Only Vetta's resource package install uses a private prefix. Project and shell npm keep their own config.
+				return nodeHost.commands.run(
+					command,
+					command === "npm" && args.includes("-g") ? ["--prefix", privatePrefix, ...args] : args,
+					options,
+				);
+			},
+		},
+		resourceAccess: createProjectResourceAccess(nodeHost.resourceAccess, getSshConnection),
+	};
 	const packages = createResourcePackageRuntime({
 		cwd: options.cwd,
 		agentDir: options.agentDir,

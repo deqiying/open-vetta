@@ -62,36 +62,49 @@ See [ADR-0161](../../docs/adr/0161-browser-capture-message-context.md) for the m
 
 ## Windows Voice Input
 
-Local streaming voice input is currently available only on Windows x64. The Windows artifact includes
-`sherpa-onnx-win-x64`; macOS and Linux artifacts exclude that native package. The pinned Chinese
-Zipformer model is downloaded and verified during a Windows build, then included under
-`Resources/speech-models/` in the packaged application. Runtime voice input is fully offline and never
-downloads model files. Build machines reuse verified files in `resources/speech-models/`; delete that
-gitignored directory to force a fresh download.
+Local streaming voice input is currently available only on Windows x64. The Windows x64 artifact includes
+the `sherpa-onnx-win-x64` engine, the recognition utility-process entry and the microphone entry; Windows
+ARM64, macOS and Linux artifacts exclude all of them. No package bundles the speech model: users download
+the pinned Chinese Zipformer model inside the app after confirming the prompt, and it is verified and
+installed under the Vetta user data directory. Once installed, recognition runs offline. See
+[`ADR-0070`](../../docs/adr/0070-windows-local-streaming-speech-input.md) and
+[`ADR-0164`](../../docs/adr/0164-on-demand-speech-models.md).
 
 The renderer captures 16 kHz mono PCM with an AudioWorklet. Recognition runs in a dedicated Electron
-utility process so native initialization and decoding do not block the main process. See
-[`ADR-0070`](../../docs/adr/0070-windows-local-streaming-speech-input.md).
+utility process so native initialization and decoding do not block the main process.
 
 Windows speech input is enabled in builds by default. Set `VETTA_SPEECH_INPUT_ENABLED=false` before
-running the complete build or packaging command to produce an artifact without the speech model,
-Sherpa native runtime, speech utility-process entry, microphone permission, or Renderer microphone entry:
+running the complete build or packaging command to produce an artifact without the Sherpa native
+runtime, speech utility-process entry, microphone permission, or Renderer microphone entry:
 
 ```powershell
 $env:VETTA_SPEECH_INPUT_ENABLED="false"
 bun run dist:opensource
 ```
 
-The value is a build-time contract and must be exactly `true` or `false`; it cannot be changed after
-packaging. Disabled builds keep any verified model in the ignored build cache for later reuse, but do
-not copy it into the staged application.
+The value is a build-wide contract and must be exactly `true` or `false`; it cannot be changed after
+packaging. It switches the whole feature on or off and never selects a model bundling mode.
 
-Run `bun run prepare:speech-models` to prepare the production model explicitly, or
-`bun run prepare:speech-models:dev` to use `.env.development`. The production command skips
-macOS/Linux targets, and is also part of `bun run build` and revalidated by `prepare-pack.js` before
-a Windows artifact is staged. After `bun run build:main`, run `bun run verify:speech-host` to
-exercise the real Electron utility process with the bundled Sherpa runtime and model through
-initialize, start, audio, and stop.
+`bun run build`, `prepare-pack.js` and release packaging never read, download or copy the model.
+`bun run prepare:speech-models` (reads `.env.production`) and `bun run prepare:speech-models:dev`
+(reads `.env.development`) remain explicit development and real-model smoke entries: they place a
+verified model in the gitignored `resources/speech-models/`. After `bun run build:main`, run
+`bun run verify:speech-host` to exercise the real Electron utility process with the Sherpa runtime and
+that model through initialize, start, audio, and stop.
+
+## Node.js and Python
+
+Packages do not bundle Node.js or Python. Vetta prefers a compatible interpreter already installed on
+the machine; when none is usable it keeps working, and Settings → Environment offers to install a private
+copy for Vetta only (Node.js from the official `nodejs.org` archives, Python from the
+`python-build-standalone` `install_only` archives on GitHub). See
+[`docs/managed-runtimes.md`](../../docs/managed-runtimes.md) and
+[`ADR-0165`](../../docs/adr/0165-local-first-node-python-runtimes.md).
+
+Packaging enforces both decisions: `prepare-pack.js` rejects `speech-models` and `vendor` extraResources,
+and the electron-builder `afterPack` hook (`scripts/after-pack.mjs`) fails the build if the packaged
+resources contain either directory or if Sherpa appears anywhere other than a speech-enabled Windows x64
+package. See [`scripts/README.md`](scripts/README.md#默认包资源合同).
 
 ## Agent Team recovery
 

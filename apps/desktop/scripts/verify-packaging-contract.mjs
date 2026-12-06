@@ -15,6 +15,55 @@ export function usesUnsupportedDesktopBundleAlias(source) {
 	return unsupportedBundleAliasPattern.test(source);
 }
 
+// 默认打包链路（ADR-0164、ADR-0165）：不准备语音模型，也不准备 Node.js / Python vendor。
+// `prepare:speech-models[:dev]` 只作为开发与实模型 smoke 的显式入口保留。
+const DEFAULT_PACKAGE_SCRIPT_PATTERN = /^(?:build|dist|package|pack|prepare:desktop-pack)(?::|$)/;
+const FORBIDDEN_DEFAULT_PACKAGE_COMMANDS = [
+	{ pattern: /\bprepare:speech-models\b/, label: "prepare:speech-models" },
+	{ pattern: /fetch-speech-models/, label: "fetch-speech-models" },
+	{ pattern: /fetch-vendor-runtimes/, label: "fetch-vendor-runtimes" },
+];
+
+function collectScriptChain(scripts, entry, seen) {
+	if (seen.has(entry) || typeof scripts[entry] !== "string") return;
+	seen.add(entry);
+	for (const match of scripts[entry].matchAll(/\bbun run\s+([\w:.-]+)/g)) collectScriptChain(scripts, match[1], seen);
+}
+
+/** 检查 build / dist / package / pack 入口及其递归调用的 `bun run` 脚本。 */
+export function findDefaultPackageScriptViolations(scripts) {
+	const reachable = new Set();
+	for (const name of Object.keys(scripts)) {
+		if (DEFAULT_PACKAGE_SCRIPT_PATTERN.test(name)) collectScriptChain(scripts, name, reachable);
+	}
+	const violations = [];
+	for (const name of [...reachable].sort()) {
+		for (const { pattern, label } of FORBIDDEN_DEFAULT_PACKAGE_COMMANDS) {
+			if (pattern.test(scripts[name])) {
+				violations.push(`default packaging script "${name}" must not run ${label}`);
+			}
+		}
+	}
+	return violations;
+}
+
+export function findPreparePackSourceViolations(source) {
+	const violations = [];
+	if (!source.includes('from "./desktop-packaging-layout.mjs"')) {
+		violations.push("prepare-pack.js does not consume the shared Desktop packaging layout");
+	}
+	for (const { pattern, label } of FORBIDDEN_DEFAULT_PACKAGE_COMMANDS) {
+		if (pattern.test(source)) violations.push(`prepare-pack.js must not use ${label}`);
+	}
+	if (!/\bassertDefaultPackageExtraResources\s*\(\s*extraResources\s*\)/.test(source)) {
+		violations.push("prepare-pack.js must assert the default package extraResources contract");
+	}
+	if (!/afterPack:\s*join\([^)]*["']after-pack\.mjs["']\)/.test(source)) {
+		violations.push("prepare-pack.js must use scripts/after-pack.mjs to verify packaged resources");
+	}
+	return violations;
+}
+
 function* walkSourceFiles(directory) {
 	for (const entry of readdirSync(directory, { withFileTypes: true })) {
 		const path = join(directory, entry.name);
@@ -50,9 +99,7 @@ export function findDesktopPackagingContractViolations(rootDirectory = repoRoot)
 	}
 
 	const preparePack = readFileSync(join(packageRoot, "scripts", "prepare-pack.js"), "utf8");
-	if (!preparePack.includes('from "./desktop-packaging-layout.mjs"')) {
-		violations.push("prepare-pack.js does not consume the shared Desktop packaging layout");
-	}
+	violations.push(...findPreparePackSourceViolations(preparePack));
 
 	const remoteHost = readFileSync(
 		join(packageRoot, "src", "main", "remote-control", "desktop-remote-desktop-host.ts"),
@@ -68,6 +115,7 @@ export function findDesktopPackagingContractViolations(rootDirectory = repoRoot)
 		...Object.keys(desktopPackage.optionalDependencies ?? {}),
 		...Object.keys(desktopPackage.devDependencies ?? {}),
 	]);
+	violations.push(...findDefaultPackageScriptViolations(desktopPackage.scripts ?? {}));
 	for (const dependency of resolveMainBundleExternals()) {
 		if (!declaredDependencies.has(dependency)) {
 			violations.push(`main external dependency is not declared by apps/desktop: ${dependency}`);

@@ -65,6 +65,13 @@ describe("InputBar toolbar abilities", () => {
 			title: "Dictate",
 			statusText: null,
 			onToggle,
+			modelPrompt: {
+				open: false,
+				state: null,
+				onOpenChange: vi.fn(),
+				onInstall: vi.fn(),
+				onCancel: vi.fn(),
+			},
 		};
 		const view = render(<InputBarSpeechAction input={input} />);
 		expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();

@@ -239,6 +239,8 @@ export function createSystemApi(
 		runtimes: {
 			getStatus: () => ipc.invoke("vetta:runtimes:get-status"),
 			reinstall: (type) => ipc.invoke("vetta:runtimes:reinstall", type),
+			uninstall: (type) => ipc.invoke("vetta:runtimes:uninstall", type),
+			cancelInstall: (type) => ipc.invoke("vetta:runtimes:cancel-install", type),
 			redetect: () => ipc.invoke("vetta:runtimes:redetect"),
 			installGit: () => ipc.invoke("vetta:runtimes:install-git"),
 		},

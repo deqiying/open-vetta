@@ -240,7 +240,7 @@ jobs:
     needs: [prepare, quality]
     if: needs.prepare.outputs.should-build == 'true'
     runs-on: ${{ matrix.runner }}
-    # macOS 发布构建要对内置 node/python 运行时和各个 sidecar 二进制逐个签名再上传
+    # macOS 发布仍要对各个 sidecar 二进制逐个签名再上传
     # 公证，比未签名构建多出 10~30 分钟。
     timeout-minutes: 120
     environment: ${{ needs.prepare.outputs.channel == 'test' && 'desktop-test' || 'desktop-production' }}

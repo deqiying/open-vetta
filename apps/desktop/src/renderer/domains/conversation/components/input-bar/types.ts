@@ -1,4 +1,4 @@
-import type { SkillInfo } from "@preload/api";
+import type { SkillInfo, SpeechModelState } from "@preload/api";
 import type { InputSegment } from "@shared/lib/input-tokens";
 import type { AppshotAttachment } from "@shared/store/atoms";
 import type { TodoItem } from "@shared/store/todo-atoms";
@@ -125,6 +125,16 @@ export interface InputBarGoalModel {
 	readonly onClear: () => Promise<boolean>;
 }
 
+/** 点击麦克风但模型未就绪时弹出的下载确认；确认前不联网、不申请麦克风。 */
+export interface SpeechModelPromptModel {
+	open: boolean;
+	/** 尚未读取到本地安装状态时为 null。 */
+	state: SpeechModelState | null;
+	onOpenChange: (open: boolean) => void;
+	onInstall: () => void;
+	onCancel: () => void;
+}
+
 export interface SpeechInputModel {
 	visible: boolean;
 	active: boolean;
@@ -132,6 +142,7 @@ export interface SpeechInputModel {
 	title: string;
 	statusText: string | null;
 	onToggle: () => void;
+	modelPrompt: SpeechModelPromptModel;
 }
 
 export type InputBarContentWidth = "compact" | "message";

@@ -21,6 +21,11 @@ describe("Desktop packaging risk classification", () => {
 		expect(classifyDesktopPackagingRisk(paths)).toEqual({ packagedSmokeRequired: true, reasons: paths });
 	});
 
+	it("rechecks packaged artifacts when resource gates change", () => {
+		const paths = ["apps/desktop/scripts/after-pack.mjs", "apps/desktop/scripts/packaged-resource-contract.mjs"];
+		expect(classifyDesktopPackagingRisk(paths)).toEqual({ packagedSmokeRequired: true, reasons: paths });
+	});
+
 	it("does not require packaged smoke for unrelated renderer work", () => {
 		const result = classifyDesktopPackagingRisk(["apps/desktop/src/renderer/domains/conversation/ChatPage.tsx"]);
 		expect(result).toEqual({ packagedSmokeRequired: false, reasons: [] });

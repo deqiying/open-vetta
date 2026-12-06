@@ -4,6 +4,8 @@ status: accepted
 
 # 面向普通用户内置可移植运行时 + bash 源重定向：以 python-build-standalone 内置而非赌公共镜像
 
+> **部分被取代：** 「随安装包内置 vendor、托管版在 PATH 中永远优先、全局注入国内镜像源」已由 [ADR-0165](./0165-local-first-node-python-runtimes.md) 取代（本机兼容版优先、私有版按需安装、默认包不含 Node.js / Python）。下文保留为当时的决策记录；「不碰原生编译工具链」等边界仍然成立。
+
 desktop 的 agent 能力大量依赖 Node / Python 运行时与三方包（npm / pip），但目标用户是**没有开发环境的普通用户**：机器上没装 node/python，且网络只能直连国内公共镜像、**官方源（nodejs.org / pypi.org / registry.npmjs.org / github.com）不可达，也没有代理**。直觉方案是「在系统设置加个面板让用户点击下载运行时，再在 bash 执行时注入环境变量把包源指向国内镜像」。本 ADR 记录把这个直觉收敛成的具体架构，以及其中最难逆、最反直觉的一环：**Python 必须随安装包内置 python-build-standalone,而不能依赖任何公共镜像**。
 
 ## 决定
