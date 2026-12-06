@@ -132,6 +132,10 @@ export default defineConfig({
 				find: "@vetta/runtime-core/session-extensions",
 				replacement: resolve(__dirname, "../../packages/runtime-core/src/session-extensions/index.ts"),
 			},
+			{
+				find: "@vetta/runtime-core/turn-file-changes",
+				replacement: resolve(__dirname, "../../packages/runtime-core/src/turn-file-changes.ts"),
+			},
 			{ find: "@vetta/runtime-core", replacement: resolve(__dirname, "../../packages/runtime-core/src/index.ts") },
 			{ find: "@vetta/runtime-desktop", replacement: resolve(__dirname, "../../packages/runtime-desktop/src/index.ts") },
 			{ find: "@vetta/runtime-mcp/auth", replacement: resolve(__dirname, "../../packages/runtime-mcp/src/auth/index.ts") },
