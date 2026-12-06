@@ -117,7 +117,10 @@ function closureFingerprint(lock, visitRoot) {
 		if (visitedPackages.has(packageKey)) return;
 		visitedPackages.add(packageKey);
 		const entry = packages[packageKey];
-		records.set(`package:${packageKey}`, canonicalPackageEntry(packages, packageKey));
+		// Key by resolved package descriptor rather than Bun's hoisting path so pure re-nesting
+		// of an identical package entry does not look like a dependency change.
+		const packageIdentity = Array.isArray(entry) && typeof entry[0] === "string" ? entry[0] : packageKey;
+		records.set(`package:${packageIdentity}`, canonicalPackageEntry(packages, packageKey));
 		const linkedWorkspace = workspacePathFromPackageEntry(entry);
 		if (linkedWorkspace) {
 			visitWorkspace(linkedWorkspace);

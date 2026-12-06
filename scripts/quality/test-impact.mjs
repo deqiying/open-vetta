@@ -564,7 +564,15 @@ export function main(args = process.argv.slice(2)) {
 		const selection = parseImpactArgs(args);
 		const files = selection.files.length > 0 ? selection.files : changedFiles(selection.base);
 		if (files.some((file) => file.replaceAll("\\", "/") === "bun.lock")) {
-			return runBun(["run", "test:changed", "--base", selection.base, "--", ...files]);
+			return runBun([
+				"run",
+				"test:changed",
+				...(selection.dryRun ? ["--dry-run"] : []),
+				"--base",
+				selection.base,
+				"--",
+				...files,
+			]);
 		}
 		const plan = createImpactTestPlan(files);
 		printPlan(plan, selection);

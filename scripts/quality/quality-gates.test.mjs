@@ -428,6 +428,34 @@ describe("affected package selection", () => {
 		expect(changedLockfileWorkspaceKeys(before, rootToolOnly, workspaces)).toEqual([]);
 	});
 
+	it("ignores pure hoisting key moves when the resolved package entry is unchanged", () => {
+		const before = `{
+			"lockfileVersion": 1,
+			"workspaces": {
+				"": { "name": "root" },
+				"packages/alpha": { "name": "@test/alpha", "dependencies": { "outer": "^1.0.0" } }
+			},
+			"packages": {
+				"outer": ["outer@1.0.0", "outer.tgz", { "dependencies": { "inner": "^1.0.0" } }, "hash-outer"],
+				"inner": ["inner@1.0.0", "inner.tgz", {}, "hash-inner"]
+			}
+		}`;
+		const rehosted = `{
+			"lockfileVersion": 1,
+			"workspaces": {
+				"": { "name": "root" },
+				"packages/alpha": { "name": "@test/alpha", "dependencies": { "outer": "^1.0.0" } }
+			},
+			"packages": {
+				"outer": ["outer@1.0.0", "outer.tgz", { "dependencies": { "inner": "^1.0.0" } }, "hash-outer"],
+				"outer/inner": ["inner@1.0.0", "inner.tgz", {}, "hash-inner"]
+			}
+		}`;
+		const workspaces = [{ key: "alpha", dir: "packages/alpha", name: "@test/alpha" }];
+
+		expect(changedLockfileWorkspaceImpacts(before, rehosted, workspaces)).toEqual([]);
+	});
+
 	it("fails lockfile impact analysis instead of degrading to every package", () => {
 		expect(() => changedLockfileWorkspaceKeys("not json", "{}", [])).toThrow("cannot parse bun.lock");
 		expect(() =>

@@ -32,7 +32,8 @@ function lockfileImpact(base) {
 
 export function main(args = process.argv.slice(2)) {
 	try {
-		const selection = parseArgs(args);
+		const dryRun = args.includes("--dry-run");
+		const selection = parseArgs(args.filter((arg) => arg !== "--dry-run"));
 		const files = selection.files.length > 0 ? selection.files : changedFiles(selection.base);
 		const hasLockfileChange = files.some((file) => file.replaceAll("\\", "/") === "bun.lock");
 		const changedLockfileImpacts = hasLockfileChange ? lockfileImpact(selection.base) : [];
@@ -57,7 +58,9 @@ export function main(args = process.argv.slice(2)) {
 		}
 		if (plan.selectionErrors.length > 0) {
 			console.error(`[test:changed] cannot select tests: ${plan.selectionErrors.join("; ")}`);
+			return 1;
 		}
+		if (dryRun) return 0;
 		return runImpactTestPlan(plan);
 	} catch (error) {
 		console.error(`[test:changed] ${error instanceof Error ? error.message : String(error)}`);
