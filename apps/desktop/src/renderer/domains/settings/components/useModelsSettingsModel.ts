@@ -29,6 +29,8 @@ export interface ModelFormState {
 	reasoningLevels: string[];
 	defaultReasoningLevel: string;
 	input: string[];
+	imageGenerationTextToImage: boolean;
+	imageGenerationImageToImage: boolean;
 	contextWindow: string;
 	maxTokens: string;
 }
@@ -166,6 +168,8 @@ export const emptyModel: ModelFormState = {
 	reasoningLevels: [],
 	defaultReasoningLevel: "",
 	input: ["text"],
+	imageGenerationTextToImage: false,
+	imageGenerationImageToImage: false,
 	contextWindow: "",
 	maxTokens: "",
 };
@@ -650,6 +654,8 @@ function modelToForm(model: ModelEntry): ModelFormState {
 		reasoningLevels: model.reasoningLevels ?? [],
 		defaultReasoningLevel: model.defaultReasoningLevel ?? "",
 		input: model.input ?? ["text"],
+		imageGenerationTextToImage: model.imageGeneration?.textToImage ?? false,
+		imageGenerationImageToImage: model.imageGeneration?.imageToImage ?? false,
 		contextWindow: model.contextWindow != null ? String(model.contextWindow) : "",
 		maxTokens: model.maxTokens != null ? String(model.maxTokens) : "",
 	};
@@ -669,6 +675,12 @@ function formToModelDef(form: ModelFormState): ModelEntry {
 		}
 	}
 	if (form.input.length > 0) model.input = form.input;
+	if (form.imageGenerationTextToImage || form.imageGenerationImageToImage) {
+		model.imageGeneration = {
+			...(form.imageGenerationTextToImage ? { textToImage: true } : {}),
+			...(form.imageGenerationImageToImage ? { imageToImage: true } : {}),
+		};
+	}
 	const contextWindow = Number(form.contextWindow.trim());
 	if (contextWindow > 0) model.contextWindow = contextWindow;
 	const maxTokens = Number(form.maxTokens.trim());
@@ -691,5 +703,11 @@ function fetchedModelToDefinition(model: FetchedProviderModel): ModelEntry {
 	if (model.reasoningLevels?.length) definition.reasoningLevels = [...model.reasoningLevels];
 	if (model.contextWindow) definition.contextWindow = model.contextWindow;
 	if (model.maxTokens) definition.maxTokens = model.maxTokens;
+	if (model.imageGeneration?.textToImage || model.imageGeneration?.imageToImage) {
+		definition.imageGeneration = {
+			...(model.imageGeneration.textToImage ? { textToImage: true } : {}),
+			...(model.imageGeneration.imageToImage ? { imageToImage: true } : {}),
+		};
+	}
 	return definition;
 }

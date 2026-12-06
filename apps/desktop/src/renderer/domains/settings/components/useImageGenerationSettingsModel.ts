@@ -199,7 +199,12 @@ export function useImageGenerationSettingsModel(): ImageGenerationSettingsModel 
 
 	useEffect(() => {
 		void load();
-		return window.vetta.plugins.onMediaProvidersChanged(() => void load());
+		const unsubMedia = window.vetta.plugins.onMediaProvidersChanged(() => void load());
+		const unsubModels = window.vetta.models?.onChanged?.(() => void load());
+		return () => {
+			unsubMedia();
+			unsubModels?.();
+		};
 	}, [load]);
 
 	const setRoute = useCallback(

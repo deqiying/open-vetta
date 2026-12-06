@@ -74,6 +74,10 @@ export function ModelsModelDialog({ model }: { model: ModelsSettingsModel }): JS
 						? [...meta.reasoningLevels]
 						: current.reasoningLevels,
 				input: meta.vision && !current.input.includes("image") ? [...current.input, "image"] : current.input,
+				imageGenerationTextToImage:
+					current.imageGenerationTextToImage || Boolean(meta.imageGeneration?.textToImage),
+				imageGenerationImageToImage:
+					current.imageGenerationImageToImage || Boolean(meta.imageGeneration?.imageToImage),
 				contextWindow:
 					!current.contextWindow.trim() && meta.contextWindow != null
 						? String(meta.contextWindow)

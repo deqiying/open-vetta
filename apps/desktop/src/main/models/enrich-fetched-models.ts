@@ -42,5 +42,8 @@ export function enrichFetchedModel(
 		enriched.maxTokens = entry.maxTokens;
 	}
 	if (enriched.vision === undefined && entry.vision) enriched.vision = true;
+	if (enriched.imageGeneration === undefined && entry.imageGeneration) {
+		enriched.imageGeneration = { ...entry.imageGeneration };
+	}
 	return enriched;
 }

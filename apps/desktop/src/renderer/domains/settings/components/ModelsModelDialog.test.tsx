@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import type { ModelCatalogMeta, ModelsConfigData } from "@preload/api.js";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelsModelDialog } from "./ModelsModelDialog";
 import { useModelsSettingsModel } from "./useModelsSettingsModel";
 
@@ -28,17 +29,24 @@ const CATALOG_META = {
 	vision: true,
 };
 
-function mockModelsApi(overrides: { probe?: unknown } = {}): { set: ReturnType<typeof vi.fn> } {
-	const set = vi.fn(async () => undefined);
+function mockModelsApi(
+	overrides: { probe?: unknown; lookupMeta?: ModelCatalogMeta | null } = {},
+): { saved: ModelsConfigData[]; set: ReturnType<typeof vi.fn> } {
+	const saved: ModelsConfigData[] = [];
+	const set = vi.fn(async (next: ModelsConfigData) => {
+		saved.push(next);
+	});
 	(window as unknown as { vetta: unknown }).vetta = {
 		models: {
 			set,
-			lookupModelMetadata: vi.fn(async () => CATALOG_META),
+			lookupModelMetadata: vi.fn(async () => (overrides.lookupMeta === undefined ? CATALOG_META : overrides.lookupMeta)),
 			probe: overrides.probe ?? vi.fn(async () => ({ ok: true, message: "provider 可达（本地）" })),
 		},
 	};
-	return { set };
+	return { saved, set };
 }
+
+afterEach(cleanup);
 
 function Harness(): JSX.Element {
 	const model = useModelsSettingsModel();
@@ -105,5 +113,32 @@ describe("ModelsModelDialog", () => {
 
 		await waitFor(() => expect(probe).toHaveBeenCalledWith({ provider: "local", model: "deepseek-v4.1-flash" }));
 		await waitFor(() => expect(screen.getByText("provider 不可达：目标地址")).toBeTruthy());
+	});
+
+	it("syncs and saves imageGeneration capabilities from models.dev and manual toggles", async () => {
+		const { saved } = mockModelsApi({
+			lookupMeta: {
+				provider: "openai",
+				modelId: "gpt-image-2",
+				name: "GPT Image 2",
+				vision: true,
+				imageGeneration: { textToImage: true, imageToImage: true },
+			},
+		});
+		render(<Harness />);
+		fireEvent.click(screen.getByText("open"));
+
+		fireEvent.change(screen.getByPlaceholderText("modelIdPlaceholder"), { target: { value: "gpt-image-2" } });
+		fireEvent.click(screen.getByText("syncCatalogParams"));
+		await waitFor(() => expect(screen.getByText("syncCatalogDone")).toBeTruthy());
+
+		fireEvent.click(screen.getByText("add"));
+		await waitFor(() => expect(saved).toHaveLength(1));
+		expect(saved[0]?.providers.local?.models).toContainEqual({
+			id: "gpt-image-2",
+			name: "GPT Image 2",
+			input: ["text", "image"],
+			imageGeneration: { textToImage: true, imageToImage: true },
+		});
 	});
 });

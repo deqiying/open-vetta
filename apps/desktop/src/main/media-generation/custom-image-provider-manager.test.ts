@@ -8,6 +8,7 @@ import { CustomImageProviderManager } from "./custom-image-provider-manager.js";
 import { MediaArtifactStore } from "./media-artifact-store.js";
 import { MediaProviderRegistry } from "./media-provider-registry.js";
 
+vi.mock("electron", () => ({ app: {}, safeStorage: { isEncryptionAvailable: () => false } }));
 vi.mock("../logger.js", () => ({
 	getAppLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getVettaHomePath } from "@vetta/action-rpc";
 import { atomicWriteJSON } from "@vetta/toolkit/atomic-write";
-import type { ModelDefinition } from "../model-settings-service.js";
+import type { ModelDefinition, ModelImageGenerationCapabilities } from "../model-settings-service.js";
 import { getPresetProvider } from "./catalog.js";
 import type { FetchImpl } from "./fetch.js";
 import { parseReleaseDate, selectCurrentModelIds } from "./model-tiers.js";
@@ -31,7 +31,7 @@ const CATALOG_PATH = join(getVettaHomePath(), "agent", "models-dev-cache.json");
  * 新加的预设服务商就会一直显示 0 个模型(最长 12 小时)。+1 让老缓存整份作废,
  * 先退到随包快照(已含新家)再后台重拉。
  */
-const CATALOG_VERSION = 8;
+const CATALOG_VERSION = 9;
 
 /** 目录只读缓存：内存 → 磁盘 → 随包快照。进程内只读一次盘。 */
 let catalogMemo: ModelsDevCatalog | null = null;
@@ -128,10 +128,12 @@ export interface CatalogLookupEntry {
 	contextWindow?: number;
 	maxTokens?: number;
 	vision?: boolean;
+	imageGeneration?: ModelImageGenerationCapabilities;
 }
 
 interface RawModel {
 	name?: string;
+	type?: string;
 	status?: string;
 	/** 代际收敛的分组依据之一，见 model-tiers.ts；单独用它删模型仍然不行。 */
 	family?: string;
@@ -280,7 +282,7 @@ function buildLookup(body: Record<string, { models?: Record<string, RawModel> }>
 		if (!models) continue;
 		const entries: Record<string, CatalogLookupEntry> = {};
 		for (const [modelKey, raw] of Object.entries(models)) {
-			const entry = toLookupEntry(raw);
+			const entry = toLookupEntry(modelKey, raw);
 			if (Object.keys(entry).length > 0) entries[modelKey] = entry;
 		}
 		lookup[providerKey] = entries;
@@ -288,7 +290,10 @@ function buildLookup(body: Record<string, { models?: Record<string, RawModel> }>
 	return lookup;
 }
 
-function toLookupEntry(raw: RawModel): CatalogLookupEntry {
+/** 排除不是标准生图模型的聚合路由或深度研究模型，避免误标生图能力。 */
+const NON_IMAGE_GEN_LOOKUP = /deep-research|^openrouter\/auto$/i;
+
+function toLookupEntry(modelKey: string, raw: RawModel): CatalogLookupEntry {
 	const levels = raw.reasoning_options?.find((option) => option.type === "effort")?.values;
 	const entry: CatalogLookupEntry = {};
 	if (raw.name) entry.name = raw.name;
@@ -296,7 +301,17 @@ function toLookupEntry(raw: RawModel): CatalogLookupEntry {
 	if (levels?.length) entry.reasoningLevels = levels;
 	if (raw.limit?.context) entry.contextWindow = raw.limit.context;
 	if (raw.limit?.output) entry.maxTokens = raw.limit.output;
-	if (raw.modalities?.input?.includes("image")) entry.vision = true;
+	const hasImageInput = Boolean(raw.modalities?.input?.includes("image"));
+	if (hasImageInput) entry.vision = true;
+	const hasImageOutput =
+		raw.type === "image" ||
+		(Boolean(raw.modalities?.output?.includes("image")) && !NON_IMAGE_GEN_LOOKUP.test(modelKey));
+	if (hasImageOutput) {
+		entry.imageGeneration = {
+			textToImage: true,
+			...(hasImageInput ? { imageToImage: true } : {}),
+		};
+	}
 	return entry;
 }
 

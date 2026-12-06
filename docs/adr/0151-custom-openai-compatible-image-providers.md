@@ -56,3 +56,15 @@
 - `image-gen` README 关于「逃生舱已撤」的描述改为「仅在 OpenAI 兼容协议上由宿主提供」；插件侧仍无凭据设置项、无 `network.fetch` 权限。
 - 双维护风险被限定在两个端点、一种响应形态内；改图的私有形态差异继续只在服务端适配。
 - 遗留：未在真实第三方服务上做联调；各家对 `size`、`n`、`images/edits` 字段的容忍度不同，不兼容时会以上游错误信息的形式返回给 Agent。
+
+## 修订：复用 `models.json` 已有 AI 服务商的生图模型
+
+后续实践中，用户在「模型配置」（`models.json`）里已维护好了 OpenAI 兼容网关的 Base URL、API Key 与自定义请求头，再在「Agent 配置 → 图片」重复录入同一端点成本过高。因此补充以下能力，与独立的「自定义图片服务」并存：
+
+1. **`models.json` 模型定义增加 `imageGeneration?: { textToImage?: boolean; imageToImage?: boolean }`**：
+   - 在模型编辑弹窗可直接勾选「文生图 / 图生图」，并通过 `models.dev` 元数据查找（`modalities.output` 包含 `image`）提供自动补齐建议；
+   - 主进程新增 `ModelConfigImageProviderBridge`，监听 `models.json` 变更，将启用状态、具备合法 `http(s)` Base URL 且含生图标记模型的服务商注册为 `model-config:<providerId>`，复用同一 OpenAI 兼容图片协议实现（并透传服务商的自定义 `headers`）。
+2. **保留独立的「自定义图片服务」**：
+   - 已有 `custom-image-providers.json` 与独立添加入口保持不变，方便为生图单独配置独立网关、密钥或专门的模型集合；两者注册到同一 `MediaProviderRegistry`，均可在「Agent 配置 → 图片」的下拉中选用。
+3. **机密边界不变**：
+   - 桥接服务商的 API Key 仅在 `submit()` 时从 `ModelCredentialStore` / 环境变量按需读取，不进描述符与日志；若服务商未配置任何密钥（如本机免鉴权网关），允许不附带 `Authorization` 头请求；同源下载策略与错误脱敏保持一致。

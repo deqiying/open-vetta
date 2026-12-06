@@ -160,6 +160,16 @@ export function ModelsProviderRow({
 															{t("thinking")}
 														</span>
 													)}
+													{item.imageGeneration?.textToImage && (
+														<span className="shrink-0 rounded bg-primary/10 px-1 py-px text-[9px] text-primary">
+															{t("supportsTextToImage")}
+														</span>
+													)}
+													{item.imageGeneration?.imageToImage && (
+														<span className="shrink-0 rounded bg-primary/10 px-1 py-px text-[9px] text-primary">
+															{t("supportsImageToImage")}
+														</span>
+													)}
 												</div>
 												<div className="mt-px flex items-center gap-2 truncate text-[10.5px] text-muted-foreground/70">
 													<span className="truncate font-mono" title={item.id}>

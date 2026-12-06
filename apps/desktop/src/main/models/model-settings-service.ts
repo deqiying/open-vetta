@@ -48,6 +48,11 @@ export interface ProviderConfig {
 	modelOverrides?: Record<string, Record<string, unknown>>;
 }
 
+export interface ModelImageGenerationCapabilities {
+	textToImage?: boolean;
+	imageToImage?: boolean;
+}
+
 export interface ModelDefinition {
 	id: string;
 	modelId?: string;
@@ -57,6 +62,8 @@ export interface ModelDefinition {
 	reasoningLevels?: string[];
 	defaultReasoningLevel?: string;
 	input?: string[];
+	/** 生图能力标记：勾选后主进程会将该模型注册进媒体生成服务，可在「Agent 配置 → 图片」中直接选用。 */
+	imageGeneration?: ModelImageGenerationCapabilities;
 	contextWindow?: number;
 	maxTokens?: number;
 	cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -214,7 +221,16 @@ function cloneModelsConfig(config: ModelsConfig): ModelsConfig {
 				{
 					...provider,
 					...(provider.headers === undefined ? {} : { headers: { ...provider.headers } }),
-					...(provider.models === undefined ? {} : { models: provider.models.map((model) => ({ ...model })) }),
+					...(provider.models === undefined
+						? {}
+						: {
+								models: provider.models.map((model) => ({
+									...model,
+									...(model.imageGeneration === undefined
+										? {}
+										: { imageGeneration: { ...model.imageGeneration } }),
+								})),
+							}),
 					...(provider.modelOverrides === undefined
 						? {}
 						: {

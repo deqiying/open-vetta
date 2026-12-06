@@ -1,0 +1,309 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { JobManager } from "../jobs/job-manager.js";
+import type { ModelsConfig } from "../models/model-settings-service.js";
+import { MediaArtifactStore } from "./media-artifact-store.js";
+import { MediaProviderRegistry } from "./media-provider-registry.js";
+import {
+	MODEL_CONFIG_IMAGE_PROVIDER_ID_PREFIX,
+	ModelConfigImageProviderBridge,
+	modelConfigImageProviderId,
+} from "./model-config-image-provider-bridge.js";
+
+vi.mock("electron", () => ({ app: {}, safeStorage: { isEncryptionAvailable: () => false } }));
+vi.mock("../logger.js", () => ({
+	getAppLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
+}));
+
+const API_KEY = "sk-model-bridge-secret-987654";
+const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+const ownerId = "image-gen";
+const signal = new AbortController().signal;
+
+interface RecordedRequest {
+	url: string;
+	method: string;
+	headers: Record<string, string>;
+	body: BodyInit | null | undefined;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+	return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+describe("ModelConfigImageProviderBridge", () => {
+	let artifacts: MediaArtifactStore;
+	let registry: MediaProviderRegistry;
+	let currentConfig: ModelsConfig;
+	let credentialsMap: Map<string, string>;
+	let requests: RecordedRequest[];
+	let nextResponse: (req: RecordedRequest) => Response;
+
+	function createBridge(env: Record<string, string | undefined> = {}): ModelConfigImageProviderBridge {
+		return new ModelConfigImageProviderBridge(registry, artifacts, {
+			readConfig: () => currentConfig,
+			credentials: {
+				get: (ref) => credentialsMap.get(ref),
+			},
+			fetch: async (url, init) => {
+				const record: RecordedRequest = {
+					url,
+					method: init.method ?? "GET",
+					headers: (init.headers as Record<string, string>) ?? {},
+					body: init.body,
+				};
+				requests.push(record);
+				return nextResponse(record);
+			},
+			env,
+		});
+	}
+
+	beforeEach(() => {
+		artifacts = new MediaArtifactStore();
+		registry = new MediaProviderRegistry(new JobManager());
+		currentConfig = { providers: {} };
+		credentialsMap = new Map([["cred-load", API_KEY]]);
+		requests = [];
+		nextResponse = () => jsonResponse({ data: [{ b64_json: PNG_BASE64 }] });
+	});
+
+	afterEach(() => {
+		artifacts.dispose();
+	});
+
+	it("registers only enabled providers with image-capable models and omits secrets from descriptors", () => {
+		currentConfig = {
+			providers: {
+				Load: {
+					displayName: "Load Gateway",
+					baseUrl: "https://ai-load.example.com/v1/",
+					credentialRef: "cred-load",
+					headers: { "User-Agent": "Vetta", "X-Title": "OpenVetta" },
+					models: [
+						{ id: "gpt-5", name: "GPT-5" },
+						{
+							id: "img-fast",
+							modelId: "gpt-image-1",
+							name: "Image Fast",
+							imageGeneration: { textToImage: true },
+						},
+						{
+							id: "img-edit",
+							name: "Image Edit",
+							imageGeneration: { textToImage: true, imageToImage: true },
+						},
+					],
+				},
+				DisabledOne: {
+					disabled: true,
+					baseUrl: "https://disabled.example.com/v1",
+					models: [{ id: "flux", imageGeneration: { textToImage: true } }],
+				},
+				ChatOnly: {
+					baseUrl: "https://chat.example.com/v1",
+					models: [{ id: "deepseek-chat" }],
+				},
+				UnsafeUrl: {
+					baseUrl: "https://user:pass@bad.example.com/v1",
+					models: [{ id: "flux", imageGeneration: { textToImage: true } }],
+				},
+			},
+		};
+
+		const bridge = createBridge();
+		bridge.sync();
+
+		const providers = registry.listProviders();
+		expect(providers).toHaveLength(1);
+		expect(providers[0]).toMatchObject({
+			id: modelConfigImageProviderId("Load"),
+			ownerId: "desktop-app",
+			displayName: "Load Gateway",
+		});
+		expect(providers[0]?.id.startsWith(MODEL_CONFIG_IMAGE_PROVIDER_ID_PREFIX)).toBe(true);
+		expect(providers[0]?.capabilities[0]).toMatchObject({
+			operation: "generate",
+			kind: "image",
+			modes: ["text-to-image", "image-to-image"],
+			defaultModelId: "img-fast",
+			models: [
+				{ id: "img-fast", displayName: "Image Fast", sourceDisplayName: "Load Gateway", modes: ["text-to-image"] },
+				{
+					id: "img-edit",
+					displayName: "Image Edit",
+					sourceDisplayName: "Load Gateway",
+					modes: ["text-to-image", "image-to-image"],
+				},
+			],
+		});
+		expect(JSON.stringify(providers)).not.toContain(API_KEY);
+	});
+
+	it("forwards provider headers, vault API key, and upstream modelId on generate and edit requests", async () => {
+		currentConfig = {
+			providers: {
+				Load: {
+					baseUrl: "https://ai-load.example.com/v1",
+					credentialRef: "cred-load",
+					headers: { "User-Agent": "Vetta", "X-Title": "MyApp", "Content-Type": "text/plain" },
+					models: [
+						{
+							id: "alias-img",
+							modelId: "gpt-image-1",
+							imageGeneration: { textToImage: true, imageToImage: true },
+						},
+					],
+				},
+			},
+		};
+		const bridge = createBridge();
+		bridge.sync();
+
+		// 1) 文生图：复用 baseUrl、Vault API Key、自定义请求头，并把路由 id 映射成上游 modelId。
+		const genJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("Load"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "alias-img",
+				prompt: "a red fox",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(genJob.status).toBe("succeeded");
+		expect(requests).toHaveLength(1);
+		expect(requests[0]?.url).toBe("https://ai-load.example.com/v1/images/generations");
+		expect(requests[0]?.headers).toEqual({
+			"User-Agent": "Vetta",
+			"X-Title": "MyApp",
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${API_KEY}`,
+		});
+		expect(JSON.parse(String(requests[0]?.body))).toMatchObject({
+			model: "gpt-image-1",
+			prompt: "a red fox",
+		});
+
+		// 2) 图生图：FormData 不被自定义 Content-Type 覆盖，其他请求头正常透传。
+		vi.spyOn(artifacts, "resolveInput").mockResolvedValue({ data: Buffer.from("png-bytes"), mimeType: "image/png" });
+		const editJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("Load"),
+				operation: "generate",
+				kind: "image",
+				mode: "image-to-image",
+				modelId: "alias-img",
+				prompt: "add a hat",
+				inputs: [{ kind: "image", source: { type: "workspace-file", path: "/tmp/in.png" } }],
+			},
+			signal,
+		);
+		expect(editJob.status).toBe("succeeded");
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.url).toBe("https://ai-load.example.com/v1/images/edits");
+		expect(requests[1]?.headers).toEqual({
+			"User-Agent": "Vetta",
+			"X-Title": "MyApp",
+			Authorization: `Bearer ${API_KEY}`,
+		});
+		expect(requests[1]?.body).toBeInstanceOf(FormData);
+	});
+
+	it("supports keyless local endpoints and fails cleanly when a stored credential cannot be decrypted", async () => {
+		currentConfig = {
+			providers: {
+				LocalNoAuth: {
+					baseUrl: "http://127.0.0.1:8188/v1",
+					models: [{ id: "local-flux", imageGeneration: { textToImage: true } }],
+				},
+				BrokenVault: {
+					baseUrl: "https://api.example.com/v1",
+					credentialRef: "missing-cred",
+					models: [{ id: "gpt-image-1", imageGeneration: { textToImage: true } }],
+				},
+			},
+		};
+		const bridge = createBridge();
+		bridge.sync();
+
+		const localJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("LocalNoAuth"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "local-flux",
+				prompt: "sunset",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(localJob.status).toBe("succeeded");
+		expect(requests[0]?.headers.Authorization).toBeUndefined();
+
+		const brokenJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("BrokenVault"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gpt-image-1",
+				prompt: "sunset",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(brokenJob.status).toBe("failed");
+		expect(brokenJob.error?.code).toBe("unauthenticated");
+	});
+
+	it("updates and disposes registrations when models.json changes", () => {
+		currentConfig = {
+			providers: {
+				Load: {
+					baseUrl: "https://ai-load.example.com/v1",
+					credentialRef: "cred-load",
+					models: [{ id: "img-a", imageGeneration: { textToImage: true } }],
+				},
+			},
+		};
+		const bridge = createBridge();
+		bridge.sync();
+		expect(registry.listProviders()).toHaveLength(1);
+
+		// 停用服务商后立刻从媒体 Registry 卸载。
+		currentConfig = {
+			providers: {
+				Load: {
+					...currentConfig.providers.Load,
+					disabled: true,
+				},
+			},
+		};
+		bridge.sync();
+		expect(registry.listProviders()).toHaveLength(0);
+
+		// 重新启用并新增模型后恢复注册。
+		currentConfig = {
+			providers: {
+				Load: {
+					baseUrl: "https://ai-load.example.com/v1",
+					credentialRef: "cred-load",
+					models: [
+						{ id: "img-a", imageGeneration: { textToImage: true } },
+						{ id: "img-b", imageGeneration: { imageToImage: true } },
+					],
+				},
+			},
+		};
+		bridge.sync();
+		const cap = registry.listProviders()[0]?.capabilities[0];
+		expect(cap?.operation === "generate" ? cap.models?.map((m) => m.id) : []).toEqual(["img-a", "img-b"]);
+	});
+});

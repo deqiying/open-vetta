@@ -109,6 +109,22 @@ export function ModelsModelForm({
 					onPick={(value) => setForm((current) => ({ ...current, maxTokens: value }))}
 				/>
 			</div>
+			<div className="col-span-2 rounded-lg border border-border/50 bg-card/40 px-3 py-2.5">
+				<div className="mb-1.5 text-[11px] font-medium text-muted-foreground">{t("imageGenerationCapability")}</div>
+				<div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+					<CheckboxField
+						checked={form.imageGenerationTextToImage}
+						onChange={(value) => setForm((current) => ({ ...current, imageGenerationTextToImage: value }))}
+						label={t("supportsTextToImage")}
+					/>
+					<CheckboxField
+						checked={form.imageGenerationImageToImage}
+						onChange={(value) => setForm((current) => ({ ...current, imageGenerationImageToImage: value }))}
+						label={t("supportsImageToImage")}
+					/>
+				</div>
+				<p className="mt-1.5 text-[11px] text-muted-foreground/80">{t("imageGenerationHint")}</p>
+			</div>
 			<div className="col-span-2">
 				<CheckboxField
 					checked={form.reasoning}
