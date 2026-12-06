@@ -32,6 +32,7 @@
 		"clean": "rm -rf dist docs",
 		"bundle-docs": "node scripts/bundle-docs.mjs",
 		"build": "tsgo -p tsconfig.build.json && node scripts/bundle-docs.mjs",
+		"test": "bun ../../../scripts/quality/run-vitest.mjs --run",
 		"prepack": "node scripts/bundle-docs.mjs"
 	},
 	"dependencies": {

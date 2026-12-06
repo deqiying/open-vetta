@@ -318,12 +318,25 @@ describe("affected package selection", () => {
 		);
 	});
 
-	it("runs Runtime and Desktop tests when those packages change", () => {
+	it("runs Runtime, Desktop, and plugin-sdk tests when those packages change", () => {
 		expect(createChangedTestPlan(["packages/runtime-core/src/index.ts"]).targets).toMatchObject([
 			{ key: "runtime-core", relatedSources: ["src/index.ts"] },
 		]);
 		expect(createChangedTestPlan(["apps/desktop/src/main/window-manager.ts"]).targets).toMatchObject([
 			{ key: "desktop", relatedSources: ["src/main/window-manager.ts"] },
+		]);
+		const pluginSdkPlan = createChangedTestPlan([
+			"packages/plugins/plugin-sdk/src/ai.ts",
+			"packages/plugins/plugin-sdk/src/model-picker.ts",
+			"packages/plugins/plugin-sdk/test/model-picker.test.ts",
+		]);
+		expect(pluginSdkPlan.selectionErrors).toEqual([]);
+		expect(pluginSdkPlan.targets).toMatchObject([
+			{
+				key: "plugin-sdk",
+				directTests: ["test/model-picker.test.ts"],
+				relatedSources: ["src/ai.ts", "src/model-picker.ts"],
+			},
 		]);
 	});
 
