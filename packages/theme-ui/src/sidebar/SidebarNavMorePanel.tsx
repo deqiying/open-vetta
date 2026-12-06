@@ -10,6 +10,8 @@ export interface SidebarNavMorePanelLabels {
 	pinnedTitle: string;
 	/** 收纳区分组标题。 */
 	moreTitle: string;
+	/** 底部插件配置分组标题（缺省时不显示标题，仅保留分隔线）。 */
+	pluginsTitle?: string;
 	pin: string;
 	unpin: string;
 	/** 置顶区已满时 pin 按钮的 title。 */
@@ -22,6 +24,8 @@ export interface SidebarNavMorePanelProps {
 	drag: SidebarNavDragHandlers & { draggingKey: string | null };
 	labels: SidebarNavMorePanelLabels;
 	moreItems: readonly SidebarNavItem[];
+	/** 底部只读插件配置分区（`sidebar: false` 视图，不可拖拽、不可置顶）。 */
+	pluginItems?: readonly SidebarNavItem[];
 	onItemClick: (item: SidebarNavItem) => void;
 	onItemIntent?: (item: SidebarNavItem) => void;
 	onPin: (key: string) => void;
@@ -131,6 +135,7 @@ export function SidebarNavMorePanel({
 	drag,
 	labels,
 	moreItems,
+	pluginItems = [],
 	onItemClick,
 	onItemIntent,
 	onPin,
@@ -206,6 +211,36 @@ export function SidebarNavMorePanel({
 				})}
 				<DropLine visible={!hasLockedTail && drag.isDropAtEnd("more")} />
 			</div>
+
+			{pluginItems.length > 0 && (
+				<div className="mt-1 border-t border-border/50 pt-2">
+					{labels.pluginsTitle && (
+						<p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+							{labels.pluginsTitle}
+						</p>
+					)}
+					<div className="flex flex-col gap-0.5">
+						{pluginItems.map((item) => (
+							<button
+								key={item.key}
+								type="button"
+								title={item.title ?? item.label}
+								onClick={() => onItemClick(item)}
+								onFocus={onItemIntent ? () => onItemIntent(item) : undefined}
+								onMouseEnter={onItemIntent ? () => onItemIntent(item) : undefined}
+								className={cn(
+									"flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px]",
+									item.active ? "bg-accent font-semibold text-foreground" : "text-foreground hover:bg-accent/50",
+								)}
+							>
+								<SidebarNavIcon icon={item.icon} iconUrl={item.iconUrl} />
+								<span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+								{item.badge && <SidebarNavBadgeView badge={item.badge} />}
+							</button>
+						))}
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }

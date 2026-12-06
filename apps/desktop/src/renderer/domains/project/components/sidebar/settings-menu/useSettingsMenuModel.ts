@@ -1,21 +1,21 @@
 import { useImOnline } from "@shared/hooks/useImOnline";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { openSettingsModal, settingsModalAtom } from "@shared/store/atoms";
+import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import type { SettingsMenuModel } from "./types";
 
 export function useSettingsMenuModel(): SettingsMenuModel {
 	const { t: tProject } = useTranslation("project");
-	const navigate = useNavigate();
-	const pathname = useLocation({ select: (location) => location.pathname });
+	const settingsModal = useAtomValue(settingsModalAtom);
 	const clawOnline = useImOnline();
 
 	return {
-		active: pathname.startsWith("/settings"),
+		active: settingsModal.open,
 		clawOnline,
 		clawTitle: tProject("sidebar.clawConnected"),
 		actions: {
 			openSettings: () => {
-				void navigate({ to: "/settings/$tab", params: { tab: "general" } });
+				openSettingsModal({ tab: "general" });
 			},
 		},
 	};

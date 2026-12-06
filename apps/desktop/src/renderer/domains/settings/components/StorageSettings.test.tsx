@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 /** 设置 → 存储空间：看到占用构成 → 确认后清理；让 Vetta 清理会跳到新会话页并预填请求。 */
 import type { StorageScan } from "@preload/api";
-import { confirmDialogAtom, defaultConversationCwdAtom, runningSessionPathsAtom } from "@shared/store/atoms";
+import {
+	closeSettingsModal,
+	confirmDialogAtom,
+	defaultConversationCwdAtom,
+	openSettingsModal,
+	runningSessionPathsAtom,
+	settingsModalAtom,
+} from "@shared/store/atoms";
 import { activeSessionAtom, openSessionFnRef, sendMessageFnRef } from "@shared/store/chat-atoms";
 import {
 	loadSessionInputDraft,
@@ -23,10 +30,8 @@ vi.mock("react-i18next", () => ({
 	}),
 }));
 vi.mock("@shared/i18n", () => ({ i18n: { t: (key: string) => key } }));
-const route = vi.hoisted(() => ({ search: {} as Record<string, string> }));
 vi.mock("@tanstack/react-router", () => ({
 	useNavigate: () => (target: unknown) => opened.push(target),
-	useSearch: () => route.search,
 }));
 const deleted = vi.hoisted(() => [] as string[]);
 vi.mock("@domains/project/hooks/useProjects", () => ({
@@ -100,7 +105,7 @@ beforeEach(() => {
 	trashed = [];
 	trashFailure = null;
 	opened.length = 0;
-	route.search = {};
+	closeSettingsModal();
 	deleted.length = 0;
 	store.set(runningSessionPathsAtom, new Set<string>());
 	models.options = [{ key: "a/b" }];
@@ -161,7 +166,7 @@ describe("存储空间设置页", () => {
 	});
 
 	it("确认后把项目移到废纸篓；正在使用时说明原因且不删除", async () => {
-		route.search = { section: "storage-largest" };
+		openSettingsModal({ tab: "storage", section: "storage-largest" });
 		trashFailure = "in-use";
 		const user = userEvent.setup();
 		render(<StorageSettings />);
@@ -178,7 +183,7 @@ describe("存储空间设置页", () => {
 	});
 
 	it("从设置搜索跳到「占用最大的对话和项目」时直接显示会话标签页", async () => {
-		route.search = { section: "storage-largest" };
+		openSettingsModal({ tab: "storage", section: "storage-largest" });
 		render(<StorageSettings />);
 		expect(document.getElementById("storage-largest")).toBeTruthy();
 		expect(await screen.findByRole("button", { name: "storage.reveal 行业调研" })).toBeTruthy();
@@ -209,6 +214,6 @@ describe("存储空间设置页", () => {
 		render(<StorageSettings />);
 		expect(await screen.findByRole("button", { name: "storage.clean 3.00 GB" })).toHaveProperty("disabled", false);
 		await user.click(screen.getByRole("button", { name: "storage.assistSetupModel" }));
-		expect(opened).toMatchObject([{ params: { tab: "models" } }]);
+		expect(store.get(settingsModalAtom)).toMatchObject({ open: true, tab: "models" });
 	});
 });

@@ -26,6 +26,7 @@ export function DefaultSidebar({ classNames, model, onOpenSession }: DefaultSide
 			navCustomizeLabels={{
 				pinnedTitle: t("sidebar.nav.customize"),
 				moreTitle: t("sidebar.nav.more"),
+				pluginsTitle: t("sidebar.nav.pluginSettings"),
 				pin: t("sidebar.nav.pin"),
 				unpin: t("sidebar.nav.unpin"),
 				pinFull: t("sidebar.nav.pinFull"),

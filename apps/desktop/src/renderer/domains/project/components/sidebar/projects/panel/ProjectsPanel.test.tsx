@@ -3,11 +3,13 @@ import { INITIAL_SPACES, spacesAtom } from "@shared/store/spaces";
 import { SpaceSwitcher } from "../../SpaceSwitcher";
 import {
 	batchProjectsAtom,
+	closeSettingsModal,
 	defaultConversationCwdAtom,
 	sidebarSessionViewAtom,
 	projectsAtom,
 	projectsInitializedAtom,
 	sessionsMapAtom,
+	settingsModalAtom,
 	type SessionInfo,
 } from "@shared/store/atoms";
 import { pendingInteractionPathsAtom } from "@shared/store/pending-interactions-atoms";
@@ -16,7 +18,7 @@ import project from "@/shared/i18n/locales/en/project.json";
 import { shortcutParts } from "@shared/lib/platform";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createInstance } from "i18next";
-import { createStore, Provider } from "jotai";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectsPanel } from "./ProjectsPanel";
@@ -347,7 +349,8 @@ it("lists every workspace in the switcher menu with its shortcut and ends with t
 	}
 
 	fireEvent.click(within(dialog).getByRole("button", { name: "Workspace settings" }));
-	expect(navigate).toHaveBeenLastCalledWith({ to: "/settings/$tab", params: { tab: "spaces" } });
+	expect(getDefaultStore().get(settingsModalAtom)).toMatchObject({ open: true, tab: "spaces" });
+	closeSettingsModal();
 });
 
 it("restores the last project in the destination workspace and opens a new chat when it has no saved page", async () => {

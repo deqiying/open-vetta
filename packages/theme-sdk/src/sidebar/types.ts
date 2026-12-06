@@ -141,6 +141,8 @@ export interface SidebarModel {
 	readonly moreLabel: string;
 	/** 收纳在「更多」弹出菜单中的次要导航项。 */
 	readonly moreNavItems: readonly SidebarNavItem[];
+	/** 收纳在「更多」弹出菜单底部分组的插件配置页（`sidebar: false`，不可置顶）。 */
+	readonly pluginNavItems?: readonly SidebarNavItem[];
 	readonly moreOpen: boolean;
 	readonly navIndicatorBounds: NavIndicatorBounds | null;
 	/** 置顶区导航项（含锁定的「新会话」，不含「更多」收纳项）。 */

@@ -105,4 +105,19 @@ describe("ShortcutRecorderView", () => {
 		expect(customized.container.querySelectorAll("button")).toHaveLength(1);
 		expect(customized.button.textContent).toContain("K");
 	});
+
+	it("cancels recording on Escape without mutating the existing binding", () => {
+		const { button } = renderHost("mod+shift+k", true);
+
+		act(() => button.click());
+		expect(button.getAttribute("data-shortcut-recording")).toBe("true");
+		expect(button.textContent).toContain("Press shortcut");
+
+		act(() => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+		});
+
+		expect(button.getAttribute("data-shortcut-recording")).toBeNull();
+		expect(button.querySelectorAll("kbd")).toHaveLength(3);
+	});
 });

@@ -30,6 +30,7 @@ import {
 	activeSessionAtom,
 	appshotAttachmentAtom,
 	automationSessionLinksAtom,
+	closeSettingsModal,
 	commandMenuOpenAtom,
 	defaultConversationCwdAtom,
 	fileEditorHasUnsavedChangesAtom,
@@ -37,6 +38,7 @@ import {
 	groupMcpTasksBySession,
 	lastActiveSessionAtom,
 	mcpTasksBySessionAtom,
+	openSettingsModal,
 	pendingMcpElicitationsAtom,
 	pendingPlanReviewsAtom,
 	pendingQuestionsAtom,
@@ -266,14 +268,15 @@ export function useRootLayoutModel(): RootLayoutModel {
 	useEffect(() => {
 		return window.vetta.notification.onNavigate((payload) => {
 			if (payload.type === "agent-turn-complete" || payload.type === "agent-question-pending") {
+				closeSettingsModal();
 				void openSession(payload.cwd, payload.sessionPath);
 				return;
 			}
 			if (payload.type === "remote-settings") {
-				void navigate({ to: "/settings/$tab", params: { tab: "remote" } });
+				openSettingsModal({ tab: "remote" });
 			}
 		});
-	}, [openSession, navigate]);
+	}, [openSession]);
 
 	useEffect(
 		() =>
@@ -531,7 +534,7 @@ export function useRootLayoutModel(): RootLayoutModel {
 						break;
 					}
 					case "open-settings": {
-						void navigate({ to: "/settings/$tab", params: { tab: "general" } });
+						openSettingsModal({ tab: "general" });
 						break;
 					}
 					case "open-command-menu": {

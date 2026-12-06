@@ -12,7 +12,7 @@ vi.mock("./router.js", () => ({ router: { navigate: vi.fn(async () => undefined)
 describe("plugin workspace navigation", () => {
 	beforeAll(() => initializeHostedRoutes());
 
-	it("opens off-sidebar account settings within More options and keeps sidebar views on their workspace route", async () => {
+	it("opens both off-sidebar settings views and sidebar views on their workspace route", async () => {
 		const store = getDefaultStore();
 		const previous = store.get(pluginWorkspaceViewsAtom);
 		store.set(pluginWorkspaceViewsAtom, [
@@ -38,9 +38,8 @@ describe("plugin workspace navigation", () => {
 		try {
 			await desktopHostedRouteService.open(pluginWorkspaceRoute("jsk-map", "settings"));
 			expect(router.navigate).toHaveBeenLastCalledWith({
-				to: "/settings/$tab",
-				params: { tab: "extensions" },
-				search: { view: "jsk-map/settings" },
+				to: "/workspace/$pluginId/$viewId",
+				params: { pluginId: "jsk-map", viewId: "settings" },
 			});
 			await desktopHostedRouteService.open(pluginWorkspaceRoute("jsk-map", "map"));
 			expect(router.navigate).toHaveBeenLastCalledWith({

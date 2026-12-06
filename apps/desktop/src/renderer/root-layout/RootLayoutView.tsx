@@ -12,6 +12,7 @@ import { useAtomValue } from "jotai";
 import { memo, useCallback } from "react";
 import { SpaceEditorDialog } from "../domains/project/components/SpaceEditorDialog";
 import { CommandMenu } from "../domains/command-menu/components/CommandMenu";
+import { SettingsModal } from "../domains/settings/components/SettingsModal";
 import { useActiveWorkspaceViewHeader } from "../domains/plugins/components/WorkspaceViewHeaderSlot";
 import { Sidebar } from "../domains/project/components/sidebar/Sidebar";
 import { pageHeaderImmersiveAtom } from "../shared/store/atoms";
@@ -144,6 +145,7 @@ export function RootLayoutView({ model }: RootLayoutViewProps): JSX.Element {
 				)}
 				{/* 复用 Sidebar 那条 onOpenSession：会话打开的落点逻辑只应有一处宿主实现。 */}
 				<CommandMenu onOpenSession={onOpenSession} />
+				<SettingsModal />
 				<SpaceEditorDialog />
 				<PerfSendProfiler id="RootGlobalOverlays">
 					<RootGlobalOverlays />

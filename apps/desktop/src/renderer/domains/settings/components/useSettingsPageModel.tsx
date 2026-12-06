@@ -1,116 +1,105 @@
-import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
-import { Button } from "@shared/components/ui/button";
+import { useNavigate } from "@tanstack/react-router";
 import { useNarrowScreen } from "@shared/hooks/useNarrowScreen";
 import { isMac, isWindows } from "@shared/lib/platform";
-import { pageHeaderLeftSlotAtom, pageHeaderTitleHiddenAtom, type SettingsTab } from "@shared/store/atoms";
-import { useAtomValue, useSetAtom } from "jotai";
+import { closeSettingsModal, selectSettingsModalTab, settingsModalAtom } from "@shared/store/atoms";
+import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { parseWorkspaceViewRef, workspaceViewNavKey } from "../../plugins/runtime/workspace-view-registry";
 import { filterVisibleSettingsTabs, findSettingsSection, SETTINGS_TABS } from "../registry";
-import type { SettingsNavigationItem, SettingsPageModel } from "./types";
-import { useExtensionsSettingsModel } from "./useExtensionsSettingsModel";
+import type { ActiveSettingsTab, SettingsNavigationItem, SettingsPageModel } from "./types";
 
 export function useSettingsPageModel(): SettingsPageModel {
 	const { t } = useTranslation("settings");
-	const { t: tCommon } = useTranslation("common");
-	const { tab: rawTab } = useParams({ strict: false }) as { tab?: string };
-	const search = useSearch({ strict: false }) as Record<string, unknown>;
 	const navigate = useNavigate();
-	const router = useRouter();
-	const setHeaderTitleHidden = useSetAtom(pageHeaderTitleHiddenAtom);
-	const setHeaderLeftSlot = useSetAtom(pageHeaderLeftSlotAtom);
-	const narrow = useNarrowScreen(1000);
+	const [modal, setModal] = useAtom(settingsModalAtom);
+	// 弹窗宽最大 1040px；窗口窄于 900px 时自动收窄左侧分类栏为图标栏，保证内容区留白。
+	const narrow = useNarrowScreen(900);
 	const highlightingRef = useRef(false);
 
-	useEffect(() => {
-		setHeaderTitleHidden(true);
-		return () => setHeaderTitleHidden(false);
-	}, [setHeaderTitleHidden]);
-
-	useEffect(() => {
-		const back = tCommon("actions.back");
-		setHeaderLeftSlot(
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				title={back}
-				aria-label={back}
-				onClick={() => router.history.back()}
-			>
-				<span className="icon-[mdi--arrow-left] h-4 w-4" />
-			</Button>,
-		);
-		return () => setHeaderLeftSlot(null);
-	}, [setHeaderLeftSlot, router, tCommon]);
-
 	const visibleTabRegistrations = useMemo(
-		() =>
-			filterVisibleSettingsTabs(SETTINGS_TABS, { isMac, isWindows }),
+		() => filterVisibleSettingsTabs(SETTINGS_TABS, { isMac, isWindows }),
 		[],
 	);
 	const validTabKeys = useMemo(
-		() => new Set(visibleTabRegistrations.map((tab) => tab.key)),
+		() => new Set<ActiveSettingsTab>(visibleTabRegistrations.map((tab) => tab.key as ActiveSettingsTab)),
 		[visibleTabRegistrations],
 	);
-	const activeTab: SettingsTab =
-		rawTab && validTabKeys.has(rawTab as SettingsTab) ? (rawTab as SettingsTab) : "general";
-	const sectionId = getTargetSectionId(search);
-	/** 设置壳内嵌打开的插件工作区视图；只有「更多选项」标签下才有意义。 */
-	const embeddedView = useMemo(() => {
-		const raw = typeof search.view === "string" ? search.view : undefined;
-		return raw && activeTab === "extensions" ? (parseWorkspaceViewRef(raw) ?? undefined) : undefined;
-	}, [activeTab, search.view]);
-	const navigationNonce = typeof search.nav === "string" ? search.nav : undefined;
+	const activeTab: ActiveSettingsTab = validTabKeys.has(modal.tab) ? modal.tab : "general";
+	const sectionId = modal.section;
+	const navigationNonce = modal.nav;
 	const targetSection = sectionId ? findSettingsSection(sectionId) : undefined;
 
-	// MCP 已并入能力页（ADR-0049）；旧 /settings/mcp 与 mcp-* section 深链重定向过去。
+	// MCP 已并入能力页（ADR-0049）；旧 mcp-* section 深链关闭弹窗并重定向过去。
 	useEffect(() => {
-		if (rawTab === "mcp" || targetSection?.tab === "mcp") {
+		if (targetSection?.tab === "mcp") {
+			closeSettingsModal();
 			void navigate({ to: "/abilities", replace: true });
 		}
-	}, [navigate, rawTab, targetSection]);
+	}, [navigate, targetSection]);
 
 	useEffect(() => {
-		if (!targetSection || targetSection.tab === activeTab || !validTabKeys.has(targetSection.tab)) {
+		if (!targetSection || targetSection.tab === activeTab || targetSection.tab === "mcp") {
 			return;
 		}
-		if (targetSection.tab === "mcp") return;
-		void navigate({
-			to: "/settings/$tab",
-			params: { tab: targetSection.tab },
-			search: { section: targetSection.id },
-		});
-	}, [activeTab, navigate, targetSection, validTabKeys]);
+		if (!validTabKeys.has(targetSection.tab as ActiveSettingsTab)) {
+			return;
+		}
+		setModal((prev) => ({
+			...prev,
+			tab: targetSection.tab as ActiveSettingsTab,
+		}));
+	}, [activeTab, setModal, targetSection, validTabKeys]);
 
 	useEffect(() => {
 		if (!targetSection || targetSection.tab !== activeTab || highlightingRef.current) return;
 
-		const element = document.getElementById(targetSection.id);
-		if (!element) return;
+		let cancelled = false;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+		let activeTarget: HTMLElement | null = null;
+		let attempts = 0;
 
-		highlightingRef.current = true;
-		element.scrollIntoView({ behavior: "smooth", block: "center" });
+		const locateAndHighlight = (): void => {
+			if (cancelled) return;
+			const element = document.getElementById(targetSection.id);
+			if (!element) {
+				// 懒加载子页在首帧可能尚未挂载，短暂重试以保证深链定位与高亮生效。
+				if (attempts < 10) {
+					attempts += 1;
+					retryTimer = setTimeout(locateAndHighlight, 40);
+				}
+				return;
+			}
 
-		const target =
-			document.querySelector<HTMLElement>(
-				`[data-setting-section-highlight-target="${targetSection.id}"]`,
-			) ??
-			(element.closest(".mb-6") as HTMLElement | null) ??
-			element;
+			highlightingRef.current = true;
+			element.scrollIntoView({ behavior: "smooth", block: "center" });
 
-		const timer = setTimeout(() => {
-			target.classList.add("setting-section-breathe");
-		}, 500);
-		const cleanupTimer = setTimeout(() => {
-			target.classList.remove("setting-section-breathe");
-			highlightingRef.current = false;
-		}, 4100);
+			const target =
+				document.querySelector<HTMLElement>(
+					`[data-setting-section-highlight-target="${targetSection.id}"]`,
+				) ??
+				(element.closest(".mb-6") as HTMLElement | null) ??
+				element;
+			activeTarget = target;
+
+			timer = setTimeout(() => {
+				target.classList.add("setting-section-breathe");
+			}, 350);
+			cleanupTimer = setTimeout(() => {
+				target.classList.remove("setting-section-breathe");
+				highlightingRef.current = false;
+			}, 3950);
+		};
+
+		locateAndHighlight();
 
 		return () => {
-			clearTimeout(timer);
-			clearTimeout(cleanupTimer);
-			target.classList.remove("setting-section-breathe");
+			cancelled = true;
+			if (retryTimer) clearTimeout(retryTimer);
+			if (timer) clearTimeout(timer);
+			if (cleanupTimer) clearTimeout(cleanupTimer);
+			activeTarget?.classList.remove("setting-section-breathe");
 			highlightingRef.current = false;
 		};
 	}, [activeTab, navigationNonce, targetSection]);
@@ -121,61 +110,27 @@ export function useSettingsPageModel(): SettingsPageModel {
 			return {
 				beta: tab.beta,
 				icon: tab.icon,
-				key: tab.key,
+				key: tab.key as ActiveSettingsTab,
 				label,
 				title: narrow ? label : undefined,
 			};
 		},
 		[narrow, t],
 	);
-	// 「更多选项」标签可以就地展开成插件页面清单，省掉一次进页面再选的往返。
-	const extensionEntries = useExtensionsSettingsModel().entries;
-	const extensionsByKey = useMemo(
-		() => new Map(extensionEntries.map((entry) => [entry.key, entry])),
-		[extensionEntries],
-	);
+
 	const tabs = useMemo<readonly SettingsNavigationItem[]>(
-		() =>
-			visibleTabRegistrations.map((tab) => {
-				const item = toNavigationItem(tab);
-				if (tab.key !== "extensions" || extensionEntries.length === 0) return item;
-				return {
-					...item,
-					children: extensionEntries.map((entry) => ({
-						key: entry.key,
-						label: entry.label,
-						icon: entry.icon,
-						...(entry.iconUrl ? { iconUrl: entry.iconUrl } : {}),
-						title: entry.description || entry.pluginName,
-					})),
-				};
-			}),
-		[extensionEntries, toNavigationItem, visibleTabRegistrations],
+		() => visibleTabRegistrations.map((tab) => toNavigationItem(tab)),
+		[toNavigationItem, visibleTabRegistrations],
 	);
 
 	return {
 		activeTab,
-		embeddedView,
-		onSelectNavigationChild: (key) => extensionsByKey.get(key)?.open(),
-		activeNavigationChildKey: embeddedView
-			? workspaceViewNavKey(embeddedView.pluginId, embeddedView.viewId)
-			: undefined,
-		onCloseEmbeddedView: () => {
-			void navigate({ to: "/settings/$tab", params: { tab: "extensions" }, search: {} });
-		},
 		betaBadgeLabel: t("betaBadge"),
 		narrow,
 		onSelectTab: (tab) => {
-			// 显式落到标签本身：从内嵌的插件视图切回设置项时要把 `view` 清掉。
-			void navigate({ to: "/settings/$tab", params: { tab }, search: {} });
+			selectSettingsModalTab(tab);
 		},
 		tabs,
 		title: t("title"),
 	};
-}
-
-function getTargetSectionId(search: Record<string, unknown>): string | undefined {
-	if (typeof search.section === "string") return search.section;
-	if (typeof search.h2 === "string") return search.h2;
-	return undefined;
 }

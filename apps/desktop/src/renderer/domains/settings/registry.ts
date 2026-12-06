@@ -15,7 +15,6 @@ export type SettingsTabLabelKey =
 	| "tabAppshot"
 	| "tabEnvironment"
 	| "tabStorage"
-	| "tabExtensions"
 	| "tabKnowledge"
 	| "tabPet"
 	| "tabPermissions"
@@ -89,7 +88,6 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		icon: "icon-[mdi--shield-lock-outline]",
 		macOnly: true,
 	},
-	{ key: "extensions", label: "更多选项", labelKey: "tabExtensions", icon: "icon-[solar--menu-dots-circle-linear]" },
 ] as const;
 
 export const SETTINGS_SECTIONS = [

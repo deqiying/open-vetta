@@ -12,6 +12,7 @@ import {
 	defaultImConversationCwdAtom,
 	expandedBatchProjectsAtom,
 	inlineFilePreviewAtom,
+	openSettingsModal,
 	pendingSessionOpenAtom,
 	sidebarSessionViewAtom,
 } from "@shared/store/atoms";
@@ -620,7 +621,7 @@ export function useProjectsPanelModel({
 			},
 			navigateProject,
 			openClawSettings: () => {
-				void navigate({ to: "/settings/$tab", params: { tab: "im" } });
+				openSettingsModal({ tab: "im" });
 			},
 			renameSession: renamePanelSession,
 			selectBatchSession,

@@ -80,7 +80,7 @@ export default definePlugin({
 		});
 
 		// Git 相关配置（提交信息模板、常用行为开关）。纯配置页，配好之后很少再来：
-		// sidebar: false 只让它出现在 设置 → 扩展 里，不占侧边栏。
+		// sidebar: false 仅收纳在侧边栏「更多 → 插件配置」，不占置顶导航。
 		ctx.ui.registerWorkspaceView({
 			id: "settings",
 			label: "%settings.title%",
