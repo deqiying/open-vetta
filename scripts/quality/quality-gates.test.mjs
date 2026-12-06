@@ -531,6 +531,69 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("accepts deleted files when covered by valid explicit regression test mappings", () => {
+		const plan = createImpactTestPlan([
+			"packages/runtime-node/src/coding/shared/anchors.ts",
+			"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSection.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSectionView.tsx",
+			"packages/plugins/presets/git/src/components/TurnReviewView.tsx",
+			"packages/plugins/presets/git/test/turnReview.test.ts",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/main/turn-changes/turn-changes-service.test.ts",
+					"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+					"src/renderer/domains/settings/components/ModelsSettingsView.test.tsx",
+					"src/renderer/domains/settings/components/usePresetProvidersSectionModel.test.tsx",
+					"src/renderer/domains/turn-review/components/TurnReview.test.tsx",
+					"src/renderer/domains/turn-review/services/turn-review-services.test.ts",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "runtime-node",
+				directTests: ["test/coding-suite/shared/numbered-lines.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
+	it("maps shared theme-ui model settings views and runtime-ssh sources to targeted tests", () => {
+		const plan = createImpactTestPlan([
+			"packages/theme-ui/src/settings/AddAiServiceDialogView.tsx",
+			"packages/theme-ui/src/settings/ModelsProviderFormView.tsx",
+			"packages/theme-ui/src/settings/ModelsProvidersSectionView.tsx",
+			"packages/theme-ui/src/settings/PresetProviderModelsListView.tsx",
+			"packages/theme-ui/src/settings/PresetProviderRowView.tsx",
+			"packages/theme-ui/src/settings/SettingsFormFields.tsx",
+			"packages/runtime-ssh/src/ssh-file-operations.ts",
+			"packages/runtime-ssh/src/ssh-tool-environment.ts",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+					"src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx",
+					"src/renderer/domains/settings/components/ModelsModelDialog.test.tsx",
+					"src/renderer/domains/settings/components/ModelsProviderDialog.test.tsx",
+					"src/renderer/domains/settings/components/PresetProviderModelsList.test.tsx",
+					"src/renderer/domains/settings/components/PresetProviderRow.test.tsx",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "runtime-ssh",
+				directTests: [],
+				relatedSources: ["src/ssh-file-operations.ts", "src/ssh-tool-environment.ts"],
+			},
+		]);
+	});
+
 	it("selects the remote screen renderer bridge flow without dropping its entrypoint coverage", () => {
 		const plan = createImpactTestPlan([
 			"apps/desktop/src/renderer/remote-desktop-host.ts",

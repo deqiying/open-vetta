@@ -1,3 +1,4 @@
+import { isAbsolute as isLocalAbsolutePath } from "node:path";
 import {
 	type AsyncExecutionGate,
 	collectToolProcess,
@@ -16,6 +17,7 @@ import {
 	type EditPathPolicy,
 	type ReadToolOptions,
 	remotePosixToolPathHost,
+	type ToolPathHost,
 	type WritePathPolicy,
 } from "@vetta/runtime-node/coding";
 import type {
@@ -87,6 +89,18 @@ export function createSshCodingToolEnvironment(options: SshCodingToolEnvironment
 	const createLocal = options.createLocalFileToolRegistrations;
 	// 路径一律按远端解析：不探本机磁盘、不按本机家目录展开 `~`、固定 POSIX 语义。
 	const pathHost = remotePosixToolPathHost;
+	// 仅在配置了本机只读目录时，允许 read 保留本机绝对路径（例如 Windows 盘符路径），
+	// 避免先被 POSIX pathHost 拼到 remoteCwd 下，再交由 createSshReadOperations 做白名单校验。
+	const readPathHost: ToolPathHost =
+		options.localReadRoots && options.localReadRoots.length > 0
+			? {
+					...pathHost,
+					path: {
+						...pathHost.path,
+						isAbsolute: (value) => pathHost.path.isAbsolute(value) || isLocalAbsolutePath(value),
+					},
+				}
+			: pathHost;
 	const lsOperations = createSshLsOperations(connection);
 	const isDirectory = async (absolutePath: string): Promise<boolean> =>
 		(await lsOperations.stat(absolutePath)).isDirectory();
@@ -115,7 +129,7 @@ export function createSshCodingToolEnvironment(options: SshCodingToolEnvironment
 		registrations: [
 			createReadToolRegistration(remoteCwd, {
 				...options.readOptions,
-				pathHost,
+				pathHost: readPathHost,
 				operations: createSshReadOperations(connection, { localReadRoots: options.localReadRoots }),
 			}),
 			createEditToolRegistration(remoteCwd, {

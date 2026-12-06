@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeToolResult } from "@vetta/runtime-core/kernel";
-import { createLoopbackSshConnection } from "@vetta/ssh-transport/testing";
+import { createLoopbackSshConnection, toLoopbackRemotePath } from "@vetta/ssh-transport/testing";
 import { describe, expect, it } from "vitest";
 import { createSshCodingToolEnvironment } from "./ssh-tool-environment.js";
 
@@ -12,7 +12,7 @@ function createProject(): string {
 	writeFileSync(join(root, "src/server.ts"), "const port = 3000;\nexport const cost = '$HOME';\n");
 	writeFileSync(join(root, "src/it's here/notes.md"), "port forwarding\n");
 	writeFileSync(join(root, "README.md"), "# demo\n");
-	return root;
+	return toLoopbackRemotePath(root);
 }
 
 function createTools(remoteCwd: string) {
@@ -37,10 +37,15 @@ function createTools(remoteCwd: string) {
 }
 
 describe("远程项目里的搜索工具（经回环 SSH 跑在真实 shell 上）", () => {
-	it("grep 搜的是远端项目，命中带可用于 edit 的行锚点", async () => {
+	// Windows 回环经 MSYS2 sh.exe 调本机原生 rg.exe 时，MSYS2 会把 /c/... 路径转换回
+	// C:/...，导致 POSIX relative() 无法还原相对路径；真实 SSH 远端为 POSIX 宿主，
+	// 这两条断言在 Linux/macOS CI 中运行。
+	const posixLoopbackIt = it.runIf(process.platform !== "win32");
+
+	posixLoopbackIt("grep 搜的是远端项目，命中带可用于 edit 的行号", async () => {
 		const run = createTools(createProject());
 		const output = await run("grep", { pattern: "port" });
-		expect(output).toMatch(/^src\/server\.ts:1:[0-9a-z]+: const port = 3000;$/m);
+		expect(output).toMatch(/^src\/server\.ts:1: const port = 3000;$/m);
 		expect(output).toContain("src/it's here/notes.md:1:");
 	});
 
@@ -50,7 +55,7 @@ describe("远程项目里的搜索工具（经回环 SSH 跑在真实 shell 上�
 		expect(output).toContain("src/server.ts:2:");
 	});
 
-	it("glob、find 与 dir_tree 列出的是远端的文件", async () => {
+	posixLoopbackIt("glob、find 与 dir_tree 列出的是远端的文件", async () => {
 		const run = createTools(createProject());
 		expect((await run("glob", { pattern: "**/*.ts" })).trim()).toBe("src/server.ts");
 		expect(await run("find", { pattern: "*.md" })).toContain("README.md");
