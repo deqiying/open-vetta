@@ -635,6 +635,21 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("maps packaged updater E2E spec to SettingsModal and UpdateChecker desktop tests", () => {
+		const plan = createImpactTestPlan(["apps/desktop/e2e/updater.e2e.ts"]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/renderer/domains/settings/components/SettingsModal.test.tsx",
+					"src/renderer/shared/components/UpdateChecker.test.tsx",
+				],
+				relatedSources: [],
+			},
+		]);
+	});
+
 	it("maps shared theme-ui model settings views and runtime-ssh sources to targeted tests", () => {
 		const plan = createImpactTestPlan([
 			"packages/theme-ui/src/settings/AddAiServiceDialogView.tsx",
