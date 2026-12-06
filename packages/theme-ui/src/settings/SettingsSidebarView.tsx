@@ -3,6 +3,8 @@ import { cn } from "@vetta-org/ui";
 
 export interface SettingsSidebarTabItem {
 	readonly beta?: boolean;
+	readonly group?: string;
+	readonly groupLabel?: string;
 	readonly icon: string;
 	readonly key: string;
 	readonly label: string;
@@ -90,35 +92,56 @@ export function SettingsSidebarView({
 					narrow ? "px-2" : "px-2.5",
 				)}
 			>
-				{tabs.map((item) => (
-					<div
-						key={item.key}
-						className={cn(
-							"flex items-center rounded-lg text-[13px] font-medium transition-colors",
-							activeTab === item.key ? "bg-accent text-foreground" : "text-foreground hover:bg-accent/50",
-						)}
-					>
-						<button
-							type="button"
-							title={item.title}
-							onClick={() => onSelectTab(item.key)}
-							onFocus={() => onTabIntent?.(item.key)}
-							onMouseEnter={() => onTabIntent?.(item.key)}
-							className={cn(
-								"flex min-w-0 flex-1 items-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-								narrow ? "justify-center px-0 py-2" : "gap-2.5 py-[7px] ps-2.5 pe-2.5",
-							)}
-						>
-							<span className={cn(item.icon, "h-4 w-4 shrink-0")} />
-							{!narrow && <span className="flex-1 truncate text-left">{item.label}</span>}
-							{!narrow && item.beta && (
-								<span className="rounded-full border border-primary/40 px-1.5 py-px text-[9px] font-semibold uppercase leading-tight tracking-wide text-primary">
-									{betaBadgeLabel}
-								</span>
-							)}
-						</button>
-					</div>
-				))}
+				{tabs.map((item, index) => {
+					const previousGroup = index > 0 ? tabs[index - 1]?.group : undefined;
+					const showGroupHeader = Boolean(item.group && item.group !== previousGroup);
+					return (
+						<div key={item.key} className="flex flex-col">
+							{showGroupHeader ? (
+								narrow ? (
+									index > 0 ? (
+										<div className="mx-1 my-1.5 h-px bg-border/50" aria-hidden="true" />
+									) : null
+								) : item.groupLabel ? (
+									<div
+										className={cn(
+											"px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/60 select-none",
+											index === 0 ? "pt-0.5" : "pt-3",
+										)}
+									>
+										{item.groupLabel}
+									</div>
+								) : null
+							) : null}
+							<div
+								className={cn(
+									"flex items-center rounded-lg text-[13px] font-medium transition-colors",
+									activeTab === item.key ? "bg-accent text-foreground" : "text-foreground hover:bg-accent/50",
+								)}
+							>
+								<button
+									type="button"
+									title={item.title}
+									onClick={() => onSelectTab(item.key)}
+									onFocus={() => onTabIntent?.(item.key)}
+									onMouseEnter={() => onTabIntent?.(item.key)}
+									className={cn(
+										"flex min-w-0 flex-1 items-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+										narrow ? "justify-center px-0 py-2" : "gap-2.5 py-[7px] ps-2.5 pe-2.5",
+									)}
+								>
+									<span className={cn(item.icon, "h-4 w-4 shrink-0")} />
+									{!narrow && <span className="flex-1 truncate text-left">{item.label}</span>}
+									{!narrow && item.beta && (
+										<span className="rounded-full border border-primary/40 px-1.5 py-px text-[9px] font-semibold uppercase leading-tight tracking-wide text-primary">
+											{betaBadgeLabel}
+										</span>
+									)}
+								</button>
+							</div>
+						</div>
+					);
+				})}
 			</nav>
 		</div>
 	);

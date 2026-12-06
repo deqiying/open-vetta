@@ -1,8 +1,10 @@
+import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
 import { BashTerminal } from "@vetta-org/theme-ui/chat/BashTerminalCard";
+import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
-import { formatPhases, formatStartedAt, formatDurationPrecise } from "./shared/format";
-import { bashHeaderLabel } from "./shared/parse-tool";
 import { CopyIconButton } from "./shared/CopyIconButton";
+import { formatDurationPrecise, formatPhases, formatStartedAt } from "./shared/format";
+import { bashHeaderLabel } from "./shared/parse-tool";
 
 /** Local shapes — avoid @shared/store so inventory is not dataHeavy. */
 type ToolStatus = "pending" | "success" | "error" | "cancelled";
@@ -18,11 +20,14 @@ interface BgTask {
 }
 
 function BackgroundTaskTail({ task }: { task: BgTask }): JSX.Element {
+	const { t } = useTranslation("chat");
 	const statusLine =
 		task.status === "running" ? (
 			<>
 				<span className="icon-[solar--refresh-linear] h-3 w-3 animate-spin" />
-				<span className="tool-call-shimmer-text">后台任务 {task.id} 运行中···</span>
+				<span className="tool-call-shimmer-text">
+					{t("bashTerminalCard.backgroundRunning", { id: task.id })}
+				</span>
 			</>
 		) : (
 			<>
@@ -36,8 +41,15 @@ function BackgroundTaskTail({ task }: { task: BgTask }): JSX.Element {
 					}
 				/>
 				<span>
-					后台任务 {task.id}{" "}
-					{task.status === "completed" ? "已完成" : task.status === "killed" ? "已终止" : "失败"}
+					{t("bashTerminalCard.backgroundFinished", {
+						id: task.id,
+						status:
+							task.status === "completed"
+								? t("bashTerminalCard.statusCompleted")
+								: task.status === "killed"
+									? t("bashTerminalCard.statusKilled")
+									: t("bashTerminalCard.statusFailed"),
+					})}
 					{task.exitCode !== undefined ? ` (exit ${task.exitCode})` : ""}
 				</span>
 			</>
@@ -69,7 +81,9 @@ export function BashTerminalCard({
 	backgroundTask?: BgTask;
 }): JSX.Element {
 	const { t } = useTranslation("chat");
+	const { autoCollapseLongCommandOutput } = useAtomValue(chatDisplayPreferencesAtom);
 	const pending = status === "pending";
+
 	return (
 		<BashTerminal.Root
 			command={command}
@@ -84,10 +98,20 @@ export function BashTerminalCard({
 				phases && phases.length > 0 && durationMs !== undefined ? formatPhases(phases, durationMs) : undefined
 			}
 			headerLabel={bashHeaderLabel(status, command)}
+			autoCollapseLongOutput={autoCollapseLongCommandOutput}
 			labels={{
 				metaDescription: t("bashTerminalCard.metaDescription"),
-				executing: "正在执行···",
+				executing: t("bashTerminalCard.executing"),
 				meta: "meta",
+				outputTitle: t("bashTerminalCard.outputTitle"),
+				outputErrorBadge: t("bashTerminalCard.outputErrorBadge"),
+				linesCount: (count) => t("bashTerminalCard.linesCount", { count }),
+				expandCommand: (count) => t("bashTerminalCard.expandCommand", { count }),
+				collapseCommand: t("bashTerminalCard.collapseCommand"),
+				expandOutput: (count) => t("bashTerminalCard.expandOutput", { count }),
+				collapseOutput: t("bashTerminalCard.collapseOutput"),
+				expand: t("bashTerminalCard.expand"),
+				collapse: t("bashTerminalCard.collapse"),
 			}}
 		>
 			<BashTerminal.Card>
@@ -95,11 +119,25 @@ export function BashTerminalCard({
 					<BashTerminal.StatusDot />
 					<BashTerminal.HeaderLabel />
 					<BashTerminal.CopyAction>
-						<CopyIconButton getText={() => command} label={t("bashTerminalCard.copyCommand")} />
+						<CopyIconButton
+							showLabel
+							getText={() => command}
+							label={t("bashTerminalCard.copyCommand")}
+						/>
 					</BashTerminal.CopyAction>
 				</BashTerminal.Header>
 				<BashTerminal.Command />
-				<BashTerminal.Result />
+				<BashTerminal.Result>
+					{result ? (
+						<BashTerminal.CopyAction>
+							<CopyIconButton
+								showLabel
+								getText={() => result}
+								label={t("bashTerminalCard.copyOutput")}
+							/>
+						</BashTerminal.CopyAction>
+					) : null}
+				</BashTerminal.Result>
 				{!pending && backgroundTask ? <BackgroundTaskTail task={backgroundTask} /> : null}
 				<BashTerminal.PendingStatus />
 				<BashTerminal.Meta />

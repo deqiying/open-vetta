@@ -12,8 +12,9 @@
  *   不冒泡——work 模式的受众看不懂工具报错，留在阶段组内折叠，展开仍可查看。
  */
 
-import type { ContentBlock, ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
+import type { ContentBlock, ProcessDisplayMode, ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
 import { type BlockSegment, PROGRESS_TOOL_NAME } from "./messageBlockModel";
+import { isReadOnlyExplorationTool } from "./processSummaryModel";
 
 export { PROGRESS_TOOL_NAME };
 
@@ -78,18 +79,81 @@ function readStringArg(block: ToolCallBlock, key: "label" | "summary"): string |
 	return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export interface GroupBlocksForWorkOptions {
+	readonly mode?: ProcessDisplayMode;
+	readonly showThinking?: boolean;
+}
+
 /**
- * 把 block 流切成 work 模式的分段序列。
+ * 把 block 流切成过程展示的分段序列。
  * @param blocks 该条 assistant 消息的全部 block。
  * @param customToolNames 插件自定义 UI 工具名（永远组外单独渲染）。
  * @param streaming 该条消息是否仍在流式生成；为 true 时末尾阶段不标记为已关闭。
+ * @param persistentToolCallIds 需要保留独立展示的工具调用 ID。
+ * @param options 过程显示模式（全折叠 / 关键工具优先 / 平铺）与是否显示思考。
  */
 export function groupBlocksForWork(
 	blocks: ContentBlock[],
 	customToolNames: ReadonlySet<string>,
 	streaming = false,
 	persistentToolCallIds: ReadonlySet<string> = new Set(),
+	options: GroupBlocksForWorkOptions = {},
 ): WorkSegment[] {
+	const mode = options.mode ?? "collapsed";
+	const showThinking = options.showThinking ?? true;
+
+	if (mode === "flat") {
+		const flatSegments: WorkSegment[] = [];
+		for (const block of blocks) {
+			if (block.type === "tool_result") continue;
+			if (block.type === "tool_call" && isProgressCall(block)) continue;
+			if (block.type === "thinking" && !showThinking) continue;
+			if (block.type === "text" && !block.text.trim()) continue;
+			flatSegments.push({ type: "single", block });
+		}
+		return flatSegments;
+	}
+
+	if (mode === "key_tools") {
+		const keySegments: WorkSegment[] = [];
+		let explorationBatch: GroupBlock[] = [];
+		const flushExploration = (): void => {
+			if (explorationBatch.length === 0) return;
+			if (explorationBatch.length === 1) {
+				keySegments.push({ type: "single", block: explorationBatch[0] });
+			} else {
+				keySegments.push({ type: "tool_group", blocks: [...explorationBatch] });
+			}
+			explorationBatch = [];
+		};
+
+		for (const block of blocks) {
+			if (block.type === "tool_result") continue;
+			if (block.type === "tool_call" && isProgressCall(block)) continue;
+			if (block.type === "thinking") {
+				if (!showThinking) continue;
+				flushExploration();
+				keySegments.push({ type: "single", block });
+				continue;
+			}
+			if (
+				block.type === "tool_call" &&
+				!isPersistentToolUiBlock(block, customToolNames, persistentToolCallIds) &&
+				isReadOnlyExplorationTool(block.toolName)
+			) {
+				explorationBatch.push(block);
+				continue;
+			}
+			if (block.type === "text" && !block.text.trim() && explorationBatch.length > 0) {
+				continue;
+			}
+			flushExploration();
+			keySegments.push({ type: "single", block });
+		}
+		flushExploration();
+		return keySegments;
+	}
+
 	const segments: WorkSegment[] = [];
 	/** 当前阶段（progress 已开组）；null = 尚未开组，走启发式兜底。 */
 	let stage: { id: string; label?: string } | null = null;
@@ -159,6 +223,7 @@ export function groupBlocksForWork(
 		}
 
 		if (block.type === "tool_result") continue;
+		if (block.type === "thinking" && !showThinking) continue;
 
 		if (
 			isPersistentToolUiBlock(block, customToolNames, persistentToolCallIds) ||

@@ -1,9 +1,13 @@
-import type { ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
-import type { ChatToolCallPresentationViewModel } from "@shared/store/atoms";
-import { languageAtom, pluginAgentToolLabelsAtom, pluginI18nByIdAtom } from "@shared/store/atoms";
+import type { ChatToolCallPresentationViewModel, ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
+import {
+	chatDisplayPreferencesAtom,
+	languageAtom,
+	pluginAgentToolLabelsAtom,
+	pluginI18nByIdAtom,
+} from "@shared/store/atoms";
 import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
-import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
 import { SegmentShell } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
+import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
 import { useAtomValue } from "jotai";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,13 +16,23 @@ import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
 import { ConciseThinkingBlockView } from "../blocks/ThinkingBlock";
 import { EmbeddedToolCallBlockView, ToolCallBlockView } from "../blocks/ToolCallBlock";
-import { toolLabel } from "../blocks/tool-views/shared/parse-tool";
+import { formatDurationCompact } from "../blocks/tool-views/shared/format";
+import {
+	getShellCommand,
+	getToolSkillName,
+	parseMcpTool,
+	toolAlias,
+	toolIcon,
+	toolLabel,
+	truncateFirstLine,
+} from "../blocks/tool-views/shared/parse-tool";
+import { ContentRenderer } from "./ContentRendering";
 import { useExpansion } from "./expansionStore";
+import { buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
 import type { GroupBlock, ProgressGroupSegment, WorkSegment } from "./progressGroupModel";
 import { isProgressGroupDone } from "./progressGroupModel";
-import { compactWorkActivityText, selectWorkGroupActivity } from "./workActivityModel";
 import { ToolCallPresentation } from "./ToolCallPresentation";
-import { ContentRenderer } from "./ContentRendering";
+import { compactWorkActivityText, selectWorkGroupActivity } from "./workActivityModel";
 
 function useToolLabelInputs(): void {
 	// toolLabel reads these stores outside React; subscribe here so live titles and rows
@@ -28,12 +42,76 @@ function useToolLabelInputs(): void {
 	useAtomValue(pluginI18nByIdAtom);
 }
 
+function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: string } {
+	if (block.status === "pending") {
+		return {
+			icon: "icon-[solar--refresh-linear] animate-spin",
+			colorClass: "text-muted-foreground/60",
+		};
+	}
+	if (block.status === "error" || block.isError === true) {
+		return {
+			icon: "icon-[solar--danger-circle-linear]",
+			colorClass: "text-destructive/80",
+		};
+	}
+	if (block.status === "cancelled") {
+		return {
+			icon: "icon-[solar--close-circle-linear]",
+			colorClass: "text-muted-foreground/55",
+		};
+	}
+	if (block.toolName === "invoke_skill") {
+		return {
+			icon: toolIcon(block.toolName),
+			colorClass: "text-primary",
+		};
+	}
+	return {
+		icon: toolIcon(block.toolName),
+		colorClass: "text-muted-foreground/70",
+	};
+}
+
 /** Row text: prefer the agent-authored per-call reason, fall back to tool name + main arg. */
-function rowText(block: ToolCallBlock): string {
-	const description = block.args.description;
-	if (typeof description === "string" && description.trim()) return description.trim();
+function rowText(block: ToolCallBlock): { prefix?: string; text: string; secondary?: string } {
+	const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
+	const shellCommand = getShellCommand(block);
+	const mcp = parseMcpTool(block.toolName);
+	const skillName = getToolSkillName(block);
+
+	if (skillName) {
+		const skillArgs = typeof block.args.args === "string" ? block.args.args.trim() : "";
+		const text = description || skillArgs || toolAlias(block.toolName);
+		return { text };
+	}
+
+	if (mcp) {
+		const text = description || mcp.tool;
+		const secondary = description ? mcp.tool : undefined;
+		return { text, ...(secondary ? { secondary } : {}) };
+	}
+
+	if (shellCommand) {
+		const commandPreview = `$ ${truncateFirstLine(shellCommand, 48)}`;
+		if (description) {
+			return {
+				prefix: toolAlias(block.toolName),
+				text: description,
+				secondary: commandPreview,
+			};
+		}
+		return {
+			prefix: toolAlias(block.toolName),
+			text: commandPreview,
+		};
+	}
+
+	if (description) {
+		return { text: description };
+	}
 	const { name, detail } = toolLabel(block, true);
-	return detail ? `${name} · ${detail}` : name;
+	return { text: detail ? `${name} · ${detail}` : name };
 }
 
 interface StageRowProps {
@@ -43,15 +121,44 @@ interface StageRowProps {
 
 const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`);
+	const { t } = useTranslation("chat");
 	useToolLabelInputs();
-	const text = rowText(block);
+	const { prefix, text, secondary } = rowText(block);
+	const mcp = parseMcpTool(block.toolName);
+	const skillName = getToolSkillName(block);
+	const semantic = getRowSemanticIcon(block);
+	const durationLabel = block.durationMs !== undefined ? formatDurationCompact(block.durationMs) : null;
+
 	return (
 		<ProgressGroup.RowRoot exportMode={exportMode} expanded={expanded} onToggle={toggle}>
 			<ProgressGroup.RowFrame>
 				<ProgressGroup.RowTrigger>
-					<ProgressGroup.RowStatus status={block.status} />
+					<span aria-hidden="true" className={`${semantic.icon} h-3.5 w-3.5 shrink-0 ${semantic.colorClass}`} />
+					{skillName ? (
+						<span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[10px] font-medium leading-4 text-primary">
+							{t("messageList.processSummary.skillChip", { name: skillName })}
+						</span>
+					) : null}
+					{mcp ? (
+						<span className="shrink-0 rounded-full border border-border/60 bg-muted/70 px-1.5 py-px text-[10px] font-medium leading-4 text-foreground/80">
+							{t("messageList.processSummary.mcpChip", { server: mcp.server })}
+						</span>
+					) : null}
+					{prefix ? (
+						<span className="shrink-0 text-[11.5px] font-medium text-foreground/75">{prefix}</span>
+					) : null}
 					<ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText>
-					<ProgressGroup.RowChevron />
+					{secondary ? (
+						<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
+							{secondary}
+						</span>
+					) : null}
+					<span className="ml-auto flex shrink-0 items-center gap-1.5">
+						{durationLabel ? (
+							<span className="text-[11px] tabular-nums text-muted-foreground/45">{durationLabel}</span>
+						) : null}
+						<ProgressGroup.RowChevron />
+					</span>
 				</ProgressGroup.RowTrigger>
 				<ProgressGroup.RowContent>
 					<ContentRenderer block={block} exportMode={exportMode}>
@@ -66,22 +173,34 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 interface StageGroupProps {
 	segment: ProgressGroupSegment;
 	fallbackTitle: string;
+	metaLabel?: string;
 	exportMode: boolean;
 	isLiveActivity: boolean;
+	isStreamingMessage: boolean;
 	liveThinkingId?: string | null;
 }
 
 const StageGroup = memo(function StageGroup({
 	segment,
 	fallbackTitle,
+	metaLabel,
 	exportMode,
 	isLiveActivity,
+	isStreamingMessage,
 	liveThinkingId,
 }: StageGroupProps) {
-	const [expanded, toggle] = useExpansion(`stage:${segment.id}`);
+	const preferences = useAtomValue(chatDisplayPreferencesAtom);
 	const { t } = useTranslation("chat");
 	useToolLabelInputs();
 	const done = isProgressGroupDone(segment);
+
+	// 流式执行期间默认展开当前进行中的小组；若开启「已完成小组自动收起」，完成后自动折叠。
+	const defaultExpanded =
+		!exportMode &&
+		isStreamingMessage &&
+		(preferences.autoCollapseCompletedGroups ? isLiveActivity && !done : true);
+	const [expanded, toggle] = useExpansion(`stage:${segment.id}`, defaultExpanded);
+
 	const activity = isLiveActivity && !done ? selectWorkGroupActivity(segment.blocks) : null;
 	let liveTitle: string | null = null;
 	if (activity?.type === "thinking") {
@@ -93,6 +212,12 @@ const StageGroup = memo(function StageGroup({
 		);
 		liveTitle = phase || description || toolLabel(activity.block, true).name;
 	}
+
+	const toolCount = segment.blocks.filter((block) => block.type === "tool_call").length;
+	const resolvedMeta =
+		metaLabel ??
+		(toolCount > 0 ? t("messageList.progressGroup.actionCount", { count: toolCount }) : undefined);
+
 	return (
 		<ProgressGroup.Root
 			blockCount={segment.blocks.length}
@@ -107,10 +232,11 @@ const StageGroup = memo(function StageGroup({
 					<ProgressGroup.Title>
 						{liveTitle ?? segment.summary ?? segment.label ?? fallbackTitle}
 					</ProgressGroup.Title>
+					{resolvedMeta ? <ProgressGroup.Meta>{`· ${resolvedMeta}`}</ProgressGroup.Meta> : null}
 					<ProgressGroup.Chevron />
 				</ProgressGroup.Trigger>
 				<ProgressGroup.Content>
-					{/* thinking 与工具调用按原顺序同列，展开阶段后才可见。 */}
+					{/* thinking 与工具调用按原顺序同列，展开阶段后可见。 */}
 					{segment.blocks.map((block) =>
 						block.type === "tool_call" ? (
 							<StageRow key={block.toolCallId} block={block} exportMode={exportMode} />
@@ -123,6 +249,7 @@ const StageGroup = memo(function StageGroup({
 									<ConciseThinkingBlockView
 										key={`thinking-${block.id}`}
 										text={block.text}
+										defaultExpanded={!preferences.autoCollapseThinking}
 										exportMode={exportMode}
 										title={t("messageList.progressGroup.thinkingLabel")}
 									/>
@@ -143,6 +270,10 @@ interface WorkSegmentRendererProps {
 	isStreamingTail?: boolean;
 	/** This is the last process segment in the currently streaming assistant turn. */
 	isLiveActivity?: boolean;
+	/** Whether the enclosing assistant message is still streaming. */
+	isStreamingMessage?: boolean;
+	/** Whether this segment sits inside the process flow (styles intermediate text as sub-narrative). */
+	isProcessSegment?: boolean;
 	/** 仍在追加的 thinking block id：就地换成实时滚动卡片。 */
 	liveThinkingId?: string | null;
 	animateIn?: boolean;
@@ -157,6 +288,8 @@ function arePropsEqual(previous: WorkSegmentRendererProps, next: WorkSegmentRend
 	if (
 		previous.isStreamingTail !== next.isStreamingTail ||
 		previous.isLiveActivity !== next.isLiveActivity ||
+		previous.isStreamingMessage !== next.isStreamingMessage ||
+		previous.isProcessSegment !== next.isProcessSegment ||
 		previous.liveThinkingId !== next.liveThinkingId ||
 		previous.animateIn !== next.animateIn ||
 		previous.exportMode !== next.exportMode ||
@@ -181,10 +314,8 @@ function arePropsEqual(previous: WorkSegmentRendererProps, next: WorkSegmentRend
 }
 
 /**
- * Work-mode segment renderer. Completed stages carry agent-authored titles;
- * the active stage projects its latest tool/thinking activity while keeping
- * the full rows folded. Errors and plugin tool cards were already bubbled out
- * by `groupBlocksForWork`.
+ * Process & answer segment renderer.
+ * Supports flat narrative flow, key-tools-first mode, and progress-group collapse mode.
  */
 export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 	segment,
@@ -192,15 +323,17 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 	onTeamMemberOpen,
 	isStreamingTail = false,
 	isLiveActivity = false,
+	isStreamingMessage = false,
+	isProcessSegment = false,
 	liveThinkingId,
 	animateIn = false,
 	exportMode = false,
 }: WorkSegmentRendererProps) {
 	const { t } = useTranslation("chat");
+	const preferences = useAtomValue(chatDisplayPreferencesAtom);
 	let content: JSX.Element | null;
 
 	if (segment.type === "progress_divider") {
-		// Work 渲染下 progress 本身不成卡片，标题已由所属阶段承载。
 		content = null;
 	} else if (segment.type === "progress_group") {
 		content = (
@@ -209,51 +342,74 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				fallbackTitle={t("messageList.progressGroup.fallbackTitle")}
 				exportMode={exportMode}
 				isLiveActivity={isLiveActivity}
+				isStreamingMessage={isStreamingMessage}
 				liveThinkingId={liveThinkingId}
 			/>
 		);
 	} else if (segment.type === "tool_group") {
-		// No progress call in this message: heuristic grouping with a generic title.
 		const blocks = segment.blocks as (ToolCallBlock | ThinkingBlock)[];
 		const toolBlocks = blocks.filter((block): block is ToolCallBlock => block.type === "tool_call");
 		const done = toolBlocks.every((block) => block.status !== "pending");
 		const firstThinking = blocks.find((block): block is ThinkingBlock => block.type === "thinking");
+		const stats = summarizeProcessBlocks(blocks, { showThinking: preferences.showThinking });
+		const semanticTitle =
+			toolBlocks.length === 0
+				? t(isLiveActivity ? "messageList.progressGroup.thinking" : "messageList.progressGroup.thinkingLabel")
+				: done
+					? buildSemanticGroupTitle(stats.categories, {
+							search: t("messageList.groupActions.search"),
+							read: t("messageList.groupActions.read"),
+							write: t("messageList.groupActions.write"),
+							shell: t("messageList.groupActions.shell"),
+							skill: t("messageList.groupActions.skill"),
+							mcp: t("messageList.groupActions.mcp"),
+							fallback: t("messageList.progressGroup.genericDone", { count: toolBlocks.length }),
+							joinSeparator: t("messageList.groupActions.joinSeparator"),
+							andConnector: t("messageList.groupActions.andConnector"),
+							etcSuffix: t("messageList.groupActions.etcSuffix"),
+						})
+					: t("messageList.progressGroup.genericRunning");
+
 		content = (
 			<StageGroup
 				segment={{
 					type: "progress_group",
-					// 兜底组没有 progress 调用可依附，用首个 block 的 id 保证展开态 key 稳定且不串。
 					id: `heuristic-${toolBlocks[0]?.toolCallId ?? firstThinking?.id ?? "empty"}`,
 					stageId: "heuristic",
 					closed: done && !isLiveActivity,
 					blocks,
 				}}
-				fallbackTitle={
-					// 纯 thinking 的兜底组不该说「完成了 0 步操作」。
-					toolBlocks.length === 0
-						? t(isLiveActivity ? "messageList.progressGroup.thinking" : "messageList.progressGroup.thinkingLabel")
-						: done
-							? t("messageList.progressGroup.genericDone", { count: toolBlocks.length })
-							: t("messageList.progressGroup.genericRunning")
+				fallbackTitle={semanticTitle}
+				metaLabel={
+					toolBlocks.length > 0
+						? t("messageList.progressGroup.actionCount", { count: toolBlocks.length })
+						: undefined
 				}
 				exportMode={exportMode}
 				isLiveActivity={isLiveActivity}
+				isStreamingMessage={isStreamingMessage}
 				liveThinkingId={liveThinkingId}
 			/>
 		);
 	} else {
 		switch (segment.block.type) {
 			case "text":
-				content = <TextBlockView text={segment.block.text} isStreamingTail={isStreamingTail} />;
+				content = (
+					<TextBlockView
+						text={segment.block.text}
+						isStreamingTail={isStreamingTail}
+						className={isProcessSegment ? "text-[13px] leading-[1.6] text-foreground/85" : undefined}
+					/>
+				);
 				break;
 			case "thinking":
-				// 正在追加的那条就地展示实时滚动卡片，结束后回到折叠条。
 				content =
 					liveThinkingId === segment.block.id ? (
 						<LiveThinkingView text={segment.block.text} />
 					) : (
 						<ConciseThinkingBlockView
 							text={segment.block.text}
+							defaultExpanded={!preferences.autoCollapseThinking}
 							exportMode={exportMode}
 							title={t("messageList.progressGroup.thinkingLabel")}
 						/>

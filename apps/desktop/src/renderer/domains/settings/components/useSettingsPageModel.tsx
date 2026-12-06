@@ -109,6 +109,8 @@ export function useSettingsPageModel(): SettingsPageModel {
 			const label = t(tab.labelKey);
 			return {
 				beta: tab.beta,
+				group: tab.group,
+				groupLabel: t(tab.groupLabelKey),
 				icon: tab.icon,
 				key: tab.key as ActiveSettingsTab,
 				label,

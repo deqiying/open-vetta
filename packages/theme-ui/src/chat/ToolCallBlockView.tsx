@@ -11,7 +11,7 @@ import { CollapsePanel } from "../shared/CollapsePanel";
 
 const ROW_BUTTON =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
-const GUTTER = "ml-4 min-w-0 border-l border-border/50 pl-3 pt-1 pb-2";
+const GUTTER = "ml-2 min-w-0 border-l border-border/40 pl-3 pt-1 pb-2";
 
 interface ToolCallContextValue {
 	readonly canExpand: boolean;
@@ -129,15 +129,19 @@ export function ToolCallStatusIcon({
 
 export const ToolCallServer = createTextPrimitive(
 	"ToolCall.Server",
-	"shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground/50",
+	"shrink-0 rounded-full border border-border/60 bg-muted/70 px-1.5 py-px text-[10px] font-medium leading-4 text-foreground/80",
+);
+export const ToolCallSkillBadge = createTextPrimitive(
+	"ToolCall.SkillBadge",
+	"shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[10px] font-medium leading-4 text-primary",
 );
 export const ToolCallName = createTextPrimitive(
 	"ToolCall.Name",
-	"shrink-0 text-[12px] font-medium text-foreground/80",
+	"shrink-0 text-[12px] font-medium text-foreground/85",
 );
 export const ToolCallDetail = createTextPrimitive(
 	"ToolCall.Detail",
-	"min-w-0 truncate text-[12px] text-muted-foreground/70",
+	"min-w-0 truncate text-[12px] text-muted-foreground/75",
 );
 export const ToolCallPhase = createTextPrimitive(
 	"ToolCall.Phase",
@@ -145,7 +149,7 @@ export const ToolCallPhase = createTextPrimitive(
 );
 export const ToolCallBadge = createTextPrimitive(
 	"ToolCall.Badge",
-	"shrink-0 text-[11px] tabular-nums text-muted-foreground/50",
+	"ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground/50",
 );
 
 export function ToolCallChevron(): JSX.Element | null {
@@ -153,7 +157,7 @@ export function ToolCallChevron(): JSX.Element | null {
 	if (!canExpand) return null;
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -179,6 +183,7 @@ export const ToolCall = {
 	Trigger: ToolCallTrigger,
 	StatusIcon: ToolCallStatusIcon,
 	Server: ToolCallServer,
+	SkillBadge: ToolCallSkillBadge,
 	Name: ToolCallName,
 	Detail: ToolCallDetail,
 	Phase: ToolCallPhase,

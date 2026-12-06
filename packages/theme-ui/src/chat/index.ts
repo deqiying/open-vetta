@@ -32,7 +32,7 @@ export type {
 	AskUserQuestionViewProps,
 } from "./AskUserQuestionView";
 export { AskUserQuestionView } from "./AskUserQuestionView";
-export type { AssistantMessageFoldLabels } from "./AssistantMessageView";
+export type { AssistantMessageFoldChip, AssistantMessageFoldLabels } from "./AssistantMessageView";
 export {
 	AssistantMessage,
 	AssistantMessageFold,
@@ -369,6 +369,7 @@ export {
 	ProgressGroupChevron,
 	ProgressGroupContent,
 	ProgressGroupFrame,
+	ProgressGroupMeta,
 	ProgressGroupRoot,
 	ProgressGroupRowChevron,
 	ProgressGroupRowContent,
@@ -494,6 +495,7 @@ export {
 	ToolCallPhase,
 	ToolCallRoot,
 	ToolCallServer,
+	ToolCallSkillBadge,
 	ToolCallStatusIcon,
 	ToolCallTrigger,
 } from "./ToolCallBlockView";

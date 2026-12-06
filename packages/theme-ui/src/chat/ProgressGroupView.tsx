@@ -15,7 +15,7 @@ import {
 import { CollapsePanel } from "../shared/CollapsePanel";
 
 const ROW_BUTTON =
-	"inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
+	"flex w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
 
 interface ProgressGroupContextValue {
 	readonly done: boolean;
@@ -121,8 +121,8 @@ export function ProgressGroupStatus(): JSX.Element {
 		<span
 			className={
 				done
-					? "icon-[solar--check-circle-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"
-					: "icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/60"
+					? "icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/65"
+					: "icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70"
 			}
 		/>
 	);
@@ -139,7 +139,20 @@ export const ProgressGroupTitle = forwardRef<HTMLSpanElement, ProgressGroupTextP
 		return (
 			<Comp
 				ref={forwardedRef}
-				className={`min-w-0 truncate text-[13px] ${done ? "text-muted-foreground" : "tool-call-shimmer-text"}${className ? ` ${className}` : ""}`}
+				className={`min-w-0 truncate text-[12.5px] ${done ? "text-muted-foreground/85" : "tool-call-shimmer-text"}${className ? ` ${className}` : ""}`}
+				{...props}
+			/>
+		);
+	},
+);
+
+export const ProgressGroupMeta = forwardRef<HTMLSpanElement, ProgressGroupTextPrimitiveProps>(
+	function ProgressGroupMeta({ asChild = false, className, ...props }, forwardedRef) {
+		const Comp = asChild ? Slot.Root : "span";
+		return (
+			<Comp
+				ref={forwardedRef}
+				className={`shrink-0 text-[11.5px] tabular-nums text-muted-foreground/55${className ? ` ${className}` : ""}`}
 				{...props}
 			/>
 		);
@@ -151,7 +164,7 @@ export function ProgressGroupChevron(): JSX.Element | null {
 	if (!hasRows) return null;
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -166,7 +179,7 @@ export function ProgressGroupContent({ children }: { readonly children: ReactNod
 			exportPanel={exportMode}
 			hidden={exportMode && !expanded}
 		>
-			<div className="ml-4 flex flex-col gap-0.5 border-border/50 border-l pb-1 pl-3">{children}</div>
+			<div className="ml-2 flex flex-col gap-0.5 border-l border-border/40 pb-1 pl-3 pt-0.5">{children}</div>
 		</CollapsePanel>
 	);
 }
@@ -290,7 +303,7 @@ export function ProgressGroupRowChevron(): JSX.Element {
 	const { exportMode, open } = useProgressGroupRowContext("ProgressGroup.RowChevron");
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open || exportMode ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open || exportMode ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -300,7 +313,7 @@ export function ProgressGroupRowContent({ children }: { readonly children: React
 
 	return (
 		<CollapsePanel open={open || exportMode}>
-			<div className="min-w-0 pb-1 pl-6">{children}</div>
+			<div className="min-w-0 pb-1.5 pl-3 pt-1">{children}</div>
 		</CollapsePanel>
 	);
 }
@@ -311,6 +324,7 @@ export const ProgressGroup = {
 	Trigger: ProgressGroupTrigger,
 	Status: ProgressGroupStatus,
 	Title: ProgressGroupTitle,
+	Meta: ProgressGroupMeta,
 	Chevron: ProgressGroupChevron,
 	Content: ProgressGroupContent,
 	RowRoot: ProgressGroupRowRoot,

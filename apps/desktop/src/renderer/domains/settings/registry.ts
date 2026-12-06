@@ -5,6 +5,7 @@ export type SettingsTabLabelKey =
 	| "tabGeneral"
 	| "tabLauncher"
 	| "tabAppearance"
+	| "tabConversation"
 	| "tabContext"
 	| "tabModels"
 	| "tabIm"
@@ -21,8 +22,19 @@ export type SettingsTabLabelKey =
 	| "tabRemote"
 	| "tabSshHosts";
 
+export type SettingsTabGroup = "preferences" | "agent" | "workspace" | "connectivity" | "system";
+
+export type SettingsTabGroupLabelKey =
+	| "tabGroupPreferences"
+	| "tabGroupAgent"
+	| "tabGroupWorkspace"
+	| "tabGroupConnectivity"
+	| "tabGroupSystem";
+
 export interface SettingsTabRegistration {
 	key: SettingsTab;
+	group: SettingsTabGroup;
+	groupLabelKey: SettingsTabGroupLabelKey;
 	label: string;
 	labelKey: SettingsTabLabelKey;
 	icon: string;
@@ -40,49 +52,168 @@ export interface SettingsSectionRegistration {
 }
 
 export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
-	{ key: "usage", label: "用量", labelKey: "tabUsage", icon: "icon-[solar--chart-2-linear]" },
-	{ key: "general", label: "通用设置", labelKey: "tabGeneral", icon: "icon-[mdi--cog-outline]" },
-	// ⌘T 面板没有常驻入口，放在靠前的位置让人能发现它。
-	{ key: "launcher", label: "启动器", labelKey: "tabLauncher", icon: "icon-[solar--rocket-2-linear]" },
+	// 偏好
+	{
+		key: "general",
+		group: "preferences",
+		groupLabelKey: "tabGroupPreferences",
+		label: "通用设置",
+		labelKey: "tabGeneral",
+		icon: "icon-[solar--settings-linear]",
+	},
+	{
+		key: "appearance",
+		group: "preferences",
+		groupLabelKey: "tabGroupPreferences",
+		label: "外观",
+		labelKey: "tabAppearance",
+		icon: "icon-[solar--palette-linear]",
+	},
+	{
+		key: "conversation",
+		group: "preferences",
+		groupLabelKey: "tabGroupPreferences",
+		label: "对话",
+		labelKey: "tabConversation",
+		icon: "icon-[solar--chat-round-line-linear]",
+	},
+	{
+		key: "shortcuts",
+		group: "preferences",
+		groupLabelKey: "tabGroupPreferences",
+		label: "快捷键",
+		labelKey: "tabShortcuts",
+		icon: "icon-[solar--keyboard-linear]",
+	},
+	// 智能体
+	{
+		key: "models",
+		group: "agent",
+		groupLabelKey: "tabGroupAgent",
+		label: "模型配置",
+		labelKey: "tabModels",
+		icon: "icon-[mdi--brain]",
+	},
+	{
+		key: "context",
+		group: "agent",
+		groupLabelKey: "tabGroupAgent",
+		label: "Agent配置",
+		labelKey: "tabContext",
+		icon: "icon-[mdi--robot-outline]",
+	},
+	{
+		key: "knowledge",
+		group: "agent",
+		groupLabelKey: "tabGroupAgent",
+		label: "知识库设置",
+		labelKey: "tabKnowledge",
+		icon: "icon-[solar--database-linear]",
+	},
+	// 工作区与数据
+	{
+		key: "spaces",
+		group: "workspace",
+		groupLabelKey: "tabGroupWorkspace",
+		label: "工作空间",
+		labelKey: "tabSpaces",
+		icon: "icon-[solar--widget-linear]",
+	},
+	{
+		key: "archive",
+		group: "workspace",
+		groupLabelKey: "tabGroupWorkspace",
+		label: "已归档",
+		labelKey: "tabArchive",
+		icon: "icon-[solar--archive-linear]",
+	},
+	{
+		key: "usage",
+		group: "workspace",
+		groupLabelKey: "tabGroupWorkspace",
+		label: "用量",
+		labelKey: "tabUsage",
+		icon: "icon-[solar--chart-2-linear]",
+	},
+	{
+		key: "storage",
+		group: "workspace",
+		groupLabelKey: "tabGroupWorkspace",
+		label: "存储空间",
+		labelKey: "tabStorage",
+		icon: "icon-[solar--ssd-square-linear]",
+	},
+	// 连接与渠道（MCP 管理已迁至侧栏「扩展 → 连接器」）
 	{
 		key: "remote",
+		group: "connectivity",
+		groupLabelKey: "tabGroupConnectivity",
 		label: "远程连接",
 		labelKey: "tabRemote",
 		icon: "icon-[solar--smartphone-rotate-angle-linear]",
 	},
-	{ key: "appearance", label: "外观", labelKey: "tabAppearance", icon: "icon-[mdi--palette-outline]" },
-	{ key: "storage", label: "存储空间", labelKey: "tabStorage", icon: "icon-[solar--ssd-square-linear]" },
-	{ key: "context", label: "Agent配置", labelKey: "tabContext", icon: "icon-[mdi--robot-outline]" },
-	{ key: "models", label: "模型配置", labelKey: "tabModels", icon: "icon-[mdi--brain]" },
 	{
 		key: "sshHosts",
+		group: "connectivity",
+		groupLabelKey: "tabGroupConnectivity",
 		label: "SSH 主机",
 		labelKey: "tabSshHosts",
 		icon: "icon-[solar--server-linear]",
 	},
-	// MCP 管理已迁至侧栏「扩展 → 连接器」
-	{ key: "im", label: "Claw", labelKey: "tabIm", icon: "icon-[mdi--message-text-outline]" },
-	{ key: "webhook", label: "消息推送", labelKey: "tabWebhook", icon: "icon-[mdi--webhook]" },
-	{ key: "spaces", label: "工作空间", labelKey: "tabSpaces", icon: "icon-[solar--widget-linear]" },
-	{ key: "archive", label: "已归档", labelKey: "tabArchive", icon: "icon-[mdi--archive-outline]" },
-	{ key: "shortcuts", label: "快捷键", labelKey: "tabShortcuts", icon: "icon-[mdi--keyboard-outline]" },
+	{
+		key: "im",
+		group: "connectivity",
+		groupLabelKey: "tabGroupConnectivity",
+		label: "Claw",
+		labelKey: "tabIm",
+		icon: "icon-[mdi--message-text-outline]",
+	},
+	{
+		key: "webhook",
+		group: "connectivity",
+		groupLabelKey: "tabGroupConnectivity",
+		label: "消息推送",
+		labelKey: "tabWebhook",
+		icon: "icon-[mdi--webhook]",
+	},
+	// 工具与系统
+	{
+		key: "launcher",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
+		label: "启动器",
+		labelKey: "tabLauncher",
+		icon: "icon-[solar--rocket-2-linear]",
+	},
 	{
 		key: "appshot",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
 		label: "应用快照",
 		labelKey: "tabAppshot",
 		icon: "icon-[mdi--monitor-screenshot]",
 		macOnly: true,
 	},
-	{ key: "environment", label: "应用环境", labelKey: "tabEnvironment", icon: "icon-[mdi--package-variant-closed]" },
 	{
-		key: "knowledge",
-		label: "知识库设置",
-		labelKey: "tabKnowledge",
-		icon: "icon-[mdi--database-outline]",
+		key: "pet",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
+		label: "Vetta Vivi",
+		labelKey: "tabPet",
+		icon: "icon-[mdi--paw-outline]",
 	},
-	{ key: "pet", label: "Vetta Vivi", labelKey: "tabPet", icon: "icon-[mdi--paw-outline]" },
+	{
+		key: "environment",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
+		label: "应用环境",
+		labelKey: "tabEnvironment",
+		icon: "icon-[mdi--package-variant-closed]",
+	},
 	{
 		key: "permissions",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
 		label: "权限管理",
 		labelKey: "tabPermissions",
 		icon: "icon-[mdi--shield-lock-outline]",
@@ -120,6 +251,7 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "appearance", id: "appearance-texture", title: "纹理", titleKey: "section_appearance-texture" },
 	{ tab: "appearance", id: "appearance-app-icon", title: "应用图标", titleKey: "section_appearance-app-icon" },
 	{ tab: "appearance", id: "appearance-language", title: "语言", titleKey: "section_appearance-language" },
+	{ tab: "conversation", id: "conversation-display", title: "显示", titleKey: "section_conversation-display" },
 	{ tab: "models", id: "models-thinking", title: "思考模式", titleKey: "section_models-thinking" },
 	{ tab: "models", id: "models-default", title: "默认模型", titleKey: "section_models-default" },
 	{ tab: "models", id: "models-providers", title: "AI 服务", titleKey: "section_models-providers" },

@@ -23,6 +23,7 @@ const ThinkingBlockContext = createContext<ThinkingBlockContextValue | null>(nul
 
 export interface ThinkingBlockRootProps {
 	readonly children: ReactNode;
+	readonly defaultExpanded?: boolean;
 	readonly exportMode?: boolean;
 	readonly expanded?: boolean;
 	readonly onExpandedChange?: (expanded: boolean) => void;
@@ -30,11 +31,12 @@ export interface ThinkingBlockRootProps {
 
 export function ThinkingBlockRoot({
 	children,
+	defaultExpanded = false,
 	exportMode = false,
 	expanded: controlledExpanded,
 	onExpandedChange,
 }: ThinkingBlockRootProps): JSX.Element {
-	const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+	const [uncontrolledExpanded, setUncontrolledExpanded] = useState(defaultExpanded);
 	const expanded = controlledExpanded ?? uncontrolledExpanded;
 	const generatedId = useId();
 	const panelId = exportMode ? `export-thinking-${generatedId}` : undefined;
@@ -124,7 +126,7 @@ export const ThinkingBlockTrigger = forwardRef<HTMLButtonElement, ThinkingBlockT
 				}}
 				data-export-toggle={panelId}
 				aria-expanded={expanded}
-				className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/60${className ? ` ${className}` : ""}`}
+				className={`flex w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/40${className ? ` ${className}` : ""}`}
 				{...props}
 			/>
 		);
@@ -148,7 +150,7 @@ export function ThinkingBlockChevron(): JSX.Element {
 	const { expanded } = useThinkingBlockContext("ThinkingBlock.Chevron");
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -162,7 +164,7 @@ export function ThinkingBlockContent({ children }: { readonly children: ReactNod
 			exportPanel={exportMode}
 			hidden={exportMode && !expanded}
 		>
-			<div className="ml-4 border-l border-border/50 pl-3 pt-1 pb-2">
+			<div className="ml-2 border-l border-border/40 pl-3 pt-1 pb-2">
 				<div className="whitespace-pre-wrap break-words text-[12px] leading-[1.6] text-muted-foreground/70">
 					{children}
 				</div>

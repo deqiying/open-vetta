@@ -59,6 +59,7 @@ export type SettingsTab =
 	| "general"
 	| "launcher"
 	| "appearance"
+	| "conversation"
 	| "models"
 	| "mcp"
 	| "environment"
@@ -84,6 +85,7 @@ const ACTIVE_SETTINGS_TAB_SET: ReadonlySet<string> = new Set<ActiveSettingsTab>(
 	"general",
 	"launcher",
 	"appearance",
+	"conversation",
 	"models",
 	"environment",
 	"storage",

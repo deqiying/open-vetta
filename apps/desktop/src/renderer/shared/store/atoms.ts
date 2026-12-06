@@ -9,6 +9,7 @@ export * from "./bottom-panel-layout";
 export * from "./browser-atoms";
 export * from "./browser-capture-atoms";
 export * from "./chat-atoms";
+export * from "./chat-display-preferences-atom";
 export * from "./conversation-tags-atoms";
 export * from "./debug-atoms";
 export * from "./file-atoms";

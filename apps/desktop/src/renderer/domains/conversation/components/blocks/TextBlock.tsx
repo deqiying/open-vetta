@@ -1,5 +1,6 @@
 import { connectorTokenValue, parseInputSegments } from "@shared/lib/input-tokens";
 import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
+import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
 import {
 	getBuiltinMcpPresetByName,
 	resolveMcpPresetIconUrl,
@@ -9,6 +10,7 @@ import {
 	type InlineTokenPiece,
 	type InlineTokenSupport,
 } from "@vetta-org/theme-ui/chat";
+import { useAtomValue } from "jotai";
 import { memo, useMemo } from "react";
 
 interface MarkdownContentProps {
@@ -64,6 +66,8 @@ export const MarkdownContent = memo(function MarkdownContent({
 	className,
 	inlineTokens,
 }: MarkdownContentProps) {
+	const { smoothStreaming } = useAtomValue(chatDisplayPreferencesAtom);
+	const effectiveStreamingTail = isStreamingTail && smoothStreaming;
 	// 引用要稳定：rehype 插件数组一换，ReactMarkdown 就整树重建。
 	const inlineTokenSupport = useMemo<InlineTokenSupport | undefined>(
 		() =>
@@ -82,7 +86,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 	return (
 		<RendererMarkdownContent
 			text={text}
-			isStreamingTail={isStreamingTail}
+			isStreamingTail={effectiveStreamingTail}
 			className={className}
 			{...(inlineTokenSupport ? { inlineTokens: inlineTokenSupport } : {})}
 		/>

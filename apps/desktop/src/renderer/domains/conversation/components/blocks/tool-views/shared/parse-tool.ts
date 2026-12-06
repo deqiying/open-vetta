@@ -37,6 +37,12 @@ export function getShellCommand(block: ToolCallBlock): string | null {
 	return typeof cmd === "string" ? cmd : null;
 }
 
+export function getToolSkillName(block: ToolCallBlock): string | null {
+	if (block.toolName !== "invoke_skill") return null;
+	const name = block.args.name;
+	return typeof name === "string" && name.trim().length > 0 ? name.trim() : null;
+}
+
 export function getStringArg(args: Record<string, unknown>, key: string): string | null {
 	const value = args[key];
 	return typeof value === "string" ? value : null;
@@ -85,40 +91,42 @@ export function toolAlias(name: string): string {
 	return i18n.t(`chat:toolLabel.alias.${name}`, { defaultValue: name });
 }
 
-/** Get icon for tool */
+/** Get icon for tool (Solar linear iconography per DESIGN.md §6) */
 export function toolIcon(name: string): string {
-	if (name.startsWith("mcp_")) return "icon-[mdi--cloud-outline]";
+	if (name.startsWith("mcp_")) return "icon-[solar--plug-circle-linear]";
 	switch (name) {
+		case "invoke_skill":
+			return "icon-[solar--magic-stick-3-linear]";
 		case "read":
-			return "icon-[mdi--file-document-outline]";
+			return "icon-[solar--document-text-linear]";
 		case "write":
-			return "icon-[mdi--file-edit-outline]";
+			return "icon-[solar--file-text-linear]";
 		case "edit":
-			return "icon-[mdi--file-replace-outline]";
+			return "icon-[solar--pen-new-square-linear]";
 		case "bash":
 		case "shell":
-			return "icon-[mdi--console]";
+			return "icon-[solar--command-linear]";
 		case "ls":
 		case "find":
+		case "glob":
 		case "dir_tree":
 		case "tree":
-			return "icon-[mdi--folder-search-outline]";
+			return "icon-[solar--folder-with-files-linear]";
 		case "grep":
-			return "icon-[mdi--text-search]";
+			return "icon-[solar--magnifer-linear]";
 		case "ask_user_question":
-			return "icon-[mdi--comment-question-outline]";
+			return "icon-[solar--question-circle-linear]";
 		case "exit_plan_mode":
 			return "icon-[solar--checklist-minimalistic-linear]";
 		case "easy_use_vettaApp":
-			return "icon-[mdi--application-cog-outline]";
+			return "icon-[solar--widget-linear]";
 		case "kb_write_page":
-			return "icon-[mdi--book-edit-outline]";
+			return "icon-[solar--book-2-linear]";
 		case "kb_filter_by_tags":
-			return "icon-[mdi--tag-search-outline]";
 		case "kb_list_available_tags":
-			return "icon-[mdi--tag-multiple-outline]";
+			return "icon-[solar--tag-linear]";
 		default:
-			return "icon-[mdi--wrench-outline]";
+			return "icon-[solar--settings-linear]";
 	}
 }
 
@@ -141,7 +149,11 @@ export function toolLabel(block: ToolCallBlock, aliased = false): { name: string
 	let displayName = aliased ? toolAlias(name) : name;
 	let detail = "";
 
-	if (name === "read" || name === "write" || name === "edit") {
+	if (name === "invoke_skill") {
+		const skillName = getToolSkillName(block);
+		const skillArgs = getStringArg(args, "args");
+		detail = [skillName, skillArgs].filter(Boolean).join(" · ");
+	} else if (name === "read" || name === "write" || name === "edit") {
 		const path = args.file_path ?? args.path;
 		if (typeof path === "string") detail = shortenPath(path);
 		if (name === "edit" && block.uiDetails?.firstChangedLine !== undefined) {

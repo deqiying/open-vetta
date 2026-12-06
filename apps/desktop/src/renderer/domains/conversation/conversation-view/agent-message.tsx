@@ -2,12 +2,19 @@ import { TurnChangesCard } from "@domains/turn-review/components/TurnChangesCard
 import { useActiveSessionTurnChanges } from "@domains/turn-review/hooks/useSessionTurnReviewState";
 import { BotAvatar } from "@shared/components/BotAvatar";
 import type { ConversationParticipantViewModel } from "@shared/conversation";
-import type { ChatAgentMessageViewModel, ChatToolCallPresentationViewModel } from "@shared/store/chat-atoms";
+import {
+	chatDisplayPreferencesAtom,
+	type ChatAgentMessageViewModel,
+	type ChatToolCallPresentationViewModel,
+} from "@shared/store/atoms";
 import type { Usage } from "@vetta/ai/protocol";
 import { useThemeSurface } from "@vetta-org/theme-sdk/appearance";
 import { ThemeSurface } from "@vetta-org/theme-ui/appearance/ThemeSurface";
 import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
-import { AssistantMessage as AssistantMessagePrimitive } from "@vetta-org/theme-ui/chat/AssistantMessageView";
+import {
+	AssistantMessage as AssistantMessagePrimitive,
+	type AssistantMessageFoldChip,
+} from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { Message } from "@vetta-org/theme-ui/chat/MessageView";
 import { MessageLayout } from "@vetta-org/theme-ui/chat/MessageLayoutView";
 import { useAtomValue } from "jotai";
@@ -19,6 +26,7 @@ import { SegmentRenderer } from "../components/message-list/MessageBlockSegments
 import { MessageTokenUsage } from "../components/message-list/MessageTokenUsage";
 import { useExpansion } from "../components/message-list/expansionStore";
 import { type BlockSegment, segmentKey } from "../components/message-list/messageBlockModel";
+import { buildProcessSummaryView } from "../components/message-list/processSummaryModel";
 import { workSegmentKey } from "../components/message-list/progressGroupModel";
 import { formatTurnDuration } from "../components/message-list/turnDuration";
 import type { AssistantMessageModel } from "../components/message-list/types";
@@ -49,7 +57,14 @@ type FoldState =
 			readonly startedAt: number | undefined;
 			readonly waitingForFirstActivity: boolean;
 	  }
-	| { readonly kind: "complete"; readonly count: number; readonly exportPanelId: string | undefined };
+	| {
+			readonly kind: "complete";
+			readonly count: number;
+			readonly exportPanelId: string | undefined;
+			readonly summaryParts: readonly string[];
+			readonly chips: readonly AssistantMessageFoldChip[];
+			readonly hasError: boolean;
+	  };
 
 interface AgentMessageState {
 	readonly input: AgentMessageInput;
@@ -95,6 +110,15 @@ function useAgentMessageLabels() {
 					? t("messageList.assistantFoldTip.work.collapseZero")
 					: t("messageList.assistantFoldTip.work.collapse", { count }),
 			doneFold: t("messageList.assistantFoldTip.done", { defaultValue: "完成" }),
+			summaryLabels: {
+				toolCount: (count: number) => t("messageList.processSummary.toolCount", { count }),
+				shellCount: (count: number) => t("messageList.processSummary.shellCount", { count }),
+				hasThinking: t("messageList.processSummary.hasThinking"),
+				errorCount: (count: number) => t("messageList.processSummary.errorCount", { count }),
+				skillChip: (name: string) => t("messageList.processSummary.skillChip", { name }),
+				mcpChip: (server: string) => t("messageList.processSummary.mcpChip", { server }),
+				moreChip: (count: number) => t("messageList.processSummary.moreChip", { count }),
+			},
 			streamingPhrases: Array.isArray(phrases) ? (phrases as string[]) : [],
 		};
 	}, [t]);
@@ -102,9 +126,12 @@ function useAgentMessageLabels() {
 
 function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState {
 	const { message, exportMode = false } = input;
+	const { t } = useTranslation("chat");
+	const displayPreferences = useAtomValue(chatDisplayPreferencesAtom);
+	// 默认「全折叠显示」模式下完成后收起过程；「平铺显示」或「关键工具优先」模式下默认保持展开。
+	const defaultFoldExpanded = displayPreferences.processDisplayMode !== "collapsed";
 	// 展开态外置：Virtuoso 会卸载滚出视窗的高条目，组件内 state 会被清掉。
-	// 已完成的消息中间步骤默认合上，用户可点击“已完成”随时展开查看。
-	const [expanded, toggleExpanded] = useExpansion(`fold:${message.id}`, false);
+	const [expanded, toggleExpanded] = useExpansion(`fold:${message.id}`, defaultFoldExpanded);
 	const generatedId = useId();
 	const exportFoldPanelId = exportMode ? `export-assistant-fold-${generatedId}` : undefined;
 	const model = useAssistantMessageModel({
@@ -131,6 +158,14 @@ function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState 
 	const isAwaitingFirstActivity = model.isCurrentlyStreaming && !hasBlocks && (message.text?.length ?? 0) === 0;
 	const awaitingLabel =
 		input.pendingLabel ?? (message.modelRequestStartedAt === undefined ? labels.preparing : labels.waiting);
+	const durationLabel = model.durationAvailable ? formatTurnDuration(message.durationSeconds ?? 0, t) : null;
+	const summaryView = useMemo(
+		() =>
+			model.processSummary
+				? buildProcessSummaryView(model.processSummary, labels.summaryLabels, durationLabel)
+				: null,
+		[model.processSummary, labels.summaryLabels, durationLabel],
+	);
 	const fold: FoldState | null = model.isCurrentlyStreaming
 		? {
 				kind: "streaming",
@@ -142,7 +177,14 @@ function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState 
 				waitingForFirstActivity: isAwaitingFirstActivity,
 			}
 		: model.foldData
-			? { kind: "complete", count: model.workFoldCount, exportPanelId: exportFoldPanelId }
+			? {
+					kind: "complete",
+					count: model.workFoldCount,
+					exportPanelId: exportFoldPanelId,
+					summaryParts: summaryView?.summaryParts ?? [],
+					chips: summaryView?.chips ?? [],
+					hasError: summaryView?.hasError ?? false,
+				}
 			: null;
 	const showTokenUsage = !exportMode && Boolean(message.usages?.length);
 	return {
@@ -234,8 +276,11 @@ function AgentMessageRoot({ children }: { readonly children?: ReactNode }) {
 /** Avatar, author, time, Turn duration and the running status. */
 function AgentMessageHeader() {
 	const { t } = useTranslation("chat");
-	const { input, model, labels, isAwaitingFirstActivity, awaitingLabel } = useAgentMessagePart("AgentMessage.Header");
+	const { input, model, fold, labels, isAwaitingFirstActivity, awaitingLabel } =
+		useAgentMessagePart("AgentMessage.Header");
 	const { message, participant } = input;
+	// 有过程摘要栏时，总耗时归位到过程摘要栏展示，避免消息头与摘要栏重复。
+	const showHeaderDuration = model.durationAvailable && fold?.kind !== "complete";
 	return (
 		<MessageLayout.Header>
 			<MessageLayout.HeaderLeading asChild>
@@ -252,7 +297,7 @@ function AgentMessageHeader() {
 			</MessageLayout.HeaderLeading>
 			<Message.Author>{participant?.name ?? "Vetta"}</Message.Author>
 			{message.timestamp ? <Message.Meta>{formatTime(message.timestamp)}</Message.Meta> : null}
-			{model.durationAvailable ? (
+			{showHeaderDuration ? (
 				<>
 					<span className="text-[11px] text-muted-foreground/20">·</span>
 					<Message.Meta>{formatTurnDuration(message.durationSeconds ?? 0, t)}</Message.Meta>
@@ -293,6 +338,9 @@ function AgentMessageFold() {
 				expanded={expanded}
 				onToggle={toggleExpanded}
 				exportPanelId={fold.exportPanelId}
+				summaryParts={fold.summaryParts}
+				chips={fold.chips}
+				hasError={fold.hasError}
 				labels={labels}
 			/>
 		);
@@ -354,6 +402,8 @@ function AgentMessageContent() {
 									segment={segment}
 									isStreamingTail={false}
 									isLiveActivity={false}
+									isStreamingMessage={false}
+									isProcessSegment
 									liveThinkingId={null}
 									presentation={presentationFor(segment as BlockSegment)}
 									onTeamMemberOpen={input.openTeamMember}
@@ -369,6 +419,7 @@ function AgentMessageContent() {
 							segment={segment}
 							isStreamingTail={index === streamingTailIndex}
 							isLiveActivity={isCurrentlyStreaming && index === (answerSegments ?? segments).length - 1}
+							isStreamingMessage={isCurrentlyStreaming}
 							liveThinkingId={liveThinkingId}
 							presentation={presentationFor(segment as BlockSegment)}
 							onTeamMemberOpen={input.openTeamMember}
@@ -384,6 +435,8 @@ function AgentMessageContent() {
 						segment={segment}
 						isStreamingTail={index === streamingTailIndex}
 						isLiveActivity={isCurrentlyStreaming && index === segments.length - 1}
+						isStreamingMessage={isCurrentlyStreaming}
+						isProcessSegment={isCurrentlyStreaming && index < streamingTailIndex}
 						liveThinkingId={liveThinkingId}
 						presentation={presentationFor(segment as BlockSegment)}
 						onTeamMemberOpen={input.openTeamMember}
