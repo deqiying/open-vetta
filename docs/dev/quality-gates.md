@@ -286,8 +286,13 @@ bun run check:quick
 bun run check:quick -- <本次文件...>
 # 需要时执行 Desktop 项目类型检查
 
-# 用户明确要求全量核查、CI 或发布
+# 用户明确要求全量核查、CI 或发布（发版前须严格对齐 quality.yml 并审查上一版本到当前版本的全部修改与测试声明）
 bun run check:full
+bun run test:quality
+bun run verify:runtime-contract
+bun run verify:artifact:installed
+bun run test:changed --dry-run --base v<上一版本>
+bun run test:changed --base v<上一版本>
 
 # 仅当用户明确要求 UI 验收时
 bun run verify:ui:start:fresh

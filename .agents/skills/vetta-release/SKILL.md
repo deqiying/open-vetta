@@ -131,13 +131,25 @@ node scripts/release/release-notes.mjs --status
    node scripts/release/release-notes.mjs --check
    ```
 
-6. 在 dev 上跑一遍流水线 quality 阶段的同款检查。它比发版预检严（比如 test-assertion-depth 门禁），在这里挂掉只损失几分钟；等 tag 推出去再挂，就要白跑一轮流水线，还得删 tag 重打：
+6. 在 dev 上合并进 main 之前，严格对齐 [`.github/workflows/quality.yml`](../../../.github/workflows/quality.yml) 跑通全部本地等价检查，并审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本（`HEAD`）之间**的全部修改。重点核对这批改动中是否有漏声明的测试、未登记 `EXPLICIT_SOURCE_TESTS` 的跨包共享视图/纯类型合同/已删除文件，或缺少定向测试入口的包（在这里修好只损失几分钟；等 tag 推出去再挂，就要白跑一轮流水线，还得删 tag 重打）：
 
    ```bash
+   # 对齐 quality.yml 的 check + quality tests 全部步骤
    bun run check:full
+   bun run test:quality
+   bun run verify:runtime-contract
+   bun run verify:artifact:installed
+
+   # 对齐 quality.yml 的 affected unit tests，审查上一版本到 HEAD 的全部变更与测试声明
+   bun run test:changed --dry-run --base v<上一版本>
+   bun run test:changed --base v<上一版本>
+
+   # 核对远端 dev 的 quality.yml（Ubuntu + Windows 双平台）最近运行状态
+   gh run list --workflow quality.yml --branch dev --limit 3
    ```
 
-   没过就在 dev 上修好、单独提交，再继续。
+   - 本地检查必须全部通过，且 `test:changed --dry-run` 没有 `selectionErrors`、没有落空的 `relatedSources`；发现遗漏或失败先在 dev 上补齐测试/映射并单独提交，再重跑确认。
+   - 若远端 `quality.yml` 在 dev 上存在未修复的失败（尤其是另一平台如 Ubuntu/Windows 暴露的问题），先查日志并在 dev 上修复，不带着未解决的 `quality` 红灯合并进 main；如本地未登录 `gh`，在汇报中说明该项未能核对。
 
 7. 提交定稿，下一步才合并进 main（只提交说明文件，配图不进仓库）：
 
@@ -234,7 +246,7 @@ gh run rerun <run id> --failed
 直接调用时，如果失败发生在产物对外发布之前（`gh release view v<版本>` 显示 not found，三份更新清单也还是旧版本），而且是能在仓库里修的问题（测试、门禁、类型检查、lint、版本号对不上），就修好，用同一个版本号重发：
 
 1. 回到 dev，从根上修。不要放宽门禁基线、跳过测试或者加 `--no-verify` 来让它变绿；改测试的话，测的东西只能更严，不能更松。
-2. 本地跑通 validate job 的全部步骤（看 `.github/workflows/desktop-release.yml` 里 validate job 的 `run:`，至少要有 `bun run check:full` 和 `bun run test:quality`），然后单独提交这个修复。
+2. 本地跑通 validate job 与 `.github/workflows/quality.yml` 的全部检查步骤（看 `.github/workflows/desktop-release.yml` 里 validate job 的 `run:`，以及 `bun run check:full`、`bun run test:quality`、`bun run verify:runtime-contract`、`bun run verify:artifact:installed`、`bun run test:changed --base v<上一版本>`），然后单独提交这个修复。
 3. 重新合并到 main（同样的合并提交信息），删掉旧 tag 再在新的合并提交上重打：
 
    ```bash

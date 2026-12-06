@@ -64,6 +64,27 @@ bun run test:changed --base origin/dev
 bun run test:quality
 ```
 
+### 3. 准备发布新版本前（必查）
+
+在合并 `dev` 到 `main`、打 tag 构建新版本之前，必须审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本（`HEAD`）之间**的全部修改，核对整个版本周期内累积的变更是否存在漏声明的测试、遗漏的 `EXPLICIT_SOURCE_TESTS` 显式映射、已删除文件未登记映射或缺少定向测试入口的包，防止 `quality` 流水线在推送或发版阶段失败：
+
+```bash
+# 1. 对齐 quality.yml 的 check + quality tests 全部步骤
+bun run check:full
+bun run test:quality
+bun run verify:runtime-contract
+bun run verify:artifact:installed
+
+# 2. 以上一个已发布版本 tag 为基线，预览并运行全版本区间的受影响测试（与 quality.yml 同款选测逻辑）
+bun run test:changed --dry-run --base v<上一版本>
+bun run test:changed --base v<上一版本>
+
+# 3. 核对远端 dev 的 quality.yml（Ubuntu + Windows 双平台）最近运行状态
+gh run list --workflow quality.yml --branch dev --limit 3
+```
+
+如发现跨包共享视图（如 `packages/theme-ui`）、纯类型合同、已删除文件或新增可测包存在漏声明测试或选测落空，必须在 `dev` 上补齐回归测试、显式映射或包级测试入口并重新验证通过后，再合并到 `main` 和打 tag。
+
 ---
 
 ## 显式测试映射（`EXPLICIT_SOURCE_TESTS`）维护纪律
