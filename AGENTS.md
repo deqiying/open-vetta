@@ -76,6 +76,7 @@ Desktop 主进程部分目录还有更细规则；修改对应目录时必须继
 | 任务 | 首先阅读 |
 | --- | --- |
 | 选择质量门禁与测试范围 | [`docs/dev/quality-gates.md`](docs/dev/quality-gates.md) |
+| 功能更新、重构与删除文件时的测试同步（防 `quality` 失败） | [`docs/dev/change-test-sync-guide.md`](docs/dev/change-test-sync-guide.md) |
 | 设计、编写或审查测试 | [`.agents/skills/vetta-testing/SKILL.md`](.agents/skills/vetta-testing/SKILL.md) |
 | Desktop 启动、调试与 UI 验证（仅在用户明确要求时） | [`docs/dev/README.md`](docs/dev/README.md) |
 | 新增 workspace 包 | [`docs/monorepo-new-package.md`](docs/monorepo-new-package.md) |
@@ -212,7 +213,7 @@ Desktop 主进程部分目录还有更细规则；修改对应目录时必须继
 
 1. 对本次任务文件运行 `bun run check:quick -- <file...>`（变更文件 lint 与相关架构守卫）；只需 lint 时使用 `bun run check:lint -- <file...>`。需要核对整个工作区差异时省略文件参数，不默认扫描全仓。Biome 或 EditorConfig 配置变更会扩大 lint 影响范围。
 2. 优先运行 `bun run test:impact -- <file...>`；它会选择直接测试、已审查的合同映射和依赖相关测试。无法可靠选择时补充回归测试或显式映射，不静默扩大为整包或全仓；`bun run test` / `test:unit` 同样默认按影响范围选择。
-3. 公共合同、删除文件、多个包或影响范围不明确时运行 `bun run test:changed -- <file...>`；提 PR 前仍可不带文件参数核对完整分支差异。
+3. 公共合同、删除文件、跨包共享视图（如 `packages/theme-ui`）、多个包或影响范围不明确时，遵循 [`docs/dev/change-test-sync-guide.md`](docs/dev/change-test-sync-guide.md) 同步补齐回归测试、显式映射或包级测试入口，并在推送 `dev` / 提 PR 前运行 `bun run test:changed --base origin/dev` 核对完整分支差异。
 4. 一轮代码任务完成后，确保本次文件的定向测试、lint 和相关守卫通过；按受影响的 TypeScript 合同执行类型检查。通过后只有新修改、失败或未解决风险才需要重跑，不默认执行全量检查。`bun run check` 组合变更 lint、类型检查和全量守卫；`bun run check:full` 与 `bun run check:lint:full` 保留给显式全量核查及 CI/发布。
 
 `bun run check` 不运行测试，不能替代定向行为测试。
