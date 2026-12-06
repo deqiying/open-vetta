@@ -546,38 +546,51 @@ function runCapturedBun(args, cwd) {
 	};
 }
 
-function runTargetedTests(target) {
+export function runTargetedTests(
+	target,
+	{ runBunCommand = runBun, runCapturedBunCommand = runCapturedBun, logOk = ok, logError = console.error } = {},
+) {
 	const cwd = join(repoRoot, target.dir);
 	const runner = join(repoRoot, "scripts/quality/run-vitest.mjs");
 	for (const prerequisite of target.prerequisites) {
-		ok(`[test:impact] ${target.key}: prerequisite bun ${prerequisite.join(" ")}`);
-		const prerequisiteCode = runBun(prerequisite, { cwd });
+		logOk(`[test:impact] ${target.key}: prerequisite bun ${prerequisite.join(" ")}`);
+		const prerequisiteCode = runBunCommand(prerequisite, { cwd });
 		if (prerequisiteCode !== 0) return prerequisiteCode;
 	}
 	if (target.directTests.length > 0) {
-		ok(`[test:impact] ${target.key}: direct tests ${target.directTests.join(", ")}`);
-		const directCode = runBun([runner, "--run", ...target.vitestArgs, ...target.directTests], { cwd });
+		logOk(`[test:impact] ${target.key}: direct tests ${target.directTests.join(", ")}`);
+		const directCode = runBunCommand([runner, "--run", ...target.vitestArgs, ...target.directTests], { cwd });
 		if (directCode !== 0) return directCode;
 	}
 	if (target.relatedSources.length === 0) return 0;
 
-	ok(`[test:impact] ${target.key}: tests related to ${target.relatedSources.join(", ")}`);
-	const related = runCapturedBun(
-		[
-			runner,
-			"related",
-			...target.relatedSources,
-			"--run",
-			"--passWithNoTests=false",
-			...target.vitestArgs,
-			...target.directTests.map((test) => `--exclude=${test}`),
-		],
+	logOk(`[test:impact] ${target.key}: tests related to ${target.relatedSources.join(", ")}`);
+	const relatedBaseArgs = [
+		runner,
+		"related",
+		...target.relatedSources,
+		"--run",
+		"--passWithNoTests=false",
+		...target.vitestArgs,
+	];
+	const related = runCapturedBunCommand(
+		[...relatedBaseArgs, ...target.directTests.map((test) => `--exclude=${test}`)],
 		cwd,
 	);
 	if (related.code === 0) return 0;
 	if (!/No test files found|No test suite found/i.test(related.output)) return related.code;
 
-	console.error(`[test:impact] ${target.key}: no related tests found; add a regression test or explicit test mapping`);
+	// 当变更源码的唯一关联测试恰好已在同批次 directTests 中运行并被 --exclude 排除时，
+	// 用不带 --exclude 的 vitest related 复核依赖图；若仍找不到关联测试则继续失败。
+	if (target.directTests.length > 0) {
+		const verifyDirectCoverage = runCapturedBunCommand(relatedBaseArgs, cwd);
+		if (verifyDirectCoverage.code === 0) return 0;
+		if (!/No test files found|No test suite found/i.test(verifyDirectCoverage.output)) {
+			return verifyDirectCoverage.code;
+		}
+	}
+
+	logError(`[test:impact] ${target.key}: no related tests found; add a regression test or explicit test mapping`);
 	return 1;
 }
 

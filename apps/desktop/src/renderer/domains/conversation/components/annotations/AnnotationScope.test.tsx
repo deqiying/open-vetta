@@ -283,11 +283,22 @@ describe("Q&A note interaction", () => {
 		});
 		await askFromSelection(user);
 		await user.type(screen.getByLabelText("annotations.question"), "Why?");
-		await user.click(screen.getByRole("button", { name: "annotations.send" }));
-		expect(screen.getByRole("status").textContent).toBe("annotations.answering");
-		await user.click(screen.getByRole("button", { name: "annotations.cancel" }));
+		// 仅拦截 send -> cancel 期间 waitForCommittedPaint 的 100ms 兜底定时器，避免高负载下在点击取消前抢跑。
+		const pendingTimeouts: Array<() => void> = [];
+		const timeoutSpy = vi.spyOn(window, "setTimeout").mockImplementation(((cb: TimerHandler) => {
+			if (typeof cb === "function") pendingTimeouts.push(() => cb());
+			return pendingTimeouts.length;
+		}) as typeof window.setTimeout);
+		try {
+			fireEvent.click(screen.getByRole("button", { name: "annotations.send" }));
+			expect(screen.getByRole("status").textContent).toBe("annotations.answering");
+			fireEvent.click(screen.getByRole("button", { name: "annotations.cancel" }));
+		} finally {
+			timeoutSpy.mockRestore();
+		}
 		await act(async () => {
 			while (callbacks.length) callbacks.shift()?.(0);
+			while (pendingTimeouts.length) pendingTimeouts.shift()?.();
 		});
 		expect(api.ask).not.toHaveBeenCalled();
 	});
