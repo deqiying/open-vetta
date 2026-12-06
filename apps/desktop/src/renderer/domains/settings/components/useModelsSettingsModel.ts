@@ -6,6 +6,7 @@ import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { deselectModels, filterFetchedModels, selectModels, toggleModelSelection } from "./fetched-models";
+import { pinModelToTop, pinProviderToTop, reorderProviderModels, reorderProvidersMap } from "./model-ordering";
 import { headersRecordToRows, type ProviderHeaderRow, rowsToHeadersRecord } from "./provider-headers";
 import { recordSettingsUsage } from "./recordSettingsUsage";
 
@@ -89,6 +90,8 @@ export interface ModelsSettingsModel {
 	onUpdateProvider: (oldName: string) => Promise<void>;
 	onDeleteProvider: (name: string) => Promise<void>;
 	onToggleProviderEnabled: (name: string, next: boolean) => Promise<void>;
+	onReorderProviders: (fromId: string, insertBeforeId: string | null) => Promise<void>;
+	onPinProvider: (providerId: string) => Promise<void>;
 	onCopyProviderApiKey: (name: string) => Promise<void>;
 	onToggleProvider: (name: string) => void;
 	onStartAddModel: (providerName: string) => void;
@@ -98,6 +101,8 @@ export interface ModelsSettingsModel {
 	onCancelEditModel: () => void;
 	onUpdateModel: (providerName: string, oldModelId: string) => Promise<void>;
 	onDeleteModel: (providerName: string, modelId: string) => Promise<void>;
+	onReorderModels: (providerName: string, fromModelId: string, insertBeforeModelId: string | null) => Promise<void>;
+	onPinModel: (providerName: string, modelId: string) => Promise<void>;
 	/** 点击「从接口拉取」：先同步打开抽屉，再拉取，不在点击处等待网络。 */
 	onStartFetchProviderModels: (providerName: string) => void;
 	onRetryFetchProviderModels: () => void;
@@ -294,6 +299,28 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		[config, saveConfig],
 	);
 
+	const handleReorderProviders = useCallback(
+		async (fromId: string, insertBeforeId: string | null) => {
+			if (!config) return;
+			const nextProviders = reorderProvidersMap(config.providers, fromId, insertBeforeId);
+			if (!nextProviders) return;
+			await saveConfig({ ...config, providers: nextProviders });
+			recordSettingsUsage({ tab: "models", action: "updated", target: "provider", value: "reordered" });
+		},
+		[config, saveConfig],
+	);
+
+	const handlePinProvider = useCallback(
+		async (providerId: string) => {
+			if (!config) return;
+			const nextProviders = pinProviderToTop(config.providers, providerId);
+			if (!nextProviders) return;
+			await saveConfig({ ...config, providers: nextProviders });
+			recordSettingsUsage({ tab: "models", action: "updated", target: "provider", value: "pinned" });
+		},
+		[config, saveConfig],
+	);
+
 	/** 清空某服务商的全部模型；二次确认由「清空模型」按钮所在行负责，这里只执行。 */
 	const clearProviderModels = useCallback(
 		(name: string) => {
@@ -419,6 +446,44 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 				},
 			});
 			recordSettingsUsage({ tab: "models", action: "deleted", target: "model" });
+		},
+		[config, saveConfig],
+	);
+
+	const handleReorderModels = useCallback(
+		async (providerName: string, fromModelId: string, insertBeforeModelId: string | null) => {
+			if (!config) return;
+			const provider = config.providers[providerName];
+			if (!provider?.models?.length) return;
+			const nextModels = reorderProviderModels(provider.models, fromModelId, insertBeforeModelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[providerName]: { ...provider, models: nextModels },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: "updated", target: "model", value: "reordered" });
+		},
+		[config, saveConfig],
+	);
+
+	const handlePinModel = useCallback(
+		async (providerName: string, modelId: string) => {
+			if (!config) return;
+			const provider = config.providers[providerName];
+			if (!provider?.models?.length) return;
+			const nextModels = pinModelToTop(provider.models, modelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[providerName]: { ...provider, models: nextModels },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: "updated", target: "model", value: "pinned" });
 		},
 		[config, saveConfig],
 	);
@@ -588,6 +653,8 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		onUpdateProvider: handleUpdateProvider,
 		onDeleteProvider: handleDeleteProvider,
 		onToggleProviderEnabled: handleToggleProviderEnabled,
+		onReorderProviders: handleReorderProviders,
+		onPinProvider: handlePinProvider,
 		onClearProviderModels: clearProviderModels,
 		onCopyProviderApiKey: handleCopyProviderApiKey,
 		onToggleProvider: (name: string) => setExpandedProvider(expandedProvider === name ? null : name),
@@ -609,6 +676,8 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		onChangeDefaultModel: handleChangeDefaultModel,
 		onUpdateModel: handleUpdateModel,
 		onDeleteModel: handleDeleteModel,
+		onReorderModels: handleReorderModels,
+		onPinModel: handlePinModel,
 		onStartFetchProviderModels: handleStartFetchProviderModels,
 		onRetryFetchProviderModels: handleRetryFetchProviderModels,
 		onFetchedModelsSearchChange: (query: string) =>

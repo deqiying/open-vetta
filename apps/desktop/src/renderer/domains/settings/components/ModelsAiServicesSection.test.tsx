@@ -267,4 +267,45 @@ describe("ModelsAiServicesSection", () => {
 		expect(screen.getByText("load")).toBeTruthy();
 		expect(screen.getByRole("switch", { name: "toggle:load" }).getAttribute("aria-checked")).toBe("false");
 	});
+
+	it("pins and drag-reorders configured providers and preset models in place", async () => {
+		const { savedConfigs } = renderWithStore({
+			providers: {
+				load: {
+					api: "openai-responses",
+					baseUrl: "https://ai-load.example.com/v1",
+					models: [{ id: "gpt-5" }],
+				},
+				deepseek: {
+					source: "template",
+					templateId: "deepseek",
+					displayName: "DeepSeek",
+					api: "openai-completions-deepseek",
+					baseUrl: "https://api.deepseek.com",
+					icon: "deepseek",
+					apiKey: "***",
+					models: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner" }],
+				},
+			},
+		});
+
+		await waitFor(() => expect(screen.getByText("DeepSeek")).toBeTruthy());
+
+		// 点击第二个服务商（DeepSeek）的「置顶」按钮，将其排到第一位。
+		fireEvent.click(screen.getByRole("button", { name: "pinToTop" }));
+		await waitFor(() => expect(savedConfigs).toHaveLength(1));
+		expect(Object.keys(savedConfigs[0]?.providers ?? {})).toEqual(["deepseek", "load"]);
+
+		// 展开 DeepSeek 模型列表并将第二个模型（deepseek-reasoner）置顶。
+		fireEvent.click(screen.getByRole("button", { name: /DeepSeek/ }));
+		await screen.findByText("deepseek-reasoner");
+		const modelRegion = screen.getByRole("region", { name: "modelListLabel" });
+		fireEvent.click(within(modelRegion).getByRole("button", { name: "pinToTop" }));
+
+		await waitFor(() => expect(savedConfigs).toHaveLength(2));
+		expect(savedConfigs[1]?.providers.deepseek?.models?.map((m) => m.id)).toEqual([
+			"deepseek-reasoner",
+			"deepseek-chat",
+		]);
+	});
 });

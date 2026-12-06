@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import type { DragEvent, JSX, ReactNode } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Switch, cn } from "@vetta-org/ui";
 import { InputField } from "./SettingsFormFields";
 
@@ -46,6 +46,8 @@ export interface PresetProviderRowViewLabels {
 	readonly managedNotConnected: string;
 	/** 外部管理的行右侧按钮,打开接入说明。 */
 	readonly managedGuide: string;
+	readonly dragToReorder?: string;
+	readonly pinToTop?: string;
 }
 
 export interface PresetProviderRowViewProps {
@@ -67,6 +69,9 @@ export interface PresetProviderRowViewProps {
 	readonly modelsList?: ReactNode;
 	/** 独立卡片样式用于统一已配置列表，默认 embedded 用于整块 SettingSection 表格。 */
 	readonly variant?: "embedded" | "card";
+	readonly onReorderDragStart?: (event: DragEvent<HTMLSpanElement>) => void;
+	readonly onReorderDragEnd?: () => void;
+	readonly onPinToTop?: () => void;
 }
 
 export function PresetProviderRowView({
@@ -86,6 +91,9 @@ export function PresetProviderRowView({
 	icon,
 	modelsList,
 	variant = "embedded",
+	onReorderDragStart,
+	onReorderDragEnd,
+	onPinToTop,
 }: PresetProviderRowViewProps): JSX.Element {
 	// 外部管理的(如 Magpie)只在对方那边开关,这里不给任何操作。
 	const managed = Boolean(row.managedBy);
@@ -113,12 +121,23 @@ export function PresetProviderRowView({
 					variant === "card" ? "px-4" : "px-5",
 				)}
 			>
-				<button
-					type="button"
-					onClick={onToggleExpanded}
-					className="flex min-w-0 items-center gap-3 text-left"
-					title={row.isExpanded ? labels.collapseModels : labels.viewModels}
-				>
+				<div className="flex min-w-0 items-center gap-2">
+					{onReorderDragStart && (
+						<span
+							aria-hidden="true"
+							draggable
+							title={labels.dragToReorder}
+							onDragStart={onReorderDragStart}
+							onDragEnd={onReorderDragEnd}
+							className="icon-[solar--hamburger-menu-linear] h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground/45 transition-colors hover:text-foreground"
+						/>
+					)}
+					<button
+						type="button"
+						onClick={onToggleExpanded}
+						className="flex min-w-0 flex-1 items-center gap-3 text-left"
+						title={row.isExpanded ? labels.collapseModels : labels.viewModels}
+					>
 					<span
 						className={cn(
 							"icon-[mdi--chevron-right] h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150",
@@ -152,8 +171,22 @@ export function PresetProviderRowView({
 						</div>
 					</div>
 				</button>
+				</div>
 
 				<div className="flex h-8 items-center justify-end gap-1.5">
+					{onPinToTop && (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							onClick={onPinToTop}
+							disabled={saving}
+							title={labels.pinToTop}
+							aria-label={labels.pinToTop}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							<span className="icon-[solar--pin-linear] h-3.5 w-3.5" />
+						</Button>
+					)}
 					{managed && onOpenManagedGuide && (
 						<Button
 							variant="ghost"

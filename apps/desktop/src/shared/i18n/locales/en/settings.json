@@ -963,6 +963,8 @@
   "serviceAdded": "Added",
   "serviceConnected": "Connected",
   "backToServiceList": "Back to services",
+  "dragToReorder": "Drag to reorder",
+  "pinToTop": "Pin to top",
   "refreshing": "Refreshing…",
   "refresh": "Refresh",
   "noRemoteProviders": "No remote providers. Click refresh to get them.",

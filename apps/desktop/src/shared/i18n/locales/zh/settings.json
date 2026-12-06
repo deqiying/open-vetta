@@ -963,6 +963,8 @@
   "serviceAdded": "已添加",
   "serviceConnected": "已接入",
   "backToServiceList": "返回服务列表",
+  "dragToReorder": "拖拽排序",
+  "pinToTop": "置顶",
   "refreshing": "刷新中…",
   "refresh": "刷新",
   "noRemoteProviders": "暂无远程服务商，点击刷新获取",

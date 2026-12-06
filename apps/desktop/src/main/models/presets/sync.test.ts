@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 	readFile: vi.fn(),
 	send: vi.fn(),
 	snapshot: {
-		version: 8,
+		version: 9,
 		fetchedAt: "2020-01-01T00:00:00.000Z",
 		providers: {} as Record<string, unknown>,
 		lookup: {},
@@ -109,5 +109,27 @@ describe("Kimi 国际站与国内站", () => {
 		expect(china).toMatchObject({ displayName: "Kimi (China)", baseUrl: "https://api.moonshot.cn/v1" });
 		expect(china?.catalogModels.map((model) => model.id)).toEqual(["kimi-k3"]);
 		expect(global?.catalogModels.map((model) => model.id)).toEqual(["kimi-k3"]);
+	});
+});
+
+describe("mergePreservingPresetModelOrder", () => {
+	it("刷新模型时保留用户已排好的顺序、更新元数据并保留本地生图标记", async () => {
+		const { mergePreservingPresetModelOrder } = await import("./sync.js");
+		const existing = [
+			{ id: "m-fav", name: "Old Fav", imageGeneration: { textToImage: true } },
+			{ id: "m-second", name: "Old Second" },
+			{ id: "m-deprecated", name: "Removed Upstream" },
+		];
+		const incoming = [
+			{ id: "m-second", name: "Second v2", contextWindow: 128000 },
+			{ id: "m-new", name: "Brand New" },
+			{ id: "m-fav", name: "Fav v2", contextWindow: 256000 },
+		];
+
+		expect(mergePreservingPresetModelOrder(existing, incoming)).toEqual([
+			{ id: "m-fav", name: "Fav v2", contextWindow: 256000, imageGeneration: { textToImage: true } },
+			{ id: "m-second", name: "Second v2", contextWindow: 128000 },
+			{ id: "m-new", name: "Brand New" },
+		]);
 	});
 });

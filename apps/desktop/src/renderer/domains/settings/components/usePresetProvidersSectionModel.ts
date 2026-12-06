@@ -6,6 +6,7 @@ import type { TFunction } from "i18next";
 import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { mergePreservingModelOrder, pinModelToTop, reorderProviderModels } from "./model-ordering";
 import { isInvalidKey, translatePresetError } from "./translatePresetError";
 
 type ProviderEntry = ModelsConfigData["providers"][string];
@@ -82,6 +83,8 @@ export interface PresetProvidersSectionLabels {
 	managedConnected: string;
 	managedNotConnected: string;
 	managedGuide: string;
+	dragToReorder?: string;
+	pinToTop?: string;
 }
 
 export interface PresetProvidersSectionModel {
@@ -99,6 +102,8 @@ export interface PresetProvidersSectionModel {
 	onToggleEnabled: (row: PresetProviderRow, next: boolean) => Promise<void>;
 	onRemove: (row: PresetProviderRow) => Promise<void>;
 	onRefreshModels: (row: PresetProviderRow) => Promise<void>;
+	onReorderModels: (row: PresetProviderRow, fromModelId: string, insertBeforeModelId: string | null) => Promise<void>;
+	onPinModel: (row: PresetProviderRow, modelId: string) => Promise<void>;
 	onCopyApiKey: (row: PresetProviderRow) => Promise<void>;
 	/** 外部管理的行(Magpie)打开接入说明弹窗。 */
 	onOpenManagedGuide: () => void;
@@ -328,7 +333,11 @@ export function usePresetProvidersSectionModel({
 					...config,
 					providers: {
 						...config.providers,
-						[row.id]: { ...provider, models: result.models, modelsSyncedAt: new Date().toISOString() },
+						[row.id]: {
+							...provider,
+							models: mergePreservingModelOrder(provider.models, result.models),
+							modelsSyncedAt: new Date().toISOString(),
+						},
 					},
 				});
 			} finally {
@@ -336,6 +345,42 @@ export function usePresetProvidersSectionModel({
 			}
 		},
 		[config, saveConfig, t],
+	);
+
+	const reorderModels = useCallback(
+		async (row: PresetProviderRow, fromModelId: string, insertBeforeModelId: string | null): Promise<void> => {
+			if (!row.adopted || row.managedBy) return;
+			const provider = config.providers[row.id];
+			if (!provider?.models?.length) return;
+			const nextModels = reorderProviderModels(provider.models, fromModelId, insertBeforeModelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[row.id]: { ...provider, models: nextModels },
+				},
+			});
+		},
+		[config, saveConfig],
+	);
+
+	const pinModel = useCallback(
+		async (row: PresetProviderRow, modelId: string): Promise<void> => {
+			if (!row.adopted || row.managedBy) return;
+			const provider = config.providers[row.id];
+			if (!provider?.models?.length) return;
+			const nextModels = pinModelToTop(provider.models, modelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[row.id]: { ...provider, models: nextModels },
+				},
+			});
+		},
+		[config, saveConfig],
 	);
 
 	/** 手动重拉公共目录:清冷却强制重试,失败把原文打进控制台并显示出来。 */
@@ -454,6 +499,8 @@ export function usePresetProvidersSectionModel({
 			managedConnected: t("managedByMagpie"),
 			managedNotConnected: t("connectInMagpie"),
 			managedGuide: t("magpieGuide"),
+			dragToReorder: t("dragToReorder"),
+			pinToTop: t("pinToTop"),
 		},
 		onToggleExpanded: handleToggleExpanded,
 		onToggleEditor: handleToggleEditor,
@@ -462,6 +509,8 @@ export function usePresetProvidersSectionModel({
 		onToggleEnabled: toggleEnabled,
 		onRemove: remove,
 		onRefreshModels: refresh,
+		onReorderModels: reorderModels,
+		onPinModel: pinModel,
 		onCopyApiKey: copyApiKey,
 		onOpenManagedGuide: () => setMagpieHandoverDialog({ reason: "guide" }),
 		refreshingCatalog,
