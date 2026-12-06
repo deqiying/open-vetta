@@ -5,7 +5,7 @@ import type { MediaArtifactStore } from "./media-artifact-store.js";
 import type { MediaHostProviderSubmitInput, MediaProviderRegistration } from "./media-provider-registry.js";
 
 /**
- * 用户自配的「OpenAI 兼容」图片服务（ADR-0141）。
+ * 用户自配的「OpenAI 兼容」图片服务（ADR-0151）。
  *
  * 只说一种协议：`POST {baseUrl}/images/generations`（JSON）与 `POST {baseUrl}/images/edits`
  * （multipart）。Base URL 由用户填写并包含版本段（如 `https://api.example.com/v1`）。
@@ -22,6 +22,25 @@ export interface CustomImageProviderConfig {
 	readonly model: string;
 	readonly supportsTextToImage: boolean;
 	readonly supportsImageToImage: boolean;
+}
+
+export interface OpenAiCompatibleImageModelConfig {
+	readonly id: string;
+	/** 上游实际模型名；缺省回退 id。 */
+	readonly upstreamModelId?: string;
+	readonly displayName: string;
+	readonly supportsTextToImage: boolean;
+	readonly supportsImageToImage: boolean;
+}
+
+export interface OpenAiCompatibleMultiModelProviderConfig {
+	readonly providerId: string;
+	readonly displayName: string;
+	readonly baseUrl: string;
+	readonly headers?: Record<string, string>;
+	readonly models: readonly OpenAiCompatibleImageModelConfig[];
+	readonly requireApiKey: boolean;
+	readonly missingApiKeyMessage?: string;
 }
 
 export type CustomImageFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -70,13 +89,38 @@ function trimBaseUrl(baseUrl: string): string {
 	return baseUrl.trim().replace(/\/+$/, "");
 }
 
+function buildRequestHeaders(
+	customHeaders: Record<string, string> | undefined,
+	apiKey: string | undefined,
+	contentType?: string,
+): Record<string, string> {
+	const result: Record<string, string> = {};
+	let hasAuthorization = false;
+	if (customHeaders) {
+		for (const [key, value] of Object.entries(customHeaders)) {
+			const lower = key.toLowerCase();
+			if (lower === "authorization") hasAuthorization = true;
+			// multipart FormData 需要由 Fetch 自动带 boundary，不能被静态 Content-Type 覆盖。
+			if (!contentType && lower === "content-type") continue;
+			result[key] = value;
+		}
+	}
+	if (apiKey && !hasAuthorization) {
+		result.Authorization = `Bearer ${apiKey}`;
+	}
+	if (contentType) {
+		result["Content-Type"] = contentType;
+	}
+	return result;
+}
+
 /** 上游错误文本里若回显了 key 就抹掉，再截断；这段文字会进入工具结果与日志。 */
-function redact(text: string, apiKey: string): string {
+function redact(text: string, apiKey: string | undefined): string {
 	const cleaned = apiKey ? text.split(apiKey).join("***") : text;
 	return cleaned.length > ERROR_MESSAGE_MAX_LENGTH ? `${cleaned.slice(0, ERROR_MESSAGE_MAX_LENGTH)}…` : cleaned;
 }
 
-async function readUpstreamMessage(response: Response, apiKey: string): Promise<string> {
+async function readUpstreamMessage(response: Response, apiKey: string | undefined): Promise<string> {
 	const fallback = `HTTP ${response.status}`;
 	try {
 		const text = await response.text();
@@ -114,18 +158,19 @@ async function downloadImage(
 	fetchImpl: CustomImageFetch,
 	imageUrl: string,
 	baseUrl: string,
-	apiKey: string,
+	apiKey: string | undefined,
+	customHeaders: Record<string, string> | undefined,
 	signal: AbortSignal,
 ): Promise<{ base64: string; mimeType: string }> {
 	const target = new URL(imageUrl, `${baseUrl}/`);
 	if (target.protocol !== "https:" && target.protocol !== "http:") {
 		throw new Error("Image URL must use http or https");
 	}
-	// 只在同源时带 Authorization，避免把 key 发给图片 CDN 等第三方域名。
+	// 只在同源时带 Authorization 与自定义头，避免把凭据发给图片 CDN 等第三方域名。
 	const sameOrigin = target.origin === new URL(baseUrl).origin;
 	const response = await fetchImpl(target.toString(), {
 		method: "GET",
-		headers: sameOrigin ? { Authorization: `Bearer ${apiKey}` } : {},
+		headers: sameOrigin ? buildRequestHeaders(customHeaders, apiKey) : {},
 		signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
 	});
 	if (!response.ok) throw new Error(`Image download returned HTTP ${response.status}`);
@@ -135,20 +180,25 @@ async function downloadImage(
 	return { base64, mimeType: header?.startsWith("image/") ? header : sniffMime(base64) };
 }
 
+function resolveUpstreamModel(config: OpenAiCompatibleMultiModelProviderConfig, requestedModelId?: string): string {
+	const matched = requestedModelId ? config.models.find((item) => item.id === requestedModelId) : config.models[0];
+	if (matched) return matched.upstreamModelId ?? matched.id;
+	return requestedModelId ?? config.models[0]?.id ?? "";
+}
+
 async function runGenerate(
 	artifacts: MediaArtifactStore,
 	fetchImpl: CustomImageFetch,
-	config: CustomImageProviderConfig,
-	apiKey: string,
+	config: OpenAiCompatibleMultiModelProviderConfig,
+	apiKey: string | undefined,
 	ownerId: string,
 	input: GenerateInput,
 	signal: AbortSignal,
 ): Promise<MediaProviderJob> {
 	const mode: MediaGenerationMode = input.mode;
 	const baseUrl = trimBaseUrl(config.baseUrl);
-	const model = input.modelId ?? config.model;
+	const model = resolveUpstreamModel(config, input.modelId);
 	const size = dimensionsToSize(input.dimensions);
-	const headers = { Authorization: `Bearer ${apiKey}` };
 	const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 
 	let response: Response;
@@ -174,7 +224,7 @@ async function runGenerate(
 		);
 		response = await fetchImpl(`${baseUrl}/images/edits`, {
 			method: "POST",
-			headers,
+			headers: buildRequestHeaders(config.headers, apiKey),
 			body: form,
 			signal: requestSignal,
 		});
@@ -188,7 +238,7 @@ async function runGenerate(
 		}
 		response = await fetchImpl(`${baseUrl}/images/generations`, {
 			method: "POST",
-			headers: { ...headers, "Content-Type": "application/json" },
+			headers: buildRequestHeaders(config.headers, apiKey, "application/json"),
 			body: JSON.stringify({ model, prompt: input.prompt, n: 1, size }),
 			signal: requestSignal,
 		});
@@ -205,7 +255,7 @@ async function runGenerate(
 		base64 = item.b64_json;
 		mimeType = sniffMime(base64);
 	} else if (typeof item?.url === "string" && item.url.length > 0) {
-		({ base64, mimeType } = await downloadImage(fetchImpl, item.url, baseUrl, apiKey, signal));
+		({ base64, mimeType } = await downloadImage(fetchImpl, item.url, baseUrl, apiKey, config.headers, signal));
 	}
 	if (!base64 || !mimeType) {
 		return failedJob({
@@ -223,36 +273,47 @@ async function runGenerate(
 	return { id: randomUUID(), status: "succeeded", progress: 1, artifacts: [artifact] };
 }
 
-export function createOpenAiCompatibleImageProvider(
+export function createOpenAiCompatibleMultiModelImageProvider(
 	artifacts: MediaArtifactStore,
-	config: CustomImageProviderConfig,
+	config: OpenAiCompatibleMultiModelProviderConfig,
 	getApiKey: () => string | undefined,
 	fetchImpl: CustomImageFetch,
 ): MediaProviderRegistration {
-	const modes: MediaGenerationMode[] = [
-		...(config.supportsTextToImage ? (["text-to-image"] as const) : []),
-		...(config.supportsImageToImage ? (["image-to-image"] as const) : []),
+	const modelDescriptors = config.models
+		.map((model) => {
+			const modes: MediaGenerationMode[] = [
+				...(model.supportsTextToImage ? (["text-to-image"] as const) : []),
+				...(model.supportsImageToImage ? (["image-to-image"] as const) : []),
+			];
+			return {
+				id: model.id,
+				displayName: model.displayName,
+				sourceDisplayName: config.displayName,
+				modes,
+			};
+		})
+		.filter((model) => model.modes.length > 0);
+
+	const unionModes: MediaGenerationMode[] = [
+		...(modelDescriptors.some((model) => model.modes.includes("text-to-image")) ? (["text-to-image"] as const) : []),
+		...(modelDescriptors.some((model) => model.modes.includes("image-to-image"))
+			? (["image-to-image"] as const)
+			: []),
 	];
+
 	return {
 		descriptor: {
-			id: customImageProviderId(config.id),
+			id: config.providerId,
 			ownerId: "desktop-app",
-			displayName: config.name,
+			displayName: config.displayName,
 			protocolVersion: MEDIA_PROTOCOL_VERSION,
 			capabilities: [
 				{
 					operation: "generate",
 					kind: "image",
-					modes,
-					models: [
-						{
-							id: config.model,
-							displayName: config.model,
-							sourceDisplayName: config.name,
-							modes,
-						},
-					],
-					defaultModelId: config.model,
+					modes: unionModes,
+					models: modelDescriptors,
+					...(modelDescriptors[0] ? { defaultModelId: modelDescriptors[0].id } : {}),
 				},
 			],
 		},
@@ -260,15 +321,17 @@ export function createOpenAiCompatibleImageProvider(
 			if (input.operation !== "generate") {
 				return failedJob({
 					code: "operation-unsupported",
-					message: `${config.name} does not support ${input.operation}`,
+					message: `${config.displayName} does not support ${input.operation}`,
 					retryable: false,
 				});
 			}
 			const apiKey = getApiKey();
-			if (!apiKey) {
+			if (config.requireApiKey && !apiKey) {
 				return failedJob({
 					code: "unauthenticated",
-					message: `The API key for image service "${config.name}" is not available. Re-enter it in Settings → Agent → Images.`,
+					message:
+						config.missingApiKeyMessage ??
+						`The API key for image service "${config.displayName}" is not available. Re-enter it in Settings → Agent → Images.`,
 					retryable: false,
 				});
 			}
@@ -286,4 +349,31 @@ export function createOpenAiCompatibleImageProvider(
 			}
 		},
 	};
+}
+
+export function createOpenAiCompatibleImageProvider(
+	artifacts: MediaArtifactStore,
+	config: CustomImageProviderConfig,
+	getApiKey: () => string | undefined,
+	fetchImpl: CustomImageFetch,
+): MediaProviderRegistration {
+	return createOpenAiCompatibleMultiModelImageProvider(
+		artifacts,
+		{
+			providerId: customImageProviderId(config.id),
+			displayName: config.name,
+			baseUrl: config.baseUrl,
+			models: [
+				{
+					id: config.model,
+					displayName: config.model,
+					supportsTextToImage: config.supportsTextToImage,
+					supportsImageToImage: config.supportsImageToImage,
+				},
+			],
+			requireApiKey: true,
+		},
+		getApiKey,
+		fetchImpl,
+	);
 }

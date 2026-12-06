@@ -8,6 +8,7 @@ import { knowledgeHistoryTabDefinition } from "./knowledge-history-tab";
 import { planTabDefinition } from "./plan-tab";
 import { portsTabDefinition } from "./ports-tab";
 import { todoTabDefinition } from "./todo-tab";
+import { turnReviewTabDefinition } from "./turn-review-tab";
 import { workflowTabDefinition } from "./workflow-tab";
 
 /**
@@ -20,6 +21,7 @@ export const BUILTIN_ACTIVITY_TABS: readonly ActivityTabDefinition[] = [
 	browserTabDefinition,
 	planTabDefinition,
 	todoTabDefinition,
+	turnReviewTabDefinition,
 	portsTabDefinition,
 	backgroundTasksTabDefinition,
 	workflowTabDefinition,

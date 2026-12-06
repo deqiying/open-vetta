@@ -111,15 +111,15 @@ export interface PluginWorkspaceViewContribution {
 	/** Sort hint among this plugin's own views (ascending). Defaults to 0. */
 	navOrder?: number;
 	/**
-	 * Whether this view takes a sidebar entry. Defaults to `true`.
+	 * Whether this view participates in customizable sidebar pinning. Defaults to `true`.
 	 *
 	 * Pass `false` for a surface users open occasionally — a setup page, a
-	 * diagnostics console. It then lives only under Settings → More options,
-	 * where the host lists every off-sidebar view and opens it inside the
-	 * settings shell, so switching between such pages stays one click.
+	 * diagnostics console. The host groups it under the dedicated "Plugin settings"
+	 * section at the bottom of the sidebar's "More" popover (not pinnable) and
+	 * opens it on the standard full-page workspace route `/workspace/<pluginId>/<viewId>`.
 	 *
-	 * The sidebar is a scarce, user-curated space: a plugin that always claims a
-	 * slot pushes the entries someone actually uses into the overflow menu.
+	 * The top pinned region is a scarce, user-curated space: a plugin that only
+	 * offers occasional settings should stay out of it.
 	 */
 	sidebar?: boolean;
 }

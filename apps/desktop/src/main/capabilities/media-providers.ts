@@ -6,6 +6,9 @@ import { getAppLogger } from "../logger.js";
 import { CustomImageProviderManager } from "../media-generation/custom-image-provider-manager.js";
 import { MediaArtifactStore } from "../media-generation/media-artifact-store.js";
 import { MediaProviderRegistry } from "../media-generation/media-provider-registry.js";
+import { ModelConfigImageProviderBridge } from "../media-generation/model-config-image-provider-bridge.js";
+import { getDesktopModelCredentialStore } from "../models/model-credential-store.js";
+import { onDesktopModelSettingsChanged } from "../models/model-settings-host.js";
 
 const DOMAIN_MEDIA_PROVIDER_OWNER = "vetta.domain.media";
 
@@ -37,6 +40,14 @@ export function registerDesktopMediaProviders(
 	const providers = new MediaProviderRegistry(jobs, getAppLogger("media-generation"));
 	const artifacts = new MediaArtifactStore(artifactStore);
 	const customImageProviders = new CustomImageProviderManager(providers, artifacts, { fetch: electronFetch });
+	const modelConfigImageBridge = new ModelConfigImageProviderBridge(providers, artifacts, {
+		credentials: getDesktopModelCredentialStore(),
+		fetch: electronFetch,
+	});
+	modelConfigImageBridge.sync();
+	const unsubscribeModelSettings = onDesktopModelSettingsChanged(() => {
+		modelConfigImageBridge.sync();
+	});
 	desktopMediaRuntime = { providers, artifacts, customImageProviders };
 	const capabilityRegistration = registry.registerOwner(DOMAIN_MEDIA_PROVIDER_OWNER, [
 		bindCapability(DOMAIN_MEDIA_CAPABILITIES.LIST_PROVIDERS, {
@@ -49,7 +60,9 @@ export function registerDesktopMediaProviders(
 	return {
 		dispose: () => {
 			if (desktopMediaRuntime?.providers === providers) desktopMediaRuntime = undefined;
+			unsubscribeModelSettings();
 			capabilityRegistration.dispose();
+			modelConfigImageBridge.dispose();
 			customImageProviders.dispose();
 		},
 	};

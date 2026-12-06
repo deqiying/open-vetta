@@ -31,6 +31,7 @@ export function SelectField({
 }
 
 export function InputField({
+	id,
 	value,
 	onChange,
 	placeholder,
@@ -42,6 +43,7 @@ export function InputField({
 	"aria-label": ariaLabel,
 	className,
 }: {
+	id?: string;
 	value: string;
 	onChange: (v: string) => void;
 	placeholder?: string;
@@ -55,6 +57,7 @@ export function InputField({
 }): JSX.Element {
 	return (
 		<Input
+			id={id}
 			type={type}
 			value={value}
 			disabled={disabled}

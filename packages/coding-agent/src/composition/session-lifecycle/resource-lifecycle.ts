@@ -26,6 +26,7 @@ import type {
 } from "../../runtime-contracts/index.js";
 import { CODING_AGENT_LIFECYCLE_ISSUE_OBSERVATION } from "../../runtime-contracts/lifecycle-observability.js";
 import type { CodingAgentConversationContextOverlay } from "../../sessions/projection/conversation-context-overlay.js";
+import type { TurnFileChangesParticipant } from "../../sessions/turn-changes/turn-file-changes-participant.js";
 import type { CodingAgentSubagentRuntime } from "../subagent/runtime.js";
 import type { CodingToolsRuntimeComposition } from "../tool-surface/runtime-tools-composition.js";
 import type { CodingAgentTurnCapabilitySessionAssembly } from "../turn/capability-session-assembly.js";
@@ -78,6 +79,7 @@ export interface CodingAgentSessionResourceLifecycleOptions {
 	readonly memoryRuntime?: CodingAgentMemoryRolloverRuntime;
 	readonly memoryController?: CodingAgentMemoryController;
 	readonly sessionExtensions: SessionExtensionComposition;
+	readonly turnFileChangesParticipant?: TurnFileChangesParticipant;
 	readonly todoToolRegistration: CodingAgentRuntimeToolRegistration;
 	readonly todoEnabled: boolean;
 	readonly subagentRuntime?: CodingAgentSubagentRuntime;
@@ -204,6 +206,7 @@ function createResources(
 		capabilitySnapshotProvider: capabilitySession.snapshotProvider,
 		modelRuntime: options.modelRuntime,
 		sessionExtensions: options.sessionExtensions,
+		turnFileChangesParticipant: options.turnFileChangesParticipant,
 		contextRuntime: options.contextRuntime,
 		subagentRuntime: options.subagentRuntime,
 		executionRuntime: options.executionRuntime,

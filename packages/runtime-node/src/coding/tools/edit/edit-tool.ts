@@ -1,7 +1,9 @@
 import { constants } from "node:fs";
 import { access, readFile, writeFile } from "node:fs/promises";
 import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
-import { resolveExistingPath } from "../../shared/path-resolution.js";
+import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
+import { emitFileMutation } from "../../shared/file-mutation.js";
+import { resolveExistingPath, type ToolPathHost } from "../../shared/path-resolution.js";
 import { prepareBlockEdits } from "./block-edit.js";
 import { EDIT_TOOL_DESCRIPTION } from "./description.js";
 import type { EditOperations, EditToolDetails, EditToolOptions } from "./edit-contracts.js";
@@ -37,10 +39,13 @@ function assertNoStructuralRegression(before: string, after: string, displayPath
 
 async function executeBlockMode(
 	operations: EditOperations,
+	cwd: string,
 	absolutePath: string,
 	displayPath: string,
 	edits: NonNullable<EditToolInput["edits"]>,
 	signal: AbortSignal,
+	pathHost?: ToolPathHost,
+	onFileMutated?: CodingToolFileMutationListener,
 ): Promise<EditToolResult> {
 	if (edits.length === 0) throw new Error("edits array is empty — provide at least one block edit.");
 	try {
@@ -48,12 +53,22 @@ async function executeBlockMode(
 	} catch {
 		throw new Error(`File not found: ${displayPath}`);
 	}
-	const rawContent = (await operations.readFile(absolutePath)).toString("utf-8");
+	const rawBuffer = await operations.readFile(absolutePath);
+	const rawContent = rawBuffer.toString("utf-8");
 	if (signal.aborted) throw new Error("Operation aborted");
 	const edit = prepareBlockEdits(rawContent, displayPath, edits);
 	assertNoStructuralRegression(rawContent, edit.content, displayPath);
 	if (signal.aborted) throw new Error("Operation aborted");
 	await operations.writeFile(absolutePath, edit.content);
+	await emitFileMutation({
+		listener: onFileMutated,
+		toolName: "edit",
+		cwd,
+		absolutePath,
+		pathHost,
+		beforeBytes: rawBuffer,
+		afterBytes: Buffer.from(edit.content, "utf-8"),
+	});
 	return {
 		content: [{ type: "text", text: edit.receipt }],
 		details: edit.details,
@@ -62,12 +77,15 @@ async function executeBlockMode(
 
 function executeExactTextMode(
 	operations: EditOperations,
+	cwd: string,
 	absolutePath: string,
 	displayPath: string,
 	oldText: string,
 	newText: string,
 	replaceAll: boolean,
 	signal: AbortSignal,
+	pathHost?: ToolPathHost,
+	onFileMutated?: CodingToolFileMutationListener,
 ): Promise<EditToolResult> {
 	return new Promise((resolve, reject) => {
 		if (signal.aborted) {
@@ -92,12 +110,23 @@ function executeExactTextMode(
 					return;
 				}
 				if (aborted) return;
-				const rawContent = (await operations.readFile(absolutePath)).toString("utf-8");
+				const rawBuffer = await operations.readFile(absolutePath);
+				const rawContent = rawBuffer.toString("utf-8");
 				if (aborted) return;
 				const edit = prepareExactTextEdit(rawContent, oldText, newText, displayPath, replaceAll);
 				assertNoStructuralRegression(rawContent, edit.content, displayPath);
 				if (aborted) return;
 				await operations.writeFile(absolutePath, edit.content);
+				if (aborted) return;
+				await emitFileMutation({
+					listener: onFileMutated,
+					toolName: "edit",
+					cwd,
+					absolutePath,
+					pathHost,
+					beforeBytes: rawBuffer,
+					afterBytes: Buffer.from(edit.content, "utf-8"),
+				});
 				if (aborted) return;
 				signal.removeEventListener("abort", onAbort);
 				const diff = generateDiffString(edit.baseContent, edit.newContent);
@@ -146,7 +175,16 @@ export function createEditTool(cwd: string, options: EditToolOptions): RuntimeTo
 				);
 			}
 			if (edits !== undefined) {
-				return executeBlockMode(operations, absolutePath, path, edits, request.signal);
+				return executeBlockMode(
+					operations,
+					cwd,
+					absolutePath,
+					path,
+					edits,
+					request.signal,
+					options.pathHost,
+					options.onFileMutated,
+				);
 			}
 			if (oldText === undefined || newText === undefined) {
 				throw new Error(
@@ -155,12 +193,15 @@ export function createEditTool(cwd: string, options: EditToolOptions): RuntimeTo
 			}
 			return executeExactTextMode(
 				operations,
+				cwd,
 				absolutePath,
 				path,
 				oldText,
 				newText,
 				replaceAll === true,
 				request.signal,
+				options.pathHost,
+				options.onFileMutated,
 			);
 		},
 	};

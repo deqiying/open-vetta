@@ -1,10 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { SettingsPageShellView } from "@vetta-org/theme-ui/settings";
 import { SettingsAiAssist } from "../ai-assist";
+import { ModelsAiServicesSection } from "./ModelsAiServicesSection";
 import { ModelsDefaultModelSection } from "./ModelsDefaultModelSection";
 import { ModelTransportSettingsSection } from "./ModelTransportSettingsSection";
-import { ModelsProvidersSection } from "./ModelsProvidersSection";
-import { PresetProvidersSection } from "./PresetProvidersSection";
 import type { ModelTransportSettingsModel } from "./useModelTransportSettingsModel";
 import type { ModelsSettingsModel } from "./useModelsSettingsModel";
 
@@ -34,8 +33,7 @@ export function ModelsSettingsView({
 			{model.config && (
 				<>
 					<ModelsDefaultModelSection model={model} />
-					<PresetProvidersSection config={model.config} saveConfig={model.saveConfig} />
-					<ModelsProvidersSection model={model} />
+					<ModelsAiServicesSection config={model.config} model={model} />
 					<ModelTransportSettingsSection model={transport} />
 				</>
 			)}

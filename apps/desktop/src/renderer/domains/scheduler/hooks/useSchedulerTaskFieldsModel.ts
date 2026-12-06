@@ -1,5 +1,4 @@
-import { defaultConversationCwdAtom, projectsAtom, type SelectedSkill } from "@shared/store/atoms";
-import { useNavigate } from "@tanstack/react-router";
+import { defaultConversationCwdAtom, openSettingsModal, projectsAtom, type SelectedSkill } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,7 +56,6 @@ export function useSchedulerTaskFieldsModel({
 	showEnabled,
 }: UseSchedulerTaskFieldsModelOptions): SchedulerTaskFieldsModel {
 	const { t } = useTranslation("automation");
-	const navigate = useNavigate();
 	const projects = useAtomValue(projectsAtom);
 	const conversationCwd = useAtomValue(defaultConversationCwdAtom);
 	const [sessions, setSessions] = useState<readonly AutomationOption[]>([]);
@@ -158,13 +156,12 @@ export function useSchedulerTaskFieldsModel({
 				onChange({ ...value, schedule: defaultScheduleFor(kind, Date.now(), value.schedule) });
 			},
 			onOpenWebhookSettings: () => {
-				void navigate({ to: "/settings/$tab", params: { tab: "webhook" }, search: {} });
+				openSettingsModal({ tab: "webhook" });
 			},
 		};
 	}, [
 		conversationCwd,
 		namePlaceholder,
-		navigate,
 		onChange,
 		projects,
 		sessions,

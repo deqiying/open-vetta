@@ -30,6 +30,7 @@ import { createStorageApi } from "./apis/storage.js";
 import { createSystemApi } from "./apis/system.js";
 import { createTerminalApi } from "./apis/terminal.js";
 import { createThemesApi } from "./apis/themes.js";
+import { createTurnChangesApi } from "./apis/turn-changes.js";
 import { createUiZoomApi } from "./apis/ui-zoom.js";
 import { createWebhookApi } from "./apis/webhook.js";
 import { createHostAccessGate } from "./host-access.js";
@@ -63,6 +64,7 @@ const rawApi: Omit<DesktopApi, "hostAccess"> = {
 	...createPetApi(ipcRenderer),
 	...createConversationTagsApi(ipcRenderer),
 	...createSessionPinsApi(ipcRenderer),
+	...createTurnChangesApi(ipcRenderer),
 	...createProjectApi(ipcRenderer),
 	...createSshApi(ipcRenderer),
 	...createStorageApi(ipcRenderer),

@@ -1,6 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { type Static, Type } from "@sinclair/typebox";
 import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
+import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
+import { emitFileMutation } from "../../shared/file-mutation.js";
 import {
 	localToolPathHost,
 	resolveToCwd,
@@ -25,6 +27,11 @@ export type WriteToolInput = Static<typeof WriteToolInputSchema>;
 export interface WriteOperations {
 	readonly writeFile: (absolutePath: string, content: string) => Promise<void>;
 	readonly mkdir: (directory: string) => Promise<void>;
+	/**
+	 * Optional pre-write reader used only when an `onFileMutated` observer is attached.
+	 * Returns `null` when the target path does not yet exist.
+	 */
+	readonly tryReadFile?: (absolutePath: string) => Promise<Buffer | null>;
 }
 
 export interface WritePathPolicy {
@@ -36,11 +43,30 @@ export interface WriteToolOptions {
 	readonly pathPolicy: WritePathPolicy;
 	/** 路径在哪台机器上解析；缺省为本机。远端项目必须换掉，见 {@link ToolPathHost}。 */
 	readonly pathHost?: ToolPathHost;
+	/** Committed file-mutation observer; errors are isolated from tool results. */
+	readonly onFileMutated?: CodingToolFileMutationListener;
+}
+
+async function defaultTryReadFile(absolutePath: string): Promise<Buffer | null> {
+	try {
+		return await readFile(absolutePath);
+	} catch (error: unknown) {
+		if (
+			typeof error === "object" &&
+			error !== null &&
+			"code" in error &&
+			(error as { code?: unknown }).code === "ENOENT"
+		) {
+			return null;
+		}
+		return null;
+	}
 }
 
 const defaultWriteOperations: WriteOperations = {
 	writeFile: (path, content) => writeFile(path, content, "utf-8"),
 	mkdir: (directory) => mkdir(directory, { recursive: true }).then(() => {}),
+	tryReadFile: defaultTryReadFile,
 };
 
 export function createWriteTool(cwd: string, options: WriteToolOptions): RuntimeToolDefinition<WriteToolInput> {
@@ -74,11 +100,14 @@ export function createWriteTool(cwd: string, options: WriteToolOptions): Runtime
 			const notes = pathRetargeted ? [`[Auto-corrected output path: "${path}" -> "${absolutePath}"]`] : [];
 			return executeWrite({
 				operations,
+				cwd,
 				directory,
 				absolutePath,
 				content,
 				notes,
 				signal: request.signal,
+				pathHost,
+				onFileMutated: options.onFileMutated,
 			});
 		},
 	};
@@ -86,11 +115,14 @@ export function createWriteTool(cwd: string, options: WriteToolOptions): Runtime
 
 interface ExecuteWriteOptions {
 	readonly operations: WriteOperations;
+	readonly cwd: string;
 	readonly directory: string;
 	readonly absolutePath: string;
 	readonly content: string;
 	readonly notes: readonly string[];
 	readonly signal: AbortSignal;
+	readonly pathHost: ToolPathHost;
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 function executeWrite(options: ExecuteWriteOptions): Promise<{
@@ -111,9 +143,28 @@ function executeWrite(options: ExecuteWriteOptions): Promise<{
 
 		void (async () => {
 			try {
+				let beforeBytes: Uint8Array | null = null;
+				if (options.onFileMutated && options.operations.tryReadFile) {
+					try {
+						beforeBytes = await options.operations.tryReadFile(options.absolutePath);
+					} catch {
+						beforeBytes = null;
+					}
+					if (aborted) return;
+				}
 				await options.operations.mkdir(options.directory);
 				if (aborted) return;
 				await options.operations.writeFile(options.absolutePath, options.content);
+				if (aborted) return;
+				await emitFileMutation({
+					listener: options.onFileMutated,
+					toolName: "write",
+					cwd: options.cwd,
+					absolutePath: options.absolutePath,
+					pathHost: options.pathHost,
+					beforeBytes,
+					afterBytes: Buffer.from(options.content, "utf-8"),
+				});
 				if (aborted) return;
 				options.signal.removeEventListener("abort", onAbort);
 				resolve({

@@ -4,12 +4,15 @@ import { useModelOptions } from "@shared/components/ModelSelect";
 import {
 	activeSessionAtom,
 	automationSessionLinksAtom,
+	closeSettingsModal,
 	confirmDialogAtom,
 	defaultConversationCwdAtom,
 	openSessionFnRef,
+	openSettingsModal,
 	runningSessionPathsAtom,
+	settingsModalAtom,
 } from "@shared/store/atoms";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { formatFileSize as formatSize } from "@vetta-org/theme-ui/knowledge";
 import type { StorageSettingsViewProps, StorageTabView } from "@vetta-org/theme-ui/settings";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -56,9 +59,9 @@ export function useStorageSettingsModel(): StorageSettingsViewProps {
 	const { t, i18n } = useTranslation("settings");
 	const { t: tProject } = useTranslation("project");
 	const navigate = useNavigate();
-	const search = useSearch({ strict: false }) as { section?: string; h2?: string; nav?: string };
-	const targetSection = search.section ?? search.h2;
-	const target = `${targetSection ?? ""}:${search.nav ?? ""}`;
+	const settingsModal = useAtomValue(settingsModalAtom);
+	const targetSection = settingsModal.section;
+	const target = `${targetSection ?? ""}:${settingsModal.nav ?? ""}`;
 	const [handledTarget, setHandledTarget] = useState<string | null>(null);
 	const [tab, setTab] = useState<StorageTabView>("overview");
 	// 从设置搜索跳来时先切到所在标签页；渲染期间就切，外层才能找到并高亮目标分区。
@@ -232,7 +235,14 @@ export function useStorageSettingsModel(): StorageSettingsViewProps {
 			id,
 			label: t(`storage.groups.${id}`),
 			bytes: bytesOf(id),
-			...(id === "knowledge" ? { onOpen: () => void navigate({ to: "/knowledge" }) } : {}),
+			...(id === "knowledge"
+				? {
+						onOpen: () => {
+							closeSettingsModal();
+							void navigate({ to: "/knowledge" });
+						},
+					}
+				: {}),
 		}));
 		return {
 			totalBytes: contentBytes(scan),
@@ -374,11 +384,12 @@ export function useStorageSettingsModel(): StorageSettingsViewProps {
 		onReveal: (path) => void window.vetta.shell.showItemInFolder(`${scan?.home}/${path}`),
 		onAssist: () => {
 			if (!hasModel) {
-				void navigate({ to: "/settings/$tab", params: { tab: "models" }, search: {} });
+				openSettingsModal({ tab: "models" });
 			} else if (!conversationCwd) {
 				setError(t("aiAssist.error.noWorkspace"));
 			} else {
 				prefillStorageCleanupChat(conversationCwd);
+				closeSettingsModal();
 				void navigate({ to: "/new-session/$cwd", params: { cwd: encodeURIComponent(conversationCwd) } });
 			}
 		},

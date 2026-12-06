@@ -29,6 +29,7 @@ import {
 	lastActiveSessionAtom,
 	newSessionInputDraftKey,
 	type OpenSessionOptions,
+	openSettingsModal,
 	type Project,
 	pendingMessageEditAtom,
 	pendingSessionCreationAtom,
@@ -384,8 +385,7 @@ export function useSessionOpener(): SessionOpenerController {
 						sessionOpenFailureToast({
 							message,
 							t: (key) => i18n.t(key),
-							openModelSettings: () =>
-								void navigate({ to: "/settings/$tab", params: { tab: "models" }, search: {} }),
+							openModelSettings: () => openSettingsModal({ tab: "models" }),
 						}),
 					);
 				if (navigateBeforeCreate) {

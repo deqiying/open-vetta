@@ -6,6 +6,8 @@ import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { deselectModels, filterFetchedModels, selectModels, toggleModelSelection } from "./fetched-models";
+import { pinModelToTop, pinProviderToTop, reorderProviderModels, reorderProvidersMap } from "./model-ordering";
+import { headersRecordToRows, type ProviderHeaderRow, rowsToHeadersRecord } from "./provider-headers";
 import { recordSettingsUsage } from "./recordSettingsUsage";
 
 export type ProviderEntry = ModelsConfigData["providers"][string];
@@ -16,7 +18,7 @@ export interface ProviderFormState {
 	baseUrl: string;
 	apiKey: string;
 	api: string;
-	headers: string;
+	headers: ProviderHeaderRow[];
 	authHeader: boolean;
 }
 
@@ -28,6 +30,8 @@ export interface ModelFormState {
 	reasoningLevels: string[];
 	defaultReasoningLevel: string;
 	input: string[];
+	imageGenerationTextToImage: boolean;
+	imageGenerationImageToImage: boolean;
 	contextWindow: string;
 	maxTokens: string;
 }
@@ -85,6 +89,9 @@ export interface ModelsSettingsModel {
 	onCancelEditProvider: () => void;
 	onUpdateProvider: (oldName: string) => Promise<void>;
 	onDeleteProvider: (name: string) => Promise<void>;
+	onToggleProviderEnabled: (name: string, next: boolean) => Promise<void>;
+	onReorderProviders: (fromId: string, insertBeforeId: string | null) => Promise<void>;
+	onPinProvider: (providerId: string) => Promise<void>;
 	onCopyProviderApiKey: (name: string) => Promise<void>;
 	onToggleProvider: (name: string) => void;
 	onStartAddModel: (providerName: string) => void;
@@ -94,6 +101,8 @@ export interface ModelsSettingsModel {
 	onCancelEditModel: () => void;
 	onUpdateModel: (providerName: string, oldModelId: string) => Promise<void>;
 	onDeleteModel: (providerName: string, modelId: string) => Promise<void>;
+	onReorderModels: (providerName: string, fromModelId: string, insertBeforeModelId: string | null) => Promise<void>;
+	onPinModel: (providerName: string, modelId: string) => Promise<void>;
 	/** 点击「从接口拉取」：先同步打开抽屉，再拉取，不在点击处等待网络。 */
 	onStartFetchProviderModels: (providerName: string) => void;
 	onRetryFetchProviderModels: () => void;
@@ -152,7 +161,7 @@ export const emptyProvider: ProviderFormState = {
 	baseUrl: "",
 	apiKey: "",
 	api: "openai-completions",
-	headers: "",
+	headers: [],
 	authHeader: false,
 };
 
@@ -164,6 +173,8 @@ export const emptyModel: ModelFormState = {
 	reasoningLevels: [],
 	defaultReasoningLevel: "",
 	input: ["text"],
+	imageGenerationTextToImage: false,
+	imageGenerationImageToImage: false,
 	contextWindow: "",
 	maxTokens: "",
 };
@@ -198,7 +209,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 	}, []);
 
 	const providerFormToData = useCallback(() => {
-		const headers = parseHeadersString(providerForm.headers);
+		const headers = rowsToHeadersRecord(providerForm.headers);
 		return {
 			baseUrl: providerForm.baseUrl.trim() || undefined,
 			apiKey: providerForm.apiKey.trim() || undefined,
@@ -270,6 +281,46 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		[config, expandedProvider, saveConfig],
 	);
 
+	const handleToggleProviderEnabled = useCallback(
+		async (name: string, next: boolean) => {
+			if (!config) return;
+			const provider = config.providers[name];
+			if (!provider) return;
+			const { disabled: _disabled, ...rest } = provider;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[name]: next ? rest : { ...rest, disabled: true },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: next ? "enabled" : "disabled", target: "provider" });
+		},
+		[config, saveConfig],
+	);
+
+	const handleReorderProviders = useCallback(
+		async (fromId: string, insertBeforeId: string | null) => {
+			if (!config) return;
+			const nextProviders = reorderProvidersMap(config.providers, fromId, insertBeforeId);
+			if (!nextProviders) return;
+			await saveConfig({ ...config, providers: nextProviders });
+			recordSettingsUsage({ tab: "models", action: "updated", target: "provider", value: "reordered" });
+		},
+		[config, saveConfig],
+	);
+
+	const handlePinProvider = useCallback(
+		async (providerId: string) => {
+			if (!config) return;
+			const nextProviders = pinProviderToTop(config.providers, providerId);
+			if (!nextProviders) return;
+			await saveConfig({ ...config, providers: nextProviders });
+			recordSettingsUsage({ tab: "models", action: "updated", target: "provider", value: "pinned" });
+		},
+		[config, saveConfig],
+	);
+
 	/** 清空某服务商的全部模型；二次确认由「清空模型」按钮所在行负责，这里只执行。 */
 	const clearProviderModels = useCallback(
 		(name: string) => {
@@ -300,7 +351,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 				baseUrl: provider.baseUrl || "",
 				apiKey: "",
 				api: provider.api || "openai-completions",
-				headers: headersToString(provider.headers),
+				headers: headersRecordToRows(provider.headers),
 				authHeader: provider.authHeader ?? false,
 			});
 			setEditingProvider(name);
@@ -395,6 +446,44 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 				},
 			});
 			recordSettingsUsage({ tab: "models", action: "deleted", target: "model" });
+		},
+		[config, saveConfig],
+	);
+
+	const handleReorderModels = useCallback(
+		async (providerName: string, fromModelId: string, insertBeforeModelId: string | null) => {
+			if (!config) return;
+			const provider = config.providers[providerName];
+			if (!provider?.models?.length) return;
+			const nextModels = reorderProviderModels(provider.models, fromModelId, insertBeforeModelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[providerName]: { ...provider, models: nextModels },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: "updated", target: "model", value: "reordered" });
+		},
+		[config, saveConfig],
+	);
+
+	const handlePinModel = useCallback(
+		async (providerName: string, modelId: string) => {
+			if (!config) return;
+			const provider = config.providers[providerName];
+			if (!provider?.models?.length) return;
+			const nextModels = pinModelToTop(provider.models, modelId);
+			if (!nextModels) return;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[providerName]: { ...provider, models: nextModels },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: "updated", target: "model", value: "pinned" });
 		},
 		[config, saveConfig],
 	);
@@ -563,6 +652,9 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		},
 		onUpdateProvider: handleUpdateProvider,
 		onDeleteProvider: handleDeleteProvider,
+		onToggleProviderEnabled: handleToggleProviderEnabled,
+		onReorderProviders: handleReorderProviders,
+		onPinProvider: handlePinProvider,
 		onClearProviderModels: clearProviderModels,
 		onCopyProviderApiKey: handleCopyProviderApiKey,
 		onToggleProvider: (name: string) => setExpandedProvider(expandedProvider === name ? null : name),
@@ -584,6 +676,8 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		onChangeDefaultModel: handleChangeDefaultModel,
 		onUpdateModel: handleUpdateModel,
 		onDeleteModel: handleDeleteModel,
+		onReorderModels: handleReorderModels,
+		onPinModel: handlePinModel,
 		onStartFetchProviderModels: handleStartFetchProviderModels,
 		onRetryFetchProviderModels: handleRetryFetchProviderModels,
 		onFetchedModelsSearchChange: (query: string) =>
@@ -620,28 +714,6 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 	};
 }
 
-function parseHeadersString(value: string): Record<string, string> | undefined {
-	const lines = value
-		.trim()
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean);
-	if (lines.length === 0) return undefined;
-	return Object.fromEntries(
-		lines.map((line) => {
-			const idx = line.indexOf(":");
-			return idx > 0 ? [line.slice(0, idx).trim(), line.slice(idx + 1).trim()] : [line, ""];
-		}),
-	);
-}
-
-function headersToString(headers?: Record<string, string>): string {
-	if (!headers) return "";
-	return Object.entries(headers)
-		.map(([key, value]) => `${key}: ${value}`)
-		.join("\n");
-}
-
 function modelToForm(model: ModelEntry): ModelFormState {
 	return {
 		id: model.id,
@@ -651,6 +723,8 @@ function modelToForm(model: ModelEntry): ModelFormState {
 		reasoningLevels: model.reasoningLevels ?? [],
 		defaultReasoningLevel: model.defaultReasoningLevel ?? "",
 		input: model.input ?? ["text"],
+		imageGenerationTextToImage: model.imageGeneration?.textToImage ?? false,
+		imageGenerationImageToImage: model.imageGeneration?.imageToImage ?? false,
 		contextWindow: model.contextWindow != null ? String(model.contextWindow) : "",
 		maxTokens: model.maxTokens != null ? String(model.maxTokens) : "",
 	};
@@ -670,6 +744,12 @@ function formToModelDef(form: ModelFormState): ModelEntry {
 		}
 	}
 	if (form.input.length > 0) model.input = form.input;
+	if (form.imageGenerationTextToImage || form.imageGenerationImageToImage) {
+		model.imageGeneration = {
+			...(form.imageGenerationTextToImage ? { textToImage: true } : {}),
+			...(form.imageGenerationImageToImage ? { imageToImage: true } : {}),
+		};
+	}
 	const contextWindow = Number(form.contextWindow.trim());
 	if (contextWindow > 0) model.contextWindow = contextWindow;
 	const maxTokens = Number(form.maxTokens.trim());
@@ -692,5 +772,11 @@ function fetchedModelToDefinition(model: FetchedProviderModel): ModelEntry {
 	if (model.reasoningLevels?.length) definition.reasoningLevels = [...model.reasoningLevels];
 	if (model.contextWindow) definition.contextWindow = model.contextWindow;
 	if (model.maxTokens) definition.maxTokens = model.maxTokens;
+	if (model.imageGeneration?.textToImage || model.imageGeneration?.imageToImage) {
+		definition.imageGeneration = {
+			...(model.imageGeneration.textToImage ? { textToImage: true } : {}),
+			...(model.imageGeneration.imageToImage ? { imageToImage: true } : {}),
+		};
+	}
 	return definition;
 }

@@ -25,6 +25,8 @@ export interface SidebarNavigationProps {
 	items: readonly SidebarNavItem[];
 	moreActive?: boolean;
 	moreItems?: readonly SidebarNavItem[];
+	/** 底部插件配置分组（`sidebar: false` 插件页，不可拖拽、不可置顶）。 */
+	pluginItems?: readonly SidebarNavItem[];
 	moreLabel?: string;
 	moreOpen?: boolean;
 	/** 「更多」自定义面板文案；缺省时退化为不带自定义能力的旧列表。 */
@@ -50,6 +52,7 @@ export function SidebarNavigation({
 	items,
 	moreActive = false,
 	moreItems = [],
+	pluginItems = [],
 	moreLabel = "",
 	moreOpen = false,
 	navCustomizeLabels,
@@ -64,9 +67,9 @@ export function SidebarNavigation({
 	setMoreButtonRef,
 }: SidebarNavigationProps): JSX.Element {
 	const ThemeNavItemButton = useThemeComponent("sidebar.navItem", SidebarNavItemButton);
-	const hasMore = moreItems.length > 0;
-	// 收纳项为当前路由时，触发器展示该项 label/icon；否则回落「更多」。
-	const activeMoreItem = moreItems.find((item) => item.active);
+	const hasMore = moreItems.length > 0 || pluginItems.length > 0;
+	// 收纳项（含插件配置分组）为当前路由时，触发器展示该项 label/icon；否则回落「更多」。
+	const activeMoreItem = moreItems.find((item) => item.active) ?? pluginItems.find((item) => item.active);
 	const triggerLabel = activeMoreItem?.label ?? moreLabel;
 	const triggerIcon = activeMoreItem?.icon ?? "icon-[solar--alt-arrow-down-linear]";
 	// 未展开且未选中收纳项时，icon/label 降到 50% 透明度，弱化次要入口。
@@ -189,6 +192,7 @@ export function SidebarNavigation({
 								drag={drag}
 								labels={navCustomizeLabels}
 								moreItems={moreItems}
+								pluginItems={pluginItems}
 								pinnedItems={items}
 								onItemClick={(item) => {
 									onItemClick(item);
@@ -200,29 +204,58 @@ export function SidebarNavigation({
 								onReset={onResetNavLayout ?? noop}
 							/>
 						) : (
-							moreItems.map((item) => (
-								<button
-									key={item.key}
-									type="button"
-									title={item.title ?? item.label}
+							<div className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto">
+								{moreItems.map((item) => (
+									<button
+										key={item.key}
+										type="button"
+										title={item.title ?? item.label}
 										onClick={() => {
 											onItemClick(item);
 											onMoreOpenChange?.(false);
 										}}
 										onFocus={() => onItemIntent?.(item)}
 										onMouseEnter={() => onItemIntent?.(item)}
-									className={cn(
-										"flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px]",
-										item.active
-											? "bg-accent font-semibold text-foreground"
-											: "text-foreground hover:bg-accent/50",
-									)}
-								>
-									<SidebarNavIcon icon={item.icon} iconUrl={item.iconUrl} />
-									<span className="truncate">{item.label}</span>
-									{item.badge && <SidebarNavBadgeView badge={item.badge} />}
-								</button>
-							))
+										className={cn(
+											"flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px]",
+											item.active
+												? "bg-accent font-semibold text-foreground"
+												: "text-foreground hover:bg-accent/50",
+										)}
+									>
+										<SidebarNavIcon icon={item.icon} iconUrl={item.iconUrl} />
+										<span className="truncate">{item.label}</span>
+										{item.badge && <SidebarNavBadgeView badge={item.badge} />}
+									</button>
+								))}
+								{pluginItems.length > 0 && (
+									<div className={cn(moreItems.length > 0 && "mt-1 border-t border-border/50 pt-1.5")}>
+										{pluginItems.map((item) => (
+											<button
+												key={item.key}
+												type="button"
+												title={item.title ?? item.label}
+												onClick={() => {
+													onItemClick(item);
+													onMoreOpenChange?.(false);
+												}}
+												onFocus={() => onItemIntent?.(item)}
+												onMouseEnter={() => onItemIntent?.(item)}
+												className={cn(
+													"flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px]",
+													item.active
+														? "bg-accent font-semibold text-foreground"
+														: "text-foreground hover:bg-accent/50",
+												)}
+											>
+												<SidebarNavIcon icon={item.icon} iconUrl={item.iconUrl} />
+												<span className="truncate">{item.label}</span>
+												{item.badge && <SidebarNavBadgeView badge={item.badge} />}
+											</button>
+										))}
+									</div>
+								)}
+							</div>
 						)}
 					</PopoverContent>
 				</Popover>

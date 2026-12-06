@@ -318,12 +318,25 @@ describe("affected package selection", () => {
 		);
 	});
 
-	it("runs Runtime and Desktop tests when those packages change", () => {
+	it("runs Runtime, Desktop, and plugin-sdk tests when those packages change", () => {
 		expect(createChangedTestPlan(["packages/runtime-core/src/index.ts"]).targets).toMatchObject([
 			{ key: "runtime-core", relatedSources: ["src/index.ts"] },
 		]);
 		expect(createChangedTestPlan(["apps/desktop/src/main/window-manager.ts"]).targets).toMatchObject([
 			{ key: "desktop", relatedSources: ["src/main/window-manager.ts"] },
+		]);
+		const pluginSdkPlan = createChangedTestPlan([
+			"packages/plugins/plugin-sdk/src/ai.ts",
+			"packages/plugins/plugin-sdk/src/model-picker.ts",
+			"packages/plugins/plugin-sdk/test/model-picker.test.ts",
+		]);
+		expect(pluginSdkPlan.selectionErrors).toEqual([]);
+		expect(pluginSdkPlan.targets).toMatchObject([
+			{
+				key: "plugin-sdk",
+				directTests: ["test/model-picker.test.ts"],
+				relatedSources: ["src/ai.ts", "src/model-picker.ts"],
+			},
 		]);
 	});
 
@@ -413,6 +426,34 @@ describe("affected package selection", () => {
 
 		expect(changedLockfileWorkspaceKeys(before, formattingOnly, workspaces)).toEqual([]);
 		expect(changedLockfileWorkspaceKeys(before, rootToolOnly, workspaces)).toEqual([]);
+	});
+
+	it("ignores pure hoisting key moves when the resolved package entry is unchanged", () => {
+		const before = `{
+			"lockfileVersion": 1,
+			"workspaces": {
+				"": { "name": "root" },
+				"packages/alpha": { "name": "@test/alpha", "dependencies": { "outer": "^1.0.0" } }
+			},
+			"packages": {
+				"outer": ["outer@1.0.0", "outer.tgz", { "dependencies": { "inner": "^1.0.0" } }, "hash-outer"],
+				"inner": ["inner@1.0.0", "inner.tgz", {}, "hash-inner"]
+			}
+		}`;
+		const rehosted = `{
+			"lockfileVersion": 1,
+			"workspaces": {
+				"": { "name": "root" },
+				"packages/alpha": { "name": "@test/alpha", "dependencies": { "outer": "^1.0.0" } }
+			},
+			"packages": {
+				"outer": ["outer@1.0.0", "outer.tgz", { "dependencies": { "inner": "^1.0.0" } }, "hash-outer"],
+				"outer/inner": ["inner@1.0.0", "inner.tgz", {}, "hash-inner"]
+			}
+		}`;
+		const workspaces = [{ key: "alpha", dir: "packages/alpha", name: "@test/alpha" }];
+
+		expect(changedLockfileWorkspaceImpacts(before, rehosted, workspaces)).toEqual([]);
 	});
 
 	it("fails lockfile impact analysis instead of degrading to every package", () => {
@@ -514,6 +555,115 @@ describe("affected package selection", () => {
 					"src/renderer/domains/conversation/connectors/team/TeamModelSelector.test.tsx",
 				],
 				relatedSources: [],
+			},
+		]);
+	});
+
+	it("accepts deleted files when covered by valid explicit regression test mappings", () => {
+		const plan = createImpactTestPlan([
+			"packages/runtime-node/src/coding/shared/anchors.ts",
+			"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSection.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSectionView.tsx",
+			"packages/plugins/presets/git/src/components/TurnReviewView.tsx",
+			"packages/plugins/presets/git/test/turnReview.test.ts",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/main/turn-changes/turn-changes-service.test.ts",
+					"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+					"src/renderer/domains/settings/components/ModelsSettingsView.test.tsx",
+					"src/renderer/domains/settings/components/usePresetProvidersSectionModel.test.tsx",
+					"src/renderer/domains/turn-review/components/TurnReview.test.tsx",
+					"src/renderer/domains/turn-review/services/turn-review-services.test.ts",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "runtime-node",
+				directTests: ["test/coding-suite/shared/numbered-lines.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
+	it("maps deleted ExtensionsSettings files and shared sidebar/settings views (ADR-0167) to desktop tests", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettings.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.test.tsx",
+			"apps/desktop/src/renderer/domains/settings/components/useExtensionsSettingsModel.ts",
+			"packages/theme-sdk/src/sidebar/types.ts",
+			"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+			"packages/theme-ui/src/sidebar/DefaultSidebar.tsx",
+			"packages/theme-ui/src/sidebar/SidebarNavMorePanel.tsx",
+			"packages/theme-ui/src/sidebar/SidebarNavigation.tsx",
+			"packages/plugins/plugin-sdk/src/ui.ts",
+			"packages/plugins/presets/browser/src/index.tsx",
+			"packages/plugins/presets/git/src/index.tsx",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+					"src/renderer/domains/project/components/sidebar/SidebarNavigationIndicator.test.tsx",
+					"src/renderer/domains/settings/components/SettingsSidebar.test.tsx",
+					"src/renderer/domains/settings/registry.test.ts",
+					"src/renderer/initialize-hosted-routes.test.ts",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "plugin-sdk",
+				directTests: ["test/manual-coverage.test.ts", "test/public-api.test.ts"],
+				relatedSources: [],
+			},
+			{
+				key: "presets/browser",
+				directTests: ["test/browser-console.test.tsx", "test/manifest-permissions.test.ts"],
+				relatedSources: [],
+			},
+			{
+				key: "presets/git",
+				directTests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
+	it("maps shared theme-ui model settings views and runtime-ssh sources to targeted tests", () => {
+		const plan = createImpactTestPlan([
+			"packages/theme-ui/src/settings/AddAiServiceDialogView.tsx",
+			"packages/theme-ui/src/settings/ModelsProviderFormView.tsx",
+			"packages/theme-ui/src/settings/ModelsProvidersSectionView.tsx",
+			"packages/theme-ui/src/settings/PresetProviderModelsListView.tsx",
+			"packages/theme-ui/src/settings/PresetProviderRowView.tsx",
+			"packages/theme-ui/src/settings/SettingsFormFields.tsx",
+			"packages/runtime-ssh/src/ssh-file-operations.ts",
+			"packages/runtime-ssh/src/ssh-tool-environment.ts",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+					"src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx",
+					"src/renderer/domains/settings/components/ModelsModelDialog.test.tsx",
+					"src/renderer/domains/settings/components/ModelsProviderDialog.test.tsx",
+					"src/renderer/domains/settings/components/PresetProviderModelsList.test.tsx",
+					"src/renderer/domains/settings/components/PresetProviderRow.test.tsx",
+				],
+				relatedSources: [],
+			},
+			{
+				key: "runtime-ssh",
+				directTests: [],
+				relatedSources: ["src/ssh-file-operations.ts", "src/ssh-tool-environment.ts"],
 			},
 		]);
 	});

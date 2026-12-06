@@ -9,6 +9,7 @@ import {
 	knowledgeLoadingAtom,
 	knowledgeNavTargetAtom,
 	knowledgeViewModeAtom,
+	openSettingsModal,
 	refreshKnowledgeBasesAtom,
 	type SessionInfo,
 } from "@shared/store/atoms";
@@ -89,8 +90,8 @@ export function useKnowledgeBasePageModel() {
 	}, [confirm, navigate, setActivityPanelOpen, t]);
 
 	const openKnowledgeSettings = useCallback(() => {
-		void navigate({ to: "/settings/$tab", params: { tab: "knowledge" } });
-	}, [navigate]);
+		openSettingsModal({ tab: "knowledge" });
+	}, []);
 
 	const openAllKnowledgeBases = useCallback(() => {
 		void navigate({ to: "/knowledge/all" });

@@ -1,3 +1,4 @@
+import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
 import type { ToolPathHost } from "../../shared/path-resolution.js";
 export interface EditToolDetails {
 	readonly diff: string;
@@ -20,4 +21,6 @@ export interface EditToolOptions {
 	readonly pathPolicy: EditPathPolicy;
 	/** 路径在哪台机器上解析；缺省为本机。远端项目必须换掉，见 {@link ToolPathHost}。 */
 	readonly pathHost?: ToolPathHost;
+	/** Committed file-mutation observer; errors are isolated from tool results. */
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }

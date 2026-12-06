@@ -1,5 +1,5 @@
 import { DEFAULT_THEME_ID, resolveThemeId } from "@shared/theme/themes";
-import { atom } from "jotai";
+import { atom, getDefaultStore } from "jotai";
 import type { ReactNode } from "react";
 import {
 	type AppLanguage,
@@ -52,7 +52,7 @@ export const pageHeaderTitleHiddenAtom = atom<boolean>(false);
  */
 export const pageHeaderImmersiveAtom = atom<boolean>(false);
 
-// ─── Settings page ───
+// ─── Settings modal ───
 
 export type SettingsTab =
 	| "usage"
@@ -76,6 +76,80 @@ export type SettingsTab =
 	| "pet"
 	| "remote"
 	| "sshHosts";
+
+export type ActiveSettingsTab = Exclude<SettingsTab, "mcp" | "extensions">;
+
+const ACTIVE_SETTINGS_TAB_SET: ReadonlySet<string> = new Set<ActiveSettingsTab>([
+	"usage",
+	"general",
+	"launcher",
+	"appearance",
+	"models",
+	"environment",
+	"storage",
+	"permissions",
+	"im",
+	"webhook",
+	"shortcuts",
+	"appshot",
+	"spaces",
+	"archive",
+	"context",
+	"knowledge",
+	"pet",
+	"remote",
+	"sshHosts",
+]);
+
+export function normalizeActiveSettingsTab(tab?: string | null): ActiveSettingsTab {
+	return tab && ACTIVE_SETTINGS_TAB_SET.has(tab) ? (tab as ActiveSettingsTab) : "general";
+}
+
+export interface SettingsModalState {
+	readonly open: boolean;
+	readonly tab: ActiveSettingsTab;
+	readonly section?: string;
+	readonly nav?: string;
+}
+
+export interface OpenSettingsModalOptions {
+	readonly tab?: SettingsTab | string;
+	readonly section?: string;
+	readonly nav?: string;
+}
+
+export const settingsModalAtom = atom<SettingsModalState>({
+	open: false,
+	tab: "general",
+});
+
+export function openSettingsModal(options?: OpenSettingsModalOptions): void {
+	const store = getDefaultStore();
+	const current = store.get(settingsModalAtom);
+	const nextTab = options?.tab !== undefined ? normalizeActiveSettingsTab(options.tab) : current.tab;
+	store.set(settingsModalAtom, {
+		open: true,
+		tab: nextTab,
+		...(options?.section ? { section: options.section } : {}),
+		...(options?.nav ? { nav: options.nav } : options?.section ? { nav: String(Date.now()) } : {}),
+	});
+}
+
+export function selectSettingsModalTab(tab: ActiveSettingsTab): void {
+	const store = getDefaultStore();
+	store.set(settingsModalAtom, (prev) => ({
+		...prev,
+		open: true,
+		tab,
+		section: undefined,
+		nav: undefined,
+	}));
+}
+
+export function closeSettingsModal(): void {
+	const store = getDefaultStore();
+	store.set(settingsModalAtom, (prev) => (prev.open ? { open: false, tab: prev.tab } : prev));
+}
 
 // ─── Theme ───
 

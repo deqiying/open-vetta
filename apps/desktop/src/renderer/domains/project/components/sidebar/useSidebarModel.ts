@@ -1,5 +1,13 @@
 import { desktopHostedRouteService } from "@shared/hosted-routes/hosted-route-service";
-import { pluginWorkspaceViewsAtom, SIDEBAR_WIDTH_STORAGE_KEY, sidebarWidthAtom } from "@shared/store/atoms";
+import {
+	closeSettingsModal,
+	openSettingsModal,
+	pluginWorkspaceViewsAtom,
+	type SettingsModalState,
+	SIDEBAR_WIDTH_STORAGE_KEY,
+	settingsModalAtom,
+	sidebarWidthAtom,
+} from "@shared/store/atoms";
 import { useMatches, useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue } from "jotai";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +24,6 @@ import { useNewChatNavigation } from "../../hooks/useNewChatNavigation";
 import { toSidebarNavBadge } from "./sidebar-nav-badge";
 import {
 	canPinMore as canPinMoreKeys,
-	EXTENSIONS_NAV_KEY,
 	migrateSidebarNavLayout,
 	moveNavKeyToRegion,
 	NEW_SESSION_NAV_KEY,
@@ -94,12 +101,6 @@ const BUILTIN_NAV_ITEMS = [
 		labelKey: "sidebar.nav.appearance",
 		icon: "icon-[solar--palette-linear]",
 	},
-	{
-		type: "route",
-		settingsTab: "extensions" as const,
-		labelKey: "sidebar.nav.extensions",
-		icon: "icon-[solar--menu-dots-circle-linear]",
-	},
 ] as const;
 
 /**
@@ -168,6 +169,7 @@ function toNavItem(
 	item: (typeof BUILTIN_NAV_ITEMS)[number],
 	label: string,
 	currentPath: string,
+	settingsModal: SettingsModalState,
 	badge?: SidebarNavBadge,
 ): SidebarNavItem {
 	if ("settingsTab" in item) {
@@ -179,9 +181,7 @@ function toNavItem(
 			label,
 			labelKey: item.labelKey,
 			icon: item.icon,
-			active: currentPath === key,
-			// 「更多选项」锁在收纳区末位：不拖动、不置顶（见 sidebar-nav-layout.ts）。
-			...(key === EXTENSIONS_NAV_KEY ? { locked: true } : {}),
+			active: settingsModal.open && settingsModal.tab === item.settingsTab,
 		};
 	}
 	if (item.type === "new-session") {
@@ -257,6 +257,7 @@ export function useSidebarModel({
 	}, []);
 	// Resolve i18n in the model layer so theme-ui nav item stays props-driven.
 	const workspaceViews = useAtomValue(pluginWorkspaceViewsAtom);
+	const settingsModal = useAtomValue(settingsModalAtom);
 	const resolvePluginText = usePluginTextResolver();
 	/** 全部可用导航项（内置 + 插件工作区视图），按 key 索引；布局只存 key。 */
 	const navCatalog: SidebarNavItem[] = useMemo(
@@ -266,10 +267,11 @@ export function useSidebarModel({
 					item,
 					t(item.labelKey),
 					currentPath,
+					settingsModal,
 					"badgeKey" in item ? { kind: "text", text: t(item.badgeKey) } : undefined,
 				),
 			),
-			// sidebar:false 的视图不占导航位，只在「设置 → 更多选项」里出现。
+			// sidebar:false 的视图不进入可自定义置顶/收纳目录，单独展示在「更多」底部的「插件配置」分组。
 			...sortWorkspaceViews(workspaceViews.filter((view) => view.sidebar)).map((view) =>
 				toWorkspaceNavItem(
 					view,
@@ -284,7 +286,7 @@ export function useSidebarModel({
 				),
 			),
 		],
-		[currentPath, resolvePluginText, t, workspaceViews],
+		[currentPath, resolvePluginText, settingsModal, t, workspaceViews],
 	);
 
 	const [storedLayout, setStoredLayout] = useState<SidebarNavLayout>(loadStoredNavLayout);
@@ -320,6 +322,23 @@ export function useSidebarModel({
 				.map((item) => ({ ...item, pinned: false })),
 		[itemsByKey, resolvedLayout],
 	);
+	const pluginNavItems: SidebarNavItem[] = useMemo(
+		() =>
+			sortWorkspaceViews(workspaceViews.filter((view) => !view.sidebar)).map((view) =>
+				toWorkspaceNavItem(
+					view,
+					resolvePluginText(view.pluginId, view.label),
+					view.pluginName,
+					currentPath,
+					toSidebarNavBadge(
+						view.badge,
+						(raw) => resolvePluginText(view.pluginId, raw),
+						t("sidebar.nav.betaBadge"),
+					),
+				),
+			),
+		[currentPath, resolvePluginText, t, workspaceViews],
+	);
 
 	const pinNavItem = useCallback(
 		(key: string) => commitLayout(pinNavKey(resolvedLayout, key)),
@@ -347,9 +366,10 @@ export function useSidebarModel({
 	}, []);
 
 	const moreLabel = t("sidebar.nav.more");
-	const moreActive = moreNavItems.some((item) => item.active);
+	const moreActive = moreNavItems.some((item) => item.active) || pluginNavItems.some((item) => item.active);
 	// 收纳项切换时触发器 label 变宽，需重测指示条。
-	const activeMoreKey = moreNavItems.find((item) => item.active)?.key;
+	const activeMoreKey =
+		moreNavItems.find((item) => item.active)?.key ?? pluginNavItems.find((item) => item.active)?.key;
 	const activeNavIndex = navItems.findIndex((item) => item.active);
 
 	useLayoutEffect(() => {
@@ -399,8 +419,8 @@ export function useSidebarModel({
 	}, []);
 
 	const openClawSettings = useCallback(() => {
-		void navigate({ to: "/settings/$tab", params: { tab: "im" } });
-	}, [navigate]);
+		openSettingsModal({ tab: "im" });
+	}, []);
 
 	/**
 	 * 拖宽度：把实时宽度直接写到左栏占位与面板这两个元素上，不进 React。
@@ -448,6 +468,11 @@ export function useSidebarModel({
 	}, []);
 	const openNavItem = useCallback(
 		(item: SidebarNavItem) => {
+			if (item.settingsTab) {
+				openSettingsModal({ tab: item.settingsTab });
+				return;
+			}
+			closeSettingsModal();
 			if (item.type === "new-session") {
 				onNewChat();
 				return;
@@ -456,10 +481,6 @@ export function useSidebarModel({
 				void desktopHostedRouteService.open(
 					pluginWorkspaceRoute(item.workspaceView.pluginId, item.workspaceView.viewId),
 				);
-				return;
-			}
-			if (item.settingsTab) {
-				void navigate({ to: "/settings/$tab", params: { tab: item.settingsTab } });
 				return;
 			}
 			if (item.path) void navigate({ to: item.path });
@@ -474,6 +495,7 @@ export function useSidebarModel({
 		filter: "all",
 		navItems,
 		moreNavItems,
+		pluginNavItems,
 		moreLabel,
 		moreOpen,
 		moreActive,

@@ -1,3 +1,8 @@
+export interface ModelImageGenerationCapabilities {
+	textToImage?: boolean;
+	imageToImage?: boolean;
+}
+
 export interface ModelsConfigData {
 	/** Default model identifier: "provider/modelId" */
 	defaultModel?: string;
@@ -39,6 +44,8 @@ export interface ModelsConfigData {
 				reasoningLevels?: string[];
 				defaultReasoningLevel?: string;
 				input?: string[];
+				/** 生图能力标记：勾选后该模型会注册到媒体生成服务，可在「Agent 配置 → 图片」中选用。 */
+				imageGeneration?: ModelImageGenerationCapabilities;
 				contextWindow?: number;
 				maxTokens?: number;
 				/** 价格($/百万 tokens):input=输入未命中, cacheRead=输入命中, output=输出, cacheWrite=缓存写入。 */
@@ -62,6 +69,8 @@ export interface FetchedProviderModel {
 	/** 最大输出（tokens）。 */
 	maxTokens?: number;
 	vision?: boolean;
+	/** models.dev 目录声明支持图片输出时的生图能力建议。 */
+	imageGeneration?: ModelImageGenerationCapabilities;
 	reasoning?: boolean;
 	/** 上游声明的思考档位；拿不到时由 API 类型内置预设兜底。 */
 	reasoningLevels?: string[];
@@ -81,6 +90,7 @@ export interface ModelCatalogMeta {
 	contextWindow?: number;
 	maxTokens?: number;
 	vision?: boolean;
+	imageGeneration?: ModelImageGenerationCapabilities;
 }
 
 export interface RemoteProvidersResult {

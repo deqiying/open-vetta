@@ -14,6 +14,7 @@ import {
 	retryProgressAtom,
 	subagentsBySessionAtom,
 	todoItemsBySessionAtom,
+	upsertLiveTurnChangesAtom,
 } from "@shared/store/atoms";
 import {
 	getQueueForSession,
@@ -32,7 +33,12 @@ import {
 	readCodingAgentSubagentsObservation,
 	readCodingAgentTodoObservation,
 } from "@vetta/coding-agent/session-extensions";
-import type { SessionEvent } from "@vetta/runtime-core";
+import {
+	parseTurnFileChangesData,
+	type SessionEvent,
+	TURN_FILE_CHANGES_EXTENSION_EVENT,
+	TURN_FILE_CHANGES_EXTENSION_ID,
+} from "@vetta/runtime-core";
 import { getDefaultStore, useSetAtom } from "jotai";
 import { type MutableRefObject, useCallback } from "react";
 import { toChatErrorDetails, turnStatsCache } from "../services/chat-service";
@@ -72,6 +78,7 @@ export function useSessionStateEvents({ activeSessionRef, syncDurableHistory }: 
 	const setTodoItems = useSetAtom(todoItemsBySessionAtom);
 	const setPlanModeStates = useSetAtom(planModeStateBySessionAtom);
 	const setGoalStates = useSetAtom(goalStateBySessionAtom);
+	const upsertLiveTurnChanges = useSetAtom(upsertLiveTurnChangesAtom);
 
 	const applyExtensionEvent = useCallback(
 		(runtimeId: string, event: Extract<SessionEvent, { readonly type: "session.extension" }>) => {
@@ -110,10 +117,26 @@ export function useSessionStateEvents({ activeSessionRef, syncDurableHistory }: 
 				});
 				return;
 			}
+			if (
+				event.extensionId === TURN_FILE_CHANGES_EXTENSION_ID &&
+				event.event === TURN_FILE_CHANGES_EXTENSION_EVENT
+			) {
+				const record = parseTurnFileChangesData(event.payload);
+				if (record) upsertLiveTurnChanges({ runtimeId, record });
+				return;
+			}
 			const todoItems = readCodingAgentTodoObservation(event);
 			if (todoItems) setTodoItems((previous) => withSessionEntry(previous, runtimeId, todoItems));
 		},
-		[setBackgroundTasks, setGoalStates, setIsReloadingMcp, setPlanModeStates, setSubagents, setTodoItems],
+		[
+			setBackgroundTasks,
+			setGoalStates,
+			setIsReloadingMcp,
+			setPlanModeStates,
+			setSubagents,
+			setTodoItems,
+			upsertLiveTurnChanges,
+		],
 	);
 
 	return useCallback(

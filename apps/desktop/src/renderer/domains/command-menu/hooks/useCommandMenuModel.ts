@@ -5,9 +5,11 @@ import { isMac, isWindows } from "@shared/lib/platform";
 import { getEffectiveShortcut, loadShortcutBindings } from "@shared/lib/shortcuts";
 import { useShortcutScope } from "@shared/shortcuts";
 import {
+	closeSettingsModal,
 	commandMenuOpenAtom,
 	defaultConversationCwdAtom,
 	defaultImConversationCwdAtom,
+	openSettingsModal,
 	pluginWorkspaceViewsAtom,
 	projectsAtom,
 	type SessionExecutionMode,
@@ -509,13 +511,13 @@ export function useCommandMenuModel({ onOpenSession }: UseCommandMenuModelArgs):
 					return true;
 				}
 				case "openSettingsSection":
-					void navigate({
-						to: "/settings/$tab",
-						params: { tab: action.tab },
-						search: { section: action.section },
+					openSettingsModal({
+						tab: action.tab,
+						section: action.section,
 					});
 					return true;
 				case "openAbilities":
+					closeSettingsModal();
 					void navigate({
 						to: "/abilities",
 						search: {
@@ -525,6 +527,7 @@ export function useCommandMenuModel({ onOpenSession }: UseCommandMenuModelArgs):
 					});
 					return true;
 				case "openWorkspaceView":
+					closeSettingsModal();
 					void navigate({
 						to: PLUGIN_HOSTED_ROUTE_PATH,
 						params: { pluginId: action.pluginId, viewId: action.viewId },

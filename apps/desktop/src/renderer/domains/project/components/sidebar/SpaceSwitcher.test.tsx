@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { pendingInteractionPathsAtom } from "@shared/store/pending-interactions-atoms";
 import { runningSessionPathsAtom } from "@shared/store/running-sessions-atoms";
-import { sessionsMapAtom } from "@shared/store/atoms";
+import { closeSettingsModal, sessionsMapAtom, settingsModalAtom } from "@shared/store/atoms";
 import { INITIAL_SPACES, spacesAtom } from "@shared/store/spaces";
 import project from "@/shared/i18n/locales/en/project.json";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
-import { createStore, Provider } from "jotai";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpaceEditorDialog } from "../SpaceEditorDialog";
@@ -140,7 +140,7 @@ describe("SpaceSwitcher 新建工作空间", () => {
 		expect(add.innerHTML).not.toContain("add-circle");
 	});
 
-	it("溢出时列表底部的设置按钮仍然跳到工作空间设置", async () => {
+	it("溢出时列表底部的设置按钮打开工作空间设置弹窗", async () => {
 		const user = userEvent.setup();
 		const { group } = renderSwitcher(2, 68);
 
@@ -148,7 +148,8 @@ describe("SpaceSwitcher 新建工作空间", () => {
 		const popover = await screen.findByRole("dialog");
 		await user.click(within(popover).getByRole("button", { name: "Workspace settings" }));
 
-		expect(navigate).toHaveBeenLastCalledWith({ to: "/settings/$tab", params: { tab: "spaces" } });
+		expect(getDefaultStore().get(settingsModalAtom)).toMatchObject({ open: true, tab: "spaces" });
+		closeSettingsModal();
 	});
 });
 

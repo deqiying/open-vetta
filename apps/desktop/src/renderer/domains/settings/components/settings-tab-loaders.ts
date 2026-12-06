@@ -10,7 +10,6 @@ export const SETTINGS_TAB_LOADERS = {
 	appearance: async () => ({ default: (await import("./AppearanceSettings")).AppearanceSettings }),
 	appshot: async () => ({ default: (await import("./AppshotSettings")).AppshotSettings }),
 	archive: async () => ({ default: (await import("./ArchivedProjectsSettings")).ArchivedProjectsSettings }),
-	extensions: async () => ({ default: (await import("./ExtensionsSettings")).ExtensionsSettings }),
 	environment: async () => ({ default: (await import("./EnvironmentSettings")).EnvironmentSettings }),
 	launcher: async () => ({ default: (await import("./LauncherSettings")).LauncherSettings }),
 	general: async () => ({ default: (await import("./GeneralSettings")).GeneralSettings }),
@@ -25,7 +24,7 @@ export const SETTINGS_TAB_LOADERS = {
 	storage: async () => ({ default: (await import("./StorageSettings")).StorageSettings }),
 	shortcuts: async () => ({ default: (await import("./ShortcutsSettings")).ShortcutsSettings }),
 	webhook: async () => ({ default: (await import("./WebhookSettings")).WebhookSettings }),
-} satisfies Record<Exclude<SettingsTab, "mcp">, SettingsTabLoader>;
+} satisfies Record<Exclude<SettingsTab, "mcp" | "extensions">, SettingsTabLoader>;
 
 export function prefetchSettingsTab(tab: string): void {
 	const load = (SETTINGS_TAB_LOADERS as Record<string, SettingsTabLoader>)[tab];

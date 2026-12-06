@@ -44,6 +44,7 @@ import { registerSshIpc } from "./ssh.js";
 import { registerStorageIpc } from "./storage.js";
 import { registerTerminalIpc } from "./terminal.js";
 import { registerThemesIpc } from "./themes.js";
+import { registerTurnChangesIpc } from "./turn-changes.js";
 import { registerUpdaterIpc } from "./updater.js";
 import { registerWebhookIpc } from "./webhook.js";
 
@@ -88,6 +89,7 @@ interface IpcTeardown {
 	teardownTerminal: () => void;
 	teardownConversationTags: () => void;
 	teardownSessionPins: () => void;
+	teardownTurnChanges: () => void;
 	teardownAppshot: () => void;
 	teardownDiagnostics: () => void;
 	teardownOnboarding: () => void;
@@ -143,6 +145,7 @@ export function registerAllIpc(
 		teardownTerminal: registerTerminalIpc(),
 		teardownConversationTags: registerConversationTagsIpc(webContents),
 		teardownSessionPins: registerSessionPinsIpc(webContents),
+		teardownTurnChanges: registerTurnChangesIpc(webContents),
 		teardownAppshot: registerAppshotIpc(),
 		teardownDiagnostics: registerDiagnosticsIpc(),
 		teardownOnboarding: registerOnboardingIpc(),
@@ -191,6 +194,7 @@ export function teardownAllIpc(teardown: IpcTeardown): void {
 	teardown.teardownTerminal();
 	teardown.teardownConversationTags();
 	teardown.teardownSessionPins();
+	teardown.teardownTurnChanges();
 	teardown.teardownAppshot();
 	teardown.teardownDiagnostics();
 	teardown.teardownOnboarding();

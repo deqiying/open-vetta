@@ -33,6 +33,11 @@ export {
 	createCodingToolsFeature,
 } from "./coding-tools-feature.js";
 export {
+	type CodingToolFileMutation,
+	type CodingToolFileMutationListener,
+	MAX_FILE_MUTATION_SNAPSHOT_BYTES,
+} from "./file-mutation.js";
+export {
 	GenerationalCodingToolCatalog,
 	type GenerationalCodingToolCatalogOptions,
 } from "./generational-coding-tool-catalog.js";

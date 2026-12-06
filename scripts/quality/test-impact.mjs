@@ -177,6 +177,131 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"packages/theme-ui/src/settings/index.ts",
 		desktopTests("src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx"),
 	],
+	// 模型配置共享视图由桌面端对应组件测试以真实渲染与交互覆盖。
+	[
+		"packages/theme-ui/src/settings/AddAiServiceDialogView.tsx",
+		desktopTests("src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/settings/ModelsProviderFormView.tsx",
+		desktopTests("src/renderer/domains/settings/components/ModelsProviderDialog.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/settings/ModelsProvidersSectionView.tsx",
+		desktopTests(
+			"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+			"src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx",
+		),
+	],
+	[
+		"packages/theme-ui/src/settings/PresetProviderModelsListView.tsx",
+		desktopTests("src/renderer/domains/settings/components/PresetProviderModelsList.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/settings/PresetProviderRowView.tsx",
+		desktopTests(
+			"src/renderer/domains/settings/components/PresetProviderRow.test.tsx",
+			"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+		),
+	],
+	[
+		"packages/theme-ui/src/settings/SettingsFormFields.tsx",
+		desktopTests(
+			"src/renderer/domains/settings/components/ModelsProviderDialog.test.tsx",
+			"src/renderer/domains/settings/components/ModelsModelDialog.test.tsx",
+		),
+	],
+	// 模型配置预设服务商分区已并入「添加 AI 服务」弹窗与已配置服务商列表，原组件已删除。
+	...[
+		"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSection.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSectionView.tsx",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/renderer/domains/settings/components/ModelsAiServicesSection.test.tsx",
+			"src/renderer/domains/settings/components/ModelsSettingsView.test.tsx",
+			"src/renderer/domains/settings/components/usePresetProvidersSectionModel.test.tsx",
+		),
+	]),
+	// 轮次审阅已从内置 Git 插件迁出为桌面端原生能力（ADR-0166），旧插件源码与测试已删除。
+	...[
+		"packages/plugins/presets/git/src/components/GitTurnCard.tsx",
+		"packages/plugins/presets/git/src/components/ReviewAnnotations.tsx",
+		"packages/plugins/presets/git/src/components/TurnFileRow.tsx",
+		"packages/plugins/presets/git/src/components/TurnReviewView.tsx",
+		"packages/plugins/presets/git/src/components/useTurnFileActions.tsx",
+		"packages/plugins/presets/git/src/components/useTurnReview.ts",
+		"packages/plugins/presets/git/src/git/reviewPrompt.ts",
+		"packages/plugins/presets/git/src/git/turnReview.ts",
+		"packages/plugins/presets/git/src/git/turnReviewStore.ts",
+		"packages/plugins/presets/git/src/git/turnSnapshot.ts",
+		"packages/plugins/presets/git/test/reviewPrompt.test.ts",
+		"packages/plugins/presets/git/test/turnReview.test.ts",
+		"packages/plugins/presets/git/test/turnReviewUi.test.tsx",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/main/turn-changes/turn-changes-service.test.ts",
+			"src/renderer/domains/turn-review/components/TurnReview.test.tsx",
+			"src/renderer/domains/turn-review/services/turn-review-services.test.ts",
+		),
+	]),
+	// 设置侧栏与侧边栏导航共享视图/纯类型合同由桌面端组件测试经公开导出渲染覆盖（ADR-0167）。
+	[
+		"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+		desktopTests("src/renderer/domains/settings/components/SettingsSidebar.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/sidebar/SidebarNavMorePanel.tsx",
+		desktopTests("src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx"),
+	],
+	...[
+		"packages/theme-sdk/src/sidebar/types.ts",
+		"packages/theme-ui/src/sidebar/SidebarNavigation.tsx",
+		"packages/theme-ui/src/sidebar/DefaultSidebar.tsx",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+			"src/renderer/domains/project/components/sidebar/SidebarNavigationIndicator.test.tsx",
+		),
+	]),
+	// 设置内「更多选项」已迁出至主界面侧边栏「更多 → 插件配置」并统一走整页工作区路由（ADR-0167）。
+	...[
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettings.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettingsView.test.tsx",
+		"apps/desktop/src/renderer/domains/settings/components/useExtensionsSettingsModel.ts",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx",
+			"src/renderer/domains/settings/registry.test.ts",
+			"src/renderer/initialize-hosted-routes.test.ts",
+		),
+	]),
+	// `plugin-sdk/src/ui.ts` 是纯类型与 JSDoc 合同，presets 入口文件由同包静态权限/配置测试验证。
+	[
+		"packages/plugins/plugin-sdk/src/ui.ts",
+		{
+			workspaceKey: "plugin-sdk",
+			tests: ["test/public-api.test.ts", "test/manual-coverage.test.ts"],
+		},
+	],
+	[
+		"packages/plugins/presets/browser/src/index.tsx",
+		{
+			workspaceKey: "presets/browser",
+			tests: ["test/manifest-permissions.test.ts", "test/browser-console.test.tsx"],
+		},
+	],
+	[
+		"packages/plugins/presets/git/src/index.tsx",
+		{
+			workspaceKey: "presets/git",
+			tests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
+		},
+	],
 ]);
 
 function workspaceForFile(file) {
@@ -347,16 +472,6 @@ export function createImpactTestPlan(
 		const workspace = workspaceForFile(file);
 		if (!workspace) continue;
 		const relativeFile = file.slice(workspace.dir.length + 1);
-		if (!pathExists(file)) {
-			selectionErrors.push(`${file} was deleted; add an explicit regression test or mapping`);
-			continue;
-		}
-		if (RUNTIME_CONTRACT_PATTERN.test(relativeFile)) {
-			continue;
-		}
-		if (PACKAGE_CONFIG_PATTERN.test(relativeFile)) {
-			continue;
-		}
 		const mapped = EXPLICIT_SOURCE_TESTS.get(file);
 		if (mapped) {
 			const testWorkspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === mapped.workspaceKey);
@@ -367,6 +482,16 @@ export function createImpactTestPlan(
 			}
 			const target = targetForWorkspace(grouped, testWorkspace, selectionErrors);
 			target?.directTests.push(...mapped.tests);
+			continue;
+		}
+		if (!pathExists(file)) {
+			selectionErrors.push(`${file} was deleted; add an explicit regression test or mapping`);
+			continue;
+		}
+		if (RUNTIME_CONTRACT_PATTERN.test(relativeFile)) {
+			continue;
+		}
+		if (PACKAGE_CONFIG_PATTERN.test(relativeFile)) {
 			continue;
 		}
 		if (!CODE_FILE_PATTERN.test(relativeFile)) continue;
@@ -495,7 +620,15 @@ export function main(args = process.argv.slice(2)) {
 		const selection = parseImpactArgs(args);
 		const files = selection.files.length > 0 ? selection.files : changedFiles(selection.base);
 		if (files.some((file) => file.replaceAll("\\", "/") === "bun.lock")) {
-			return runBun(["run", "test:changed", "--base", selection.base, "--", ...files]);
+			return runBun([
+				"run",
+				"test:changed",
+				...(selection.dryRun ? ["--dry-run"] : []),
+				"--base",
+				selection.base,
+				"--",
+				...files,
+			]);
 		}
 		const plan = createImpactTestPlan(files);
 		printPlan(plan, selection);

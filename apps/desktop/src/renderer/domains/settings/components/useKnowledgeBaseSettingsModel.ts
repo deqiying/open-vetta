@@ -1,5 +1,6 @@
 import {
 	activityPanelOpenAtom,
+	closeSettingsModal,
 	confirmDialogAtom,
 	knowledgeBaseEnabledAtom,
 	knowledgeRetrievalActiveAtom,
@@ -271,6 +272,7 @@ export function useKnowledgeBaseSettingsModel(): KnowledgeBaseSettingsModel {
 			return;
 		}
 		setActivityPanelOpen(true);
+		closeSettingsModal();
 		void navigate({ to: "/viewer/$path", params: { path: encodeURIComponent(list[0].path) } });
 	}, [navigate, setActivityPanelOpen, t]);
 

@@ -714,6 +714,33 @@ export function fullHistoryToChat(entries: HistoryEntry[]): ChatConversationItem
 			continue;
 		}
 
+		if (entry.type === "turn_file_changes") {
+			const targetTurnId = entry.changes.turnId;
+			let matched = false;
+			for (let i = messages.length - 1; i >= 0; i--) {
+				const message = messages[i];
+				if (message.kind === "agent" && message.turnId === targetTurnId) {
+					messages[i] = { ...message, turnFileChanges: entry.changes };
+					matched = true;
+					break;
+				}
+			}
+			if (!matched) {
+				for (let i = messages.length - 1; i >= 0; i--) {
+					const message = messages[i];
+					if (message.kind === "agent") {
+						messages[i] = { ...message, turnFileChanges: entry.changes };
+						break;
+					}
+				}
+			}
+			continue;
+		}
+
+		if (entry.type === "turn_file_change_state") {
+			continue;
+		}
+
 		if (entry.type === "tool_timing") {
 			// Attach out-of-band timing to its matching tool_call block. UI-only;
 			// never round-trips into LLM context (see ADR 0001).

@@ -13,18 +13,15 @@ vi.mock("@vetta-org/theme-ui/settings", () => ({
 vi.mock("./ModelsDefaultModelSection", () => ({
 	ModelsDefaultModelSection: () => <section data-testid="model-settings-section">default-model</section>,
 }));
-vi.mock("./PresetProvidersSection", () => ({
-	PresetProvidersSection: () => <section data-testid="model-settings-section">preset-providers</section>,
-}));
-vi.mock("./ModelsProvidersSection", () => ({
-	ModelsProvidersSection: () => <section data-testid="model-settings-section">providers</section>,
+vi.mock("./ModelsAiServicesSection", () => ({
+	ModelsAiServicesSection: () => <section data-testid="model-settings-section">ai-services</section>,
 }));
 vi.mock("./ModelTransportSettingsSection", () => ({
 	ModelTransportSettingsSection: () => <section data-testid="model-settings-section">transport</section>,
 }));
 
 describe("ModelsSettingsView", () => {
-	it("places the default model first and the transport section after provider settings", () => {
+	it("places the default model first and the transport section after configured AI services", () => {
 		const model = {
 			config: { providers: {} },
 			saveConfig: vi.fn(),
@@ -35,8 +32,7 @@ describe("ModelsSettingsView", () => {
 
 		expect(screen.getAllByTestId("model-settings-section").map((section) => section.textContent)).toEqual([
 			"default-model",
-			"preset-providers",
-			"providers",
+			"ai-services",
 			"transport",
 		]);
 	});

@@ -15,7 +15,6 @@ export type SettingsTabLabelKey =
 	| "tabAppshot"
 	| "tabEnvironment"
 	| "tabStorage"
-	| "tabExtensions"
 	| "tabKnowledge"
 	| "tabPet"
 	| "tabPermissions"
@@ -89,7 +88,6 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		icon: "icon-[mdi--shield-lock-outline]",
 		macOnly: true,
 	},
-	{ key: "extensions", label: "更多选项", labelKey: "tabExtensions", icon: "icon-[solar--menu-dots-circle-linear]" },
 ] as const;
 
 export const SETTINGS_SECTIONS = [
@@ -124,8 +122,7 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "appearance", id: "appearance-language", title: "语言", titleKey: "section_appearance-language" },
 	{ tab: "models", id: "models-thinking", title: "思考模式", titleKey: "section_models-thinking" },
 	{ tab: "models", id: "models-default", title: "默认模型", titleKey: "section_models-default" },
-	{ tab: "models", id: "models-preset-providers", title: "预设服务商", titleKey: "section_models-preset-providers" },
-	{ tab: "models", id: "models-providers", title: "服务商", titleKey: "section_models-providers" },
+	{ tab: "models", id: "models-providers", title: "AI 服务", titleKey: "section_models-providers" },
 	{ tab: "models", id: "models-transport", title: "OpenAI Responses 传输方式", titleKey: "section_models-transport" },
 	{ tab: "mcp", id: "mcp-builtin-list", title: "推荐 MCP", titleKey: "section_mcp-builtin-list" },
 	{ tab: "mcp", id: "mcp-builtin-available", title: "可添加的推荐 MCP", titleKey: "section_mcp-builtin-available" },

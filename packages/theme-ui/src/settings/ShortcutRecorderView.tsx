@@ -34,6 +34,13 @@ export function ShortcutRecorderView({
 			e.preventDefault();
 			e.stopPropagation();
 
+			if (e.key === "Escape") {
+				e.stopImmediatePropagation();
+				setRecording(false);
+				setPendingKeys(null);
+				return;
+			}
+
 			const shortcut = eventToShortcut(e);
 			if (!shortcut) return;
 
@@ -64,6 +71,7 @@ export function ShortcutRecorderView({
 			<button
 				ref={inputRef}
 				type="button"
+				data-shortcut-recording={recording ? "true" : undefined}
 				onClick={() => {
 					setRecording(true);
 					setPendingKeys(null);

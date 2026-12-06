@@ -296,4 +296,42 @@ describe("enrichModelsFromCatalog", () => {
 
 		expect(ids(enrichModelsFromCatalog(null, "openai", models))).toEqual(["a", "b"]);
 	});
+
+	it("查找投影会提取生图模型的文生图与图生图能力，并跳过非生图路由", () => {
+		const catalog = buildCatalog(
+			{
+				openai: {
+					models: {
+						"gpt-image-2": {
+							name: "GPT Image 2",
+							type: "image",
+							modalities: { input: ["text", "image"], output: ["image"] },
+						},
+						"text-only-img": {
+							name: "Text To Image",
+							modalities: { input: ["text"], output: ["image"] },
+						},
+					},
+				},
+				openrouter: {
+					models: {
+						"openrouter/auto": {
+							name: "Auto",
+							modalities: { input: ["text", "image"], output: ["text", "image"] },
+						},
+					},
+				},
+			},
+			NOW,
+		);
+
+		expect(catalog.lookup.openai["gpt-image-2"]?.imageGeneration).toEqual({
+			textToImage: true,
+			imageToImage: true,
+		});
+		expect(catalog.lookup.openai["text-only-img"]?.imageGeneration).toEqual({
+			textToImage: true,
+		});
+		expect(catalog.lookup.openrouter["openrouter/auto"]?.imageGeneration).toBeUndefined();
+	});
 });

@@ -197,7 +197,7 @@ Desktop build task 显式依赖 `@vetta-org/plugin-vite`。开发前置构建读
 
 新增或修改 workspace 依赖后必须执行正常的 `bun install`；`bun install --lockfile-only` 只更新锁文件，不创建包级 workspace 链接。可用 `bunx turbo run build --dry=json --filter=<package>` 检查任务闭包和依赖原因。
 
-`test:changed` 不调用包级 `test` 或 `test:pkg`：已修改测试文件直接运行，源码（包括公共入口和合同源码）交给 Vitest `related` 选择真实依赖它的测试，两者同时存在时会从 related 阶段排除已直接运行的测试。共享源码已有更窄且经审查的宿主合同测试时使用显式映射；删除文件、缺少可定向 Vitest 入口或找不到关联测试时直接失败，要求补回归测试或显式映射，不会建议或自动转为整包/全仓测试。包内测试脚本若包含测试所需的前置命令，会先执行前置命令再运行选中的测试，例如 `vetta-ui-design` 的 `build:runner`。
+`test:changed` 不调用包级 `test` 或 `test:pkg`：已修改测试文件直接运行，源码（包括公共入口和合同源码）交给 Vitest `related` 选择真实依赖它的测试，两者同时存在时会从 related 阶段排除已直接运行的测试。共享源码已有更窄且经审查的宿主合同测试时使用显式映射；删除文件、缺少可定向 Vitest 入口或找不到关联测试时直接失败，要求补回归测试或显式映射，不会建议或自动转为整包/全仓测试。日常开发与重构时的防错操作清单见 [功能变更、重构与测试同步规范](./change-test-sync-guide.md)。包内测试脚本若包含测试所需的前置命令，会先执行前置命令再运行选中的测试，例如 `vetta-ui-design` 的 `build:runner`。
 
 `bun.lock` 会比较基线与当前锁文件中每个 workspace 的完整已解析依赖闭包，并把变化定位到 workspace 的直接依赖；随后只把实际 import 这些依赖的源码或测试交给同一文件级选择器。纯格式变化和只被根工具使用的依赖变化不会触发产品包测试；无法定位依赖或 importer 时直接失败。workspace 的 `package.json`、Vitest/Vite/TypeScript 配置由 `check` 校验，不触发产品包测试；根 `package.json`、Turbo、workflow、质量脚本和 `plugin.json` 选择对应的质量合同测试，不会运行整个 `test:quality`，其中插件清单由仓库级 Schema 测试验证。测试启动前会由 Turbo 构建所选测试消费的 workspace 依赖，确保干净 checkout 中指向 `dist` 的包导出可被解析，同时不会构建 Desktop、Docs 或 Remote Relay 这些叶子应用本身。锁文件或 Git 基线无法可靠读取、解析时同样直接失败。
 

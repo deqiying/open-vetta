@@ -66,6 +66,10 @@ export interface CodingAgentRuntimeEnvironmentOptions {
 	readonly scenario?: ConversationScenario;
 }
 
+export interface TurnFileSnapshotStore {
+	putBlob(sessionKey: string, bytes: Uint8Array): Promise<string>;
+}
+
 export interface CodingAgentRuntimeConversationOptions {
 	/** 由宿主持久化工厂解释的 Conversation 根目录上下文。 */
 	readonly conversationDir: string;
@@ -73,6 +77,8 @@ export interface CodingAgentRuntimeConversationOptions {
 	readonly createConversationPersistence: CodingAgentConversationPersistenceFactory;
 	/** 可选的进程级会话所有权；与 Repository 单次写锁相互独立。 */
 	readonly conversationOwnershipManager?: ConversationOwnershipManager;
+	/** 可选的会话私有快照存储，用于记录每轮 edit/write 变更的可回滚字节。 */
+	readonly turnSnapshotStore?: TurnFileSnapshotStore;
 }
 
 export interface CodingAgentRuntimeModelOptions {

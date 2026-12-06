@@ -13,9 +13,10 @@ import {
 	loadKnowledgeBasePage,
 	loadNewSessionPage,
 	loadPluginWorkspaceViewRoute,
-	loadSettingsPage,
 } from "./route-page-loaders";
+import { parseWorkspaceViewRef } from "./domains/plugins/runtime/workspace-view-registry";
 import { RouteErrorPage } from "./shared/components/RouteErrorPage";
+import { openSettingsModal } from "./shared/store/atoms";
 
 import {
 	PLUGIN_HOSTED_ROUTE_PATH,
@@ -38,7 +39,6 @@ const AgentCenterPage = lazyRoutePage(loadAgentCenterPage);
 const TeamChatPage = lazyRoutePage(async () => ({
 	default: (await import("./domains/conversation/connectors/team/TeamChatPage")).TeamChatPage,
 }));
-const SettingsPage = lazyRoutePage(loadSettingsPage);
 const ProjectDetailPage = lazyRoutePage(async () => ({
 	default: (await import("./domains/project/components/ProjectDetailPage")).ProjectDetailPage,
 }));
@@ -196,16 +196,24 @@ const knowledgeListRoute = createRoute({
 	component: KnowledgeBaseListPage,
 });
 
+/**
+ * 记录最近一次非 `/settings` 的页面位置，供 `/settings/$tab` 路由兼容桥在拦截深链时
+ * 保持底页路由不卸载（冷启动直接进入 `#/settings/...` 时回落根路由 `/`）。
+ */
+let lastNonSettingsLocation: { pathname: string; search: Record<string, unknown> } = {
+	pathname: "/",
+	search: {},
+};
+
 const settingsTabRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/settings/$tab",
-	component: SettingsPage,
+	component: NoPendingComponent,
 	pendingComponent: NoPendingComponent,
 	validateSearch: (search: Record<string, unknown>) => {
 		const section = typeof search.section === "string" ? search.section : undefined;
 		const h2 = typeof search.h2 === "string" ? search.h2 : undefined;
 		const nav = typeof search.nav === "string" ? search.nav : undefined;
-		// `<pluginId>/<viewId>`：设置壳内嵌打开某个插件工作区视图（ADR-0105）。
 		const view = typeof search.view === "string" ? search.view : undefined;
 		return {
 			...(section ? { section } : {}),
@@ -213,6 +221,39 @@ const settingsTabRoute = createRoute({
 			...(nav ? { nav } : {}),
 			...(view ? { view } : {}),
 		};
+	},
+	beforeLoad: ({ params, search }) => {
+		const section = search.section ?? search.h2;
+		// 旧 MCP 设置深链统一导向能力页（ADR-0049）。
+		if (params.tab === "mcp" || section?.startsWith("mcp-")) {
+			throw redirect({ to: "/abilities", replace: true });
+		}
+		// 旧插件内嵌设置深链（/settings/extensions?view=plugin/view）导向整页插件工作区路由。
+		if (params.tab === "extensions") {
+			const parsedView = search.view ? parseWorkspaceViewRef(search.view) : null;
+			if (parsedView) {
+				throw redirect({
+					to: PLUGIN_HOSTED_ROUTE_PATH,
+					params: { pluginId: parsedView.pluginId, viewId: parsedView.viewId },
+					replace: true,
+				});
+			}
+			throw redirect({
+				to: lastNonSettingsLocation.pathname as "/",
+				search: lastNonSettingsLocation.search as never,
+				replace: true,
+			});
+		}
+		openSettingsModal({
+			tab: params.tab,
+			section,
+			nav: search.nav ?? String(Date.now()),
+		});
+		throw redirect({
+			to: lastNonSettingsLocation.pathname as "/",
+			search: lastNonSettingsLocation.search as never,
+			replace: true,
+		});
 	},
 });
 
@@ -295,6 +336,15 @@ export const router = createRouter({
 	defaultNotFoundComponent: ChatPage,
 	defaultErrorComponent: RouteErrorWithPaint,
 	defaultPendingComponent: RouteContentLoadingView,
+});
+
+router.subscribe("onResolved", ({ toLocation }) => {
+	if (!toLocation.pathname.startsWith("/settings")) {
+		lastNonSettingsLocation = {
+			pathname: toLocation.pathname,
+			search: (toLocation.search ?? {}) as Record<string, unknown>,
+		};
+	}
 });
 
 declare module "@tanstack/react-router" {

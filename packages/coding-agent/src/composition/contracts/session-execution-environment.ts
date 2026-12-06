@@ -4,7 +4,11 @@ import type {
 	SandboxSessionGrantEntry,
 	SandboxShellGrant,
 } from "@vetta/runtime-core/sandbox";
-import type { BackgroundCommandService, CodingToolRegistration } from "@vetta/runtime-tools";
+import type {
+	BackgroundCommandService,
+	CodingToolFileMutationListener,
+	CodingToolRegistration,
+} from "@vetta/runtime-tools";
 import type { ConversationScenario } from "../../profiles/index.js";
 
 export interface CodingAgentSandboxWorkspacePathAccess {
@@ -57,6 +61,8 @@ export interface CodingAgentSessionExecutionEnvironmentContext {
 	readonly scenario: ConversationScenario;
 	readonly env?: Readonly<Record<string, string>>;
 	readonly configurationSource?: RuntimeConfigurationSnapshotSource;
+	/** Per-session committed file mutation observer (`edit` / `write`). */
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 /** Session 独占的命令 Tool 与后台任务宿主；任务控制 Tool、产品模式和激活策略不属于该环境。 */

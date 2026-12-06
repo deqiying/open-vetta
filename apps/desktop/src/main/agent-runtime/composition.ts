@@ -72,6 +72,7 @@ import { getDesktopCodingAgentPluginRuntimeSource } from "../plugins/plugin-runt
 import { getDesktopRuntimeConfigurationService } from "../runtime-configuration/runtime-configuration-composition.js";
 import { getSiblingProjectsService } from "../spaces/sibling-projects-instance.js";
 import { getSshConnection } from "../ssh/ssh-runtime.js";
+import { getDesktopTurnSnapshotStore } from "../turn-changes/index.js";
 import { createCodingAgentObservationLogPort } from "./coding-agent-observation-log-port.js";
 import { createDesktopRuntimeHost } from "./desktop-runtime-host.js";
 import { createDesktopCodingAgentFunctionSource } from "./function-extension-source.js";
@@ -217,6 +218,7 @@ export function createDesktopRuntimeComposition(): DesktopRuntimeComposition {
 					onIssue: (issue) => log.warn("[runtime-observation] coding agent hub issue", issue),
 				},
 				streamFn: modelStream,
+				turnSnapshotStore: getDesktopTurnSnapshotStore(),
 				createPluginMcpRuntime: ({ cwd, agentDir }) => {
 					const resolvedAgentDir = agentDir ?? getAgentDir();
 					const resultArtifacts = createDesktopResultArtifactRuntime(resolvedAgentDir);

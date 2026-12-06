@@ -1,6 +1,6 @@
 {
 	"name": "@vetta/desktop",
-	"version": "0.6.44",
+	"version": "0.6.45",
 	"description": "Vetta Desktop App",
 	"author": "Vetta",
 	"desktopName": "vetta.desktop",
@@ -143,6 +143,7 @@
 		"@module-federation/enhanced": "^2.5.1",
 		"@ocr-web/core": "^0.2.1",
 		"@ocr-web/models-ppocrv5": "^0.1.1",
+		"@pierre/diffs": "^1.2.11",
 		"@silvia-odwyer/photon-node": "^0.3.4",
 		"@tanstack/react-router": "^1.130.15",
 		"@types/adm-zip": "^0.5.8",
@@ -186,6 +187,7 @@
 		"cross-spawn": "^7.0.6",
 		"date-fns": "^4.1.0",
 		"dbus-next": "^0.10.2",
+		"diff": "^8.0.2",
 		"dotenv": "^17.3.1",
 		"driver.js": "^1.8.0",
 		"electron-log": "^5.4.4",

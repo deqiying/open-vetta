@@ -13,7 +13,7 @@ import {
 import type { SpaceIcon } from "@shared/store/spaces";
 import { Button } from "@vetta-org/ui/button";
 import { ButtonGroup, ButtonGroupItem } from "@vetta-org/ui/button-group";
-import { useNavigate } from "@tanstack/react-router";
+import { openSettingsModal } from "@shared/store/atoms";
 import { RunningPulseDot, WaitingPulseBadge } from "@vetta-org/theme-ui/sidebar";
 import { chromeButtonGroupVariant, VettaKbd } from "@vetta-org/theme-ui/shared";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -39,7 +39,6 @@ export function SpaceSwitcher(): JSX.Element {
 	const [state, setSpaces] = useAtom(spacesAtom);
 	const switchSpace = useSpaceNavigation();
 	const editSpace = useSetAtom(spaceEditorAtom);
-	const navigate = useNavigate();
 	const bindings = useShortcutBindings();
 	const row = useRef<HTMLDivElement>(null);
 	const [slots, setSlots] = useState(4);
@@ -158,7 +157,7 @@ export function SpaceSwitcher(): JSX.Element {
 									label={t("spaces.spaceSettings")}
 									onClick={() => {
 										setOpen(false);
-										void navigate({ to: "/settings/$tab", params: { tab: "spaces" } });
+										openSettingsModal({ tab: "spaces" });
 									}}
 								/>
 							</div>

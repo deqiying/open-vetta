@@ -61,6 +61,7 @@ export function DefaultSidebar({
 						indicatorBounds={model.navIndicatorBounds}
 						moreActive={model.moreActive}
 						moreItems={model.moreNavItems}
+						pluginItems={model.pluginNavItems}
 						moreLabel={model.moreLabel}
 						moreOpen={model.moreOpen}
 						onItemClick={model.actions.openNavItem}

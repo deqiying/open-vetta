@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { openSettingsModal } from "@shared/store/atoms";
 import { Button } from "@vetta-org/ui/button";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,9 +19,8 @@ export function OrphanRemoteProjectGuard({ cwd, children }: { cwd: string | null
 
 export function OrphanRemoteProjectCard({ orphan }: { orphan: OrphanRemoteProject }): JSX.Element {
 	const { t } = useTranslation("project");
-	const navigate = useNavigate();
 	const openSettings = (): void => {
-		void navigate({ to: "/settings/$tab", params: { tab: "sshHosts" }, search: {} });
+		openSettingsModal({ tab: "sshHosts" });
 	};
 
 	return (

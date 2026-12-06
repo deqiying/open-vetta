@@ -1,6 +1,5 @@
-import type { ErrorBlock } from "@shared/store/atoms";
+import { openSettingsModal, type ErrorBlock } from "@shared/store/atoms";
 import { ErrorBlockView as ThemeErrorBlockView } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
-import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { ChatErrorKind } from "../../services/classifyChatError";
 import { useExpansion } from "../message-list/expansionStore";
@@ -31,7 +30,6 @@ interface ErrorBlockProps {
 
 export function ErrorBlockView({ block, exportMode = false }: ErrorBlockProps): JSX.Element {
 	const { t } = useTranslation("chat");
-	const navigate = useNavigate();
 	const [expanded, toggleExpanded] = useExpansion(`error-detail:${block.id}`);
 
 	const kind = block.kind;
@@ -73,7 +71,7 @@ export function ErrorBlockView({ block, exportMode = false }: ErrorBlockProps): 
 				!exportMode && action
 					? {
 							label: t(action.labelKey),
-							onClick: () => void navigate({ to: "/settings/$tab", params: { tab: action.tab } }),
+							onClick: () => openSettingsModal({ tab: action.tab }),
 						}
 					: undefined
 			}

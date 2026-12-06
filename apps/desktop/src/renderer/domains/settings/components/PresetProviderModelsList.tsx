@@ -12,9 +12,13 @@ import type {
 export function PresetProviderModelsList({
 	row,
 	labels,
+	onReorderModels,
+	onPinModel,
 }: {
 	row: PresetProviderRow;
 	labels: PresetProvidersSectionLabels;
+	onReorderModels?: (fromModelId: string, insertBeforeModelId: string | null) => void;
+	onPinModel?: (modelId: string) => void;
 }): JSX.Element {
 	const [searchQuery, setSearchQuery] = useState("");
 	const [tests, setTests] = useState<Record<string, PresetProviderModelTestView>>({});
@@ -57,13 +61,19 @@ export function PresetProviderModelsList({
 		testing: labels.testing,
 		testOk: labels.testOk,
 		testFail: labels.testFailed,
+		dragToReorder: labels.dragToReorder,
+		pinToTop: labels.pinToTop,
 	};
+	const canReorder = row.adopted && !row.managedBy;
 	return (
 		<PresetProviderModelsListView
 			labels={viewLabels}
 			modelRows={modelRows}
 			onSearchQueryChange={setSearchQuery}
 			onTest={row.adopted ? (id) => void testModel(id) : undefined}
+			onReorder={canReorder ? onReorderModels : undefined}
+			onPinToTop={canReorder ? onPinModel : undefined}
+			firstModelId={row.modelRows[0]?.id}
 			searchQuery={searchQuery}
 			totalModelCount={row.modelRows.length}
 		/>

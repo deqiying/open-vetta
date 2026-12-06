@@ -92,6 +92,7 @@ export const createDesktopCodingAgentSessionExecutionEnvironment: CodingAgentSes
 			writePathPolicy: policies.writePathPolicy,
 			readOptions: CODING_AGENT_READ_TOOL_OPTIONS,
 			localReadRoots: resolveLocalReadRoots(context.agentDir),
+			onFileMutated: context.onFileMutated,
 		});
 		return {
 			registrations: environment.registrations,
@@ -123,6 +124,7 @@ export const createDesktopCodingAgentSessionExecutionEnvironment: CodingAgentSes
 				writePathPolicy: host.writePathPolicy,
 				configurationSource: context.configurationSource,
 				readOptions: CODING_AGENT_READ_TOOL_OPTIONS,
+				onFileMutated: context.onFileMutated,
 			}),
 			...command.registrations,
 		],
@@ -139,6 +141,7 @@ export const createDesktopCodingAgentSessionExecutionEnvironment: CodingAgentSes
 					writePathPolicy: host.writePathPolicy,
 					configurationSource: context.configurationSource,
 					readOptions: CODING_AGENT_READ_TOOL_OPTIONS,
+					onFileMutated: context.onFileMutated,
 				}),
 		},
 		dispose: () => command.dispose(),

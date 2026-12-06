@@ -86,6 +86,12 @@ export function createSshWriteOperations(connection: SshConnection): WriteOperat
 		mkdir: async (directory) => {
 			await connection.makeDirectory(await expand(directory));
 		},
+		tryReadFile: async (absolutePath) => {
+			const expanded = await expand(absolutePath);
+			const entry = await connection.stat(expanded);
+			if (entry === null) return null;
+			return Buffer.from(await connection.readFile(expanded));
+		},
 	};
 }
 

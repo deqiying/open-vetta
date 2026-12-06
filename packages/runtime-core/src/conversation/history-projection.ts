@@ -7,6 +7,12 @@ import type {
 	PromptResourceRef,
 } from "../contracts.js";
 import type { RuntimeFailureDetails, RuntimeFailureOrigin } from "../failure-contract.js";
+import {
+	parseTurnFileChangeStateData,
+	parseTurnFileChangesData,
+	TURN_FILE_CHANGE_STATE_CUSTOM_TYPE,
+	TURN_FILE_CHANGES_CUSTOM_TYPE,
+} from "../turn-file-changes.js";
 import type {
 	ConversationDocument,
 	ConversationDocumentCustomEntry,
@@ -72,6 +78,16 @@ export function projectConversationDocumentHistory(document: ConversationDocumen
 			if (entry.customType === ASSISTANT_TURN_TIMING_TYPE) {
 				const timing = parseAssistantTurnTiming(entry);
 				if (timing) history.push({ type: "assistant_turn_timing", timing, timestamp: entry.timestamp });
+				continue;
+			}
+			if (entry.customType === TURN_FILE_CHANGES_CUSTOM_TYPE) {
+				const changes = parseTurnFileChangesData(entry.data);
+				if (changes) history.push({ type: "turn_file_changes", changes, timestamp: entry.timestamp });
+				continue;
+			}
+			if (entry.customType === TURN_FILE_CHANGE_STATE_CUSTOM_TYPE) {
+				const state = parseTurnFileChangeStateData(entry.data);
+				if (state) history.push({ type: "turn_file_change_state", state, timestamp: entry.timestamp });
 				continue;
 			}
 			if (entry.customType === PROMPT_REJECTED_TYPE) {

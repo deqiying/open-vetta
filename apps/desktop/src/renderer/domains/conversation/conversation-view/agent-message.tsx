@@ -1,3 +1,5 @@
+import { TurnChangesCard } from "@domains/turn-review/components/TurnChangesCard";
+import { useActiveSessionTurnChanges } from "@domains/turn-review/hooks/useSessionTurnReviewState";
 import { BotAvatar } from "@shared/components/BotAvatar";
 import type { ConversationParticipantViewModel } from "@shared/conversation";
 import type { ChatAgentMessageViewModel, ChatToolCallPresentationViewModel } from "@shared/store/chat-atoms";
@@ -450,6 +452,34 @@ function AgentMessagePredictingStatus() {
 	return <AssistantMessagePrimitive.PredictingStatus label={labels.predicting} />;
 }
 
+/** Per-turn structured file changes card (`edit` / `write`) attached to completed replies. */
+function AgentMessageTurnChanges() {
+	const { input, model } = useAgentMessagePart("AgentMessage.TurnChanges");
+	const { sessionPath, cwd, byMessageId } = useActiveSessionTurnChanges();
+	const entry = byMessageId.get(input.message.id);
+	const record = input.exportMode ? input.message.turnFileChanges : entry?.record;
+	const defaultExpanded = input.exportMode ? true : (entry?.isLatest ?? false);
+	const [expanded, toggleExpanded] = useExpansion(
+		`turn-changes:${record?.turnId ?? input.message.id}`,
+		defaultExpanded,
+	);
+	if (model.isCurrentlyStreaming || !record || record.files.length === 0) return null;
+	return (
+		<MessageLayout.AfterBody asChild>
+			<div>
+				<TurnChangesCard
+					record={record}
+					sessionPath={sessionPath}
+					cwd={cwd}
+					expanded={expanded}
+					onToggleExpanded={toggleExpanded}
+					readOnly={input.exportMode === true}
+				/>
+			</div>
+		</MessageLayout.AfterBody>
+	);
+}
+
 /** Plugin and subagent cards produced by the reply. */
 function AgentMessageCards() {
 	const { input } = useAgentMessagePart("AgentMessage.Cards");
@@ -480,6 +510,7 @@ export function AgentMessageBody() {
 				</AgentMessageActionBar>
 				<AgentMessagePredictingStatus />
 			</AgentMessageActions>
+			<AgentMessageTurnChanges />
 			<AgentMessageCards />
 		</>
 	);
@@ -498,6 +529,7 @@ export const AgentMessage = {
 	Time: AgentMessageTime,
 	TokenUsage: AgentMessageTokenUsage,
 	PredictingStatus: AgentMessagePredictingStatus,
+	TurnChanges: AgentMessageTurnChanges,
 	Cards: AgentMessageCards,
 	Body: AgentMessageBody,
 } as const;

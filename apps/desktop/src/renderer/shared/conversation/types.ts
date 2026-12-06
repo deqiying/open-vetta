@@ -1,6 +1,6 @@
 import type { InputSegment } from "@shared/lib/input-tokens";
 import type { Usage } from "@vetta/ai";
-import type { PromptAttachmentRef, PromptResourceRef } from "@vetta/runtime-core";
+import type { PromptAttachmentRef, PromptResourceRef, TurnFileChangesRecord } from "@vetta/runtime-core";
 import type { BrowserCapture } from "../../../shared/browser-capture";
 import type { ContentBlock } from "./content-blocks";
 
@@ -54,6 +54,8 @@ export interface ConversationAgentMessageViewModel extends ConversationMessageVi
 	modelRequestStartedAt?: number;
 	endedAt?: number;
 	durationSeconds?: number;
+	/** Persisted structured file edits (`edit` / `write`) committed by this turn. */
+	turnFileChanges?: TurnFileChangesRecord;
 }
 
 export type ConversationMessageViewModel = ConversationUserMessageViewModel | ConversationAgentMessageViewModel;

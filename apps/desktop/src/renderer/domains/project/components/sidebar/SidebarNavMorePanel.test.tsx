@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { SidebarNavItem } from "@vetta-org/theme-sdk/sidebar";
 import { SidebarNavMorePanel } from "@vetta-org/theme-ui/sidebar/SidebarNavMorePanel";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 afterEach(cleanup);
 
@@ -19,17 +19,31 @@ const dragProps = {
 	draggingKey: null,
 };
 
-function renderPanel(pinnedItems: SidebarNavItem[], moreItems: SidebarNavItem[]) {
+function renderPanel(
+	pinnedItems: SidebarNavItem[],
+	moreItems: SidebarNavItem[],
+	pluginItems: SidebarNavItem[] = [],
+	onItemClick: (navItem: SidebarNavItem) => void = noop,
+) {
 	return render(
 		<SidebarNavMorePanel
 			canPinMore
 			drag={dragProps as never}
-			labels={{ pinnedTitle: "自定义导航", moreTitle: "更多", pin: "置顶", unpin: "取消置顶", pinFull: "已满", reset: "重置" }}
+			labels={{
+				pinnedTitle: "自定义导航",
+				moreTitle: "更多",
+				pluginsTitle: "插件配置",
+				pin: "置顶",
+				unpin: "取消置顶",
+				pinFull: "已满",
+				reset: "重置",
+			}}
 			moreItems={moreItems}
-			onItemClick={vi.fn()}
-			onPin={vi.fn()}
-			onReset={vi.fn()}
-			onUnpin={vi.fn()}
+			pluginItems={pluginItems}
+			onItemClick={onItemClick}
+			onPin={noop}
+			onReset={noop}
+			onUnpin={noop}
 			pinnedItems={pinnedItems}
 		/>,
 	);
@@ -42,11 +56,23 @@ describe("SidebarNavMorePanel", () => {
 		expect(screen.queryByText("新会话")).toBeNull();
 		expect(screen.getByText("能力")).toBeTruthy();
 		expect(screen.getByText("自动化")).toBeTruthy();
+		expect(screen.queryByText("插件配置")).toBeNull();
 	});
 
-	it("keeps the locked tail entry of the more region", () => {
-		renderPanel([item("abilities", "能力")], [item("auto", "自动化"), item("more-options", "更多选项", true)]);
+	it("renders off-sidebar plugin settings in a dedicated non-pinnable section at the bottom", () => {
+		const clicked: SidebarNavItem[] = [];
+		const gitSettings = item("workspace:git/settings", "Git 设置");
+		renderPanel([item("abilities", "能力")], [item("auto", "自动化")], [gitSettings], (navItem) => {
+			clicked.push(navItem);
+		});
 
-		expect(screen.getByText("更多选项")).toBeTruthy();
+		expect(screen.getByText("插件配置")).toBeTruthy();
+		const gitButton = screen.getByRole("button", { name: "Git 设置" });
+		expect(gitButton.closest("[draggable='true']")).toBeNull();
+		// 仅常规收纳项「自动化」带置顶按钮，插件配置项不带置顶动作
+		expect(screen.getAllByRole("button", { name: "置顶" })).toHaveLength(1);
+
+		fireEvent.click(gitButton);
+		expect(clicked).toEqual([gitSettings]);
 	});
 });

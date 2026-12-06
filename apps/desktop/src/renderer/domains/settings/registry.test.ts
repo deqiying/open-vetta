@@ -35,14 +35,9 @@ describe("设置标签可见性", () => {
 	});
 });
 
-describe("更多选项入口", () => {
-	it("排在标签列表最后", () => {
-		expect(SETTINGS_TABS.at(-1)?.key).toBe("extensions");
-	});
-
-	it("不带平台限制，任何环境都能进插件页面", () => {
-		expect(visibleKeys({})).toContain("extensions");
-		expect(visibleKeys({ isMac: true })).toContain("extensions");
+describe("插件配置已迁出设置", () => {
+	it("设置标签列表不再包含 extensions", () => {
+		expect(SETTINGS_TABS.map((tab) => tab.key)).not.toContain("extensions");
 	});
 });
 
