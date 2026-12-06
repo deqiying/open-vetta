@@ -286,6 +286,7 @@ export function GitHeaderPanel({ close }: { close: () => void }): JSX.Element {
 			scope: resolveDiffScope(state.groups.staged.length > 0),
 			template: settings.messageTemplate,
 			modelKey: settings.modelKey ?? undefined,
+			reasoning: settings.reasoning ?? undefined,
 			signal: controller.signal,
 			onDelta: (text) => setMessage(text),
 		})
@@ -300,7 +301,15 @@ export function GitHeaderPanel({ close }: { close: () => void }): JSX.Element {
 				abortRef.current = null;
 				setGenerating(false);
 			});
-	}, [generating, root, settings.messageTemplate, settings.modelKey, state.groups.staged.length, t]);
+	}, [
+		generating,
+		root,
+		settings.messageTemplate,
+		settings.modelKey,
+		settings.reasoning,
+		state.groups.staged.length,
+		t,
+	]);
 
 	const switchTo = useCallback(
 		(name: string) => {

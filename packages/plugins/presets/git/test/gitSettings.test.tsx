@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitSettingsView } from "../src/components/GitSettingsView";
 import { setGitCommand, setStorageApi } from "../src/git/runtime";
+
+const pickerCapture = vi.hoisted(() => ({
+	lastProps: null as {
+		value: string | null;
+		onChange: (key: string | null) => void;
+		reasoning?: { value: string | undefined; onChange: (level: string) => void; fallback?: "default" | "lowest" };
+		emptyOption?: { label: string };
+	} | null,
+}));
 
 vi.mock("@vetta-org/plugin-sdk", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@vetta-org/plugin-sdk")>();
@@ -11,12 +20,32 @@ vi.mock("@vetta-org/plugin-sdk", async (importOriginal) => {
 		useTranslation: () => ({ t: (key: string) => key, locale: "en" }),
 		useActivityTab: () => ({ cwd: "/repo" }),
 		// 宿主的模型选择器由宿主经 bridge 注入；插件测试里用窄 fake 代替，
-		// 保留受控 value 与空值项，好断言设置页确实渲染的是宿主组件。
-		ModelPicker: ({ value, emptyOption }: { value: string | null; emptyOption?: { label: string } }) => (
-			<button type="button" data-testid="host-model-picker">
-				{value ?? emptyOption?.label ?? ""}
-			</button>
-		),
+		// 保留受控 value、reasoning 与空值项，好断言设置页与宿主控件的交互。
+		ModelPicker: (props: {
+			value: string | null;
+			onChange: (key: string | null) => void;
+			reasoning?: { value: string | undefined; onChange: (level: string) => void; fallback?: "default" | "lowest" };
+			emptyOption?: { label: string };
+		}) => {
+			pickerCapture.lastProps = props;
+			return (
+				<div>
+					<button type="button" data-testid="host-model-picker">
+						{props.value ?? props.emptyOption?.label ?? ""}
+						{props.reasoning?.value ? `:${props.reasoning.value}` : ""}
+					</button>
+					<button type="button" data-testid="pick-terra" onClick={() => props.onChange("openai/gpt-6.1-terra")}>
+						pick-terra
+					</button>
+					<button type="button" data-testid="pick-medium" onClick={() => props.reasoning?.onChange("medium")}>
+						pick-medium
+					</button>
+					<button type="button" data-testid="pick-default" onClick={() => props.onChange(null)}>
+						pick-default
+					</button>
+				</div>
+			);
+		},
 	};
 });
 
@@ -71,6 +100,47 @@ describe("Git settings page chrome", () => {
 		render(<GitSettingsView />);
 
 		const picker = await screen.findByTestId("host-model-picker");
+		expect(picker.textContent).toBe("settings.modelDefault");
+	});
+
+	it("wires lowest-fallback reasoning selection, persists explicit level, and resets reasoning on model change", async () => {
+		host();
+		let persistedRaw: string | null = JSON.stringify({
+			messageTemplate: "",
+			modelKey: "openai/gpt-5",
+			reasoning: "high",
+			pushAfterCommit: false,
+			confirmDiscard: true,
+		});
+		setStorageApi({
+			readFile: async () => persistedRaw,
+			writeFile: async (_path: string, content: string) => {
+				persistedRaw = content;
+				return { revision: "2", changedPaths: [] };
+			},
+		} as never);
+		render(<GitSettingsView />);
+
+		const picker = await screen.findByTestId("host-model-picker");
+		expect(picker.textContent).toBe("openai/gpt-5:high");
+		expect(pickerCapture.lastProps?.reasoning?.fallback).toBe("lowest");
+
+		// Switching model drops stale reasoning so the new model falls back to its own lowest level.
+		fireEvent.click(screen.getByTestId("pick-terra"));
+		expect(picker.textContent).toBe("openai/gpt-6.1-terra");
+
+		fireEvent.click(screen.getByTestId("pick-medium"));
+		expect(picker.textContent).toBe("openai/gpt-6.1-terra:medium");
+
+		fireEvent.click(screen.getByRole("button", { name: "settings.save" }));
+		await screen.findByText("settings.saved");
+		expect(JSON.parse(persistedRaw ?? "{}")).toMatchObject({
+			modelKey: "openai/gpt-6.1-terra",
+			reasoning: "medium",
+		});
+
+		// Clearing back to default model also clears reasoning.
+		fireEvent.click(screen.getByTestId("pick-default"));
 		expect(picker.textContent).toBe("settings.modelDefault");
 	});
 });

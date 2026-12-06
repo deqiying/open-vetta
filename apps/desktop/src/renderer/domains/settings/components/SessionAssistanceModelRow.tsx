@@ -25,6 +25,7 @@ export function SessionAssistanceModelRow({ model, task, border = true }: Sessio
 				reasoning={{
 					value: preference?.reasoning,
 					onChange: (level) => model.actions.selectReasoning(task, level),
+					fallback: "lowest",
 				}}
 			/>
 		</SettingRow>

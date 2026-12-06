@@ -21,7 +21,8 @@ describe("Coding Agent Runtime Tool Surface", () => {
 			if (!provider) throw new Error("Expected coding tools model-call provider");
 			const contribution = await provider.contribute(modelCallContext());
 			const names = contribution.tools?.map(({ name }) => name) ?? [];
-			expect(names).not.toContain(process.platform === "win32" ? "shell" : "bash");
+			expect(names).not.toContain("bash");
+			expect(names).not.toContain("shell");
 			expect(names).not.toContain("read");
 			expect(names).not.toContain("write");
 			expect(names).not.toContain("edit");

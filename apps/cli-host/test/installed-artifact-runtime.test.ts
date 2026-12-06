@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat,
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isWindowsPowerShellShell, resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -544,7 +545,7 @@ describe("installed standalone CLI artifact", () => {
 			index === 0
 				? {
 						kind: "events",
-						events: toolCallResponseEvents(process.platform === "win32" ? "shell" : "bash", {
+						events: toolCallResponseEvents(resolveNodeCommandToolName(resolveNodeShell().executable), {
 							command: installedHeldProcessCommand("installed-background.pid"),
 							run_in_background: true,
 						}),
@@ -1219,7 +1220,9 @@ function startInstalledCli(
 }
 
 function installedOutputCommand(value: string): string {
-	if (process.platform === "win32") return `Write-Output -NoEnumerate '${value.replaceAll("'", "''")}'`;
+	if (isWindowsPowerShellShell(resolveNodeShell().executable)) {
+		return `Write-Output -NoEnumerate '${value.replaceAll("'", "''")}'`;
+	}
 	return `printf '%s' '${value.replaceAll("'", `'\\''`)}'`;
 }
 
@@ -1347,10 +1350,10 @@ function readToolDescription(tools: readonly unknown[] | undefined, name: string
 }
 
 function installedHeldProcessCommand(relativePidPath: string): string {
-	if (process.platform === "win32") {
+	if (isWindowsPowerShellShell(resolveNodeShell().executable)) {
 		return `$PID | Set-Content -LiteralPath '${relativePidPath}' -Encoding ascii; Start-Sleep -Seconds 60`;
 	}
-	return `printf '%s' "$$" > '${relativePidPath}'; sleep 60`;
+	return `if [ -r "/proc/$$/winpid" ]; then cat "/proc/$$/winpid" > '${relativePidPath}'; else printf '%s' "$$" > '${relativePidPath}'; fi; sleep 60`;
 }
 
 async function waitForInstalledPid(path: string): Promise<number> {

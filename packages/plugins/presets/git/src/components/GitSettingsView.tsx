@@ -115,7 +115,12 @@ export function GitSettingsView(): JSX.Element {
 					{/* 与会话输入栏、知识库设置同一个选择器：模型目录、服务商分栏与收藏都由宿主提供。 */}
 					<ModelPicker
 						value={settings.modelKey ?? null}
-						onChange={(modelKey) => update({ modelKey })}
+						onChange={(modelKey) => update({ modelKey, reasoning: null })}
+						reasoning={{
+							value: settings.reasoning ?? undefined,
+							onChange: (reasoning) => update({ reasoning }),
+							fallback: "lowest",
+						}}
 						emptyOption={{ label: t("settings.modelDefault") }}
 						placeholder={t("settings.modelDefault")}
 						ariaLabel={t("settings.modelTitle")}

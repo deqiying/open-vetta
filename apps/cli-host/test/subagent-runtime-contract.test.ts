@@ -13,6 +13,7 @@ import type { CodingAgentRuntimeComposition } from "@vetta/coding-agent/composit
 import type { CodingAgentRuntimeModelSource } from "@vetta/coding-agent/host-services";
 import { CODING_AGENT_SUBAGENTS_READ } from "@vetta/coding-agent/session-extensions";
 import type { RuntimeActiveSession } from "@vetta/runtime-core";
+import { resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCodingAgentRuntimeComposition } from "./fixtures/runtime-composition.js";
 
@@ -194,7 +195,7 @@ describe("Subagent Runtime composition contract", () => {
 
 		expect(childInputs[0]?.join("\n")).toContain("Implement this feature in parallel.");
 		expect(childInputs[0]?.join("\n")).toContain("Change the assigned files.");
-		const commandToolName = process.platform === "win32" ? "shell" : "bash";
+		const commandToolName = resolveNodeCommandToolName(resolveNodeShell().executable);
 		expect(childToolSurfaces[0]).toEqual(expect.arrayContaining([commandToolName, "read", "edit", "write", "todo"]));
 		expect(childToolSurfaces[0]).not.toEqual(
 			expect.arrayContaining(["spawn_agent", "dispatch_workflows", "wait_agent"]),

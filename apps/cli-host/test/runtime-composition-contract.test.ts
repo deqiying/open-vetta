@@ -16,6 +16,7 @@ import {
 	type McpRuntimeToolSource,
 	type McpTool,
 } from "@vetta/runtime-mcp";
+import { resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import { FileConversationRepository } from "@vetta/runtime-node/conversation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliPromptRuntimeSources } from "../src/coding-agent-resource-runtime.js";
@@ -171,7 +172,7 @@ describe("Runtime composition contract", () => {
 
 	it("reflects deactivation while keeping replacement tool definitions pinned to the session", async () => {
 		const conversations = await createTemporaryDirectory("runtime-dynamic-tools-");
-		const commandToolName = process.platform === "win32" ? "shell" : "bash";
+		const commandToolName = resolveNodeCommandToolName(resolveNodeShell().executable);
 		const toolLists: string[][] = [];
 		const composition = await createCodingAgentRuntimeComposition({
 			conversationDir: conversations,

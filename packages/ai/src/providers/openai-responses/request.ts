@@ -66,12 +66,26 @@ export function buildOpenAIResponsesParams(
 	if (context.tools) params.tools = convertResponsesTools(context.tools);
 
 	if (model.reasoning) {
-		const effort = !options?.reasoningEffort || options.reasoningEffort === "off" ? "none" : options.reasoningEffort;
-		params.reasoning = {
-			effort: effort as ResponsesReasoning["effort"],
-			summary: options?.reasoningSummary || "auto",
-		};
-		if (effort !== "none") params.include = ["reasoning.encrypted_content"];
+		const isOff = !options?.reasoningEffort || options.reasoningEffort === "off";
+		if (isOff) {
+			// Only emit effort:"none" when the model declares "none" or is on official OpenAI without custom levels;
+			// custom/third-party endpoints whose levels start at "low" reject "none".
+			const supportsNone = model.reasoningLevels?.length
+				? model.reasoningLevels.includes("none")
+				: model.baseUrl.includes("api.openai.com");
+			if (supportsNone) {
+				params.reasoning = {
+					effort: "none",
+					summary: options?.reasoningSummary || "auto",
+				};
+			}
+		} else {
+			params.reasoning = {
+				effort: options.reasoningEffort as ResponsesReasoning["effort"],
+				summary: options?.reasoningSummary || "auto",
+			};
+			if (options.reasoningEffort !== "none") params.include = ["reasoning.encrypted_content"];
+		}
 	}
 
 	return params;

@@ -85,7 +85,7 @@
 	"ai.overwriteDescription": "The generated message will replace what you have typed.",
 	"ai.overwriteConfirm": "Replace",
 	"settings.modelTitle": "Model for generation",
-	"settings.modelHint": "Used only for commit messages. Generation never creates a conversation.",
+	"settings.modelHint": "Model and reasoning effort used for commit messages (defaults to the model's lowest level). Generation never creates a conversation.",
 	"settings.modelDefault": "Follow default model",
 	"branch.switch": "Switch branch",
 	"branch.detached": "detached HEAD",

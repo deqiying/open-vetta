@@ -3,15 +3,35 @@ import { describe, expect, it } from "vitest";
 import {
 	createNodeShellEnvironment,
 	getNodeShellCommandPrefix,
+	isWindowsCmdShell,
+	resolveNodeCommandToolName,
 	resolveNodeShell,
 	WINDOWS_POWERSHELL_UTF8_COMMAND_PREFIX,
 } from "../../src/coding/index.js";
 
 describe("Node shell runtime", () => {
-	it("validates and selects a custom shell", () => {
+	it("validates custom shells and selects matching invocation flags", () => {
 		expect(resolveNodeShell({ customShellPath: "C:/tools/bash.exe", fileExists: () => true })).toEqual({
 			executable: "C:/tools/bash.exe",
 			args: ["-c"],
+		});
+		expect(
+			resolveNodeShell({
+				customShellPath: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+				fileExists: () => true,
+			}),
+		).toEqual({
+			executable: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+			args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"],
+		});
+		expect(
+			resolveNodeShell({
+				customShellPath: "C:\\Windows\\System32\\cmd.exe",
+				fileExists: () => true,
+			}),
+		).toEqual({
+			executable: "C:\\Windows\\System32\\cmd.exe",
+			args: ["/d", "/s", "/c"],
 		});
 		expect(() =>
 			resolveNodeShell({
@@ -22,11 +42,99 @@ describe("Node shell runtime", () => {
 		).toThrow("Please update shellPath in C:/vetta/settings.json");
 	});
 
-	it("uses the stable Windows shell preference and fallback", () => {
+	it("prefers Git Bash on Windows while filtering WSL/WindowsApps stubs and avoiding shims when a real install exists", () => {
+		const scoopBash = "C:\\Users\\xiao\\scoop\\apps\\git\\current\\bin\\bash.exe";
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: { SystemRoot: "C:\\Windows" },
+				fileExists: () => false,
+				findExecutables: (name) =>
+					name === "bash.exe"
+						? [
+								"C:\\Windows\\System32\\bash.exe",
+								"C:\\Users\\xiao\\AppData\\Local\\Microsoft\\WindowsApps\\bash.exe",
+								"C:\\Users\\xiao\\scoop\\shims\\bash.exe",
+								scoopBash,
+							]
+						: ["C:\\Program Files\\PowerShell\\7\\pwsh.exe"],
+			}),
+		).toEqual({
+			executable: scoopBash,
+			args: ["-c"],
+		});
+
+		const standardGitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: { ProgramFiles: "C:\\Program Files" },
+				fileExists: (path) => path === standardGitBash,
+				findExecutables: (name) =>
+					name === "bash.exe"
+						? ["C:\\Windows\\System32\\bash.exe", "C:\\Users\\xiao\\scoop\\shims\\bash.exe"]
+						: ["C:\\Program Files\\PowerShell\\7\\pwsh.exe"],
+			}),
+		).toEqual({
+			executable: standardGitBash,
+			args: ["-c"],
+		});
+
+		const customDriveGitBash = "D:\\Tools\\Git\\bin\\bash.exe";
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: {},
+				fileExists: (path) => path === customDriveGitBash,
+				findExecutables: (name) => {
+					if (name === "bash.exe") return ["C:\\Windows\\System32\\bash.exe"];
+					if (name === "git.exe") return ["D:\\Tools\\Git\\cmd\\git.exe"];
+					if (name === "pwsh.exe") return ["C:\\Program Files\\PowerShell\\7\\pwsh.exe"];
+					return [];
+				},
+			}),
+		).toEqual({
+			executable: customDriveGitBash,
+			args: ["-c"],
+		});
+
+		const shimBash = "C:\\Users\\xiao\\scoop\\shims\\bash.exe";
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: {},
+				fileExists: () => false,
+				findExecutables: (name) => (name === "bash.exe" ? [shimBash] : []),
+			}),
+		).toEqual({
+			executable: shimBash,
+			args: ["-c"],
+		});
+	});
+
+	it("falls back to pwsh, Windows PowerShell, and cmd when Git Bash is unavailable on Windows", () => {
+		const pwshFound = new Map([
+			["bash.exe", "C:\\Windows\\System32\\bash.exe"],
+			["pwsh.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe"],
+			["powershell.exe", "C:/Windows/powershell.exe"],
+		]);
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: { SystemRoot: "C:\\Windows" },
+				fileExists: () => false,
+				findExecutable: (name) => pwshFound.get(name),
+			}),
+		).toEqual({
+			executable: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+			args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"],
+		});
+
 		const found = new Map([["powershell.exe", "C:/Windows/powershell.exe"]]);
 		expect(
 			resolveNodeShell({
 				platform: "win32",
+				env: {},
 				fileExists: () => false,
 				findExecutable: (name) => found.get(name),
 			}),
@@ -34,13 +142,24 @@ describe("Node shell runtime", () => {
 			executable: "C:/Windows/powershell.exe",
 			args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"],
 		});
-		expect(resolveNodeShell({ platform: "win32", fileExists: () => false, findExecutable: () => undefined })).toEqual(
-			{ executable: "cmd.exe", args: ["/d", "/s", "/c"] },
-		);
+		expect(
+			resolveNodeShell({ platform: "win32", env: {}, fileExists: () => false, findExecutable: () => undefined }),
+		).toEqual({ executable: "cmd.exe", args: ["/d", "/s", "/c"] });
 	});
 
-	it("adds the PowerShell UTF-8 prefix only on Windows", () => {
+	it("classifies command tool names and Windows PowerShell UTF-8 prefixes consistently", () => {
+		expect(resolveNodeCommandToolName("C:\\Program Files\\Git\\bin\\bash.exe")).toBe("bash");
+		expect(resolveNodeCommandToolName("/bin/bash")).toBe("bash");
+		expect(resolveNodeCommandToolName("C:\\Program Files\\PowerShell\\7\\pwsh.exe")).toBe("shell");
+		expect(resolveNodeCommandToolName("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")).toBe(
+			"shell",
+		);
+		expect(resolveNodeCommandToolName("C:\\Windows\\System32\\cmd.exe")).toBe("shell");
+		expect(isWindowsCmdShell("C:\\Windows\\System32\\cmd.exe")).toBe(true);
+		expect(isWindowsCmdShell("C:\\Program Files\\Git\\bin\\bash.exe")).toBe(false);
+
 		expect(getNodeShellCommandPrefix("C:/tools/pwsh.exe", "win32")).toBe(WINDOWS_POWERSHELL_UTF8_COMMAND_PREFIX);
+		expect(getNodeShellCommandPrefix("C:\\Program Files\\Git\\bin\\bash.exe", "win32")).toBeUndefined();
 		expect(getNodeShellCommandPrefix("/usr/bin/pwsh", "linux")).toBeUndefined();
 	});
 

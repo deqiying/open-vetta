@@ -6,11 +6,12 @@ import {
 	ENV_PACKAGE_DIR,
 	ENV_SHARE_VIEWER_URL,
 } from "@vetta/coding-agent/config";
+import { resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import chalk from "chalk";
 
 /** Render the Node CLI help text. Product option names come from Coding Agent; terminal presentation stays here. */
 export function printAgentHelp(): void {
-	const defaultCommandTool = process.platform === "win32" ? "shell" : "bash";
+	const defaultCommandTool = resolveNodeCommandToolName(resolveNodeShell().executable);
 	const defaultTools = `read,${defaultCommandTool},edit,write,grep,glob,dir_tree,doc_to_pdf,extract_text_from_pdf,extract_text_from_img,render_pdf_page,current_time`;
 
 	console.log(`${chalk.bold(APP_NAME)} - AI coding assistant with ${defaultTools} tools

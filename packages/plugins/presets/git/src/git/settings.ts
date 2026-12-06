@@ -16,6 +16,8 @@ export interface GitSettings {
 	messageTemplate: string;
 	/** Model used to generate messages; null follows the host's default model. */
 	modelKey: string | null;
+	/** Reasoning level for the pinned model; null uses the resolved model's lowest supported level. */
+	reasoning: string | null;
 	/** Push straight after a successful commit from the main button. */
 	pushAfterCommit: boolean;
 	/** Ask before discarding working-tree changes. Off is a deliberate opt-out. */
@@ -25,15 +27,22 @@ export interface GitSettings {
 export const DEFAULT_SETTINGS: GitSettings = {
 	messageTemplate: "",
 	modelKey: null,
+	reasoning: null,
 	pushAfterCommit: false,
 	confirmDiscard: true,
 };
 
 /** Tolerate partial or hand-edited files rather than throwing at the UI. */
 function normalize(raw: Partial<GitSettings> | null): GitSettings {
+	const modelKey = typeof raw?.modelKey === "string" && raw.modelKey.length > 0 ? raw.modelKey : null;
+	const reasoning =
+		modelKey !== null && typeof raw?.reasoning === "string" && raw.reasoning.trim().length > 0
+			? raw.reasoning.trim()
+			: null;
 	return {
 		messageTemplate: typeof raw?.messageTemplate === "string" ? raw.messageTemplate : DEFAULT_SETTINGS.messageTemplate,
-		modelKey: typeof raw?.modelKey === "string" && raw.modelKey.length > 0 ? raw.modelKey : null,
+		modelKey,
+		reasoning,
 		pushAfterCommit: raw?.pushAfterCommit === true,
 		confirmDiscard: raw?.confirmDiscard !== false,
 	};

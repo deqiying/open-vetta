@@ -3,6 +3,7 @@ import {
 	type AssistantMessage,
 	completeSimple,
 	getAIErrorDetails,
+	getModelReasoningInfo,
 	isAIError,
 	type Message,
 	type Model,
@@ -122,12 +123,32 @@ async function resolveRequestedModel(requestedModelKey: string | undefined): Pro
 	return { modelKey, model, apiKey };
 }
 
+/**
+ * Normalize plugin AI reasoning requests against the resolved model's actual capabilities:
+ * - undefined / "off" / "none" or non-reasoning models -> omit reasoning (disabled)
+ * - "lowest" -> use the model's lowest requestable level (undefined for non-reasoning or "none"-lowest models)
+ * - valid model level -> pass through
+ * - stale/unsupported level -> fall back safely to the model's lowest requestable level
+ */
+export function resolvePluginAiReasoning(
+	model: Pick<Model<Api>, "api" | "reasoning" | "reasoningLevels" | "defaultReasoningLevel">,
+	requested: string | undefined,
+): string | undefined {
+	const info = getModelReasoningInfo(model);
+	if (!info.supported) return undefined;
+	if (requested === undefined || requested === "off" || requested === "none") return undefined;
+	if (requested === "lowest") return info.lowestRequestLevel;
+	if (info.levels.includes(requested)) return requested;
+	return info.lowestRequestLevel;
+}
+
 function toSimpleStreamOptions(
 	input: Pick<AiChatInput | AiCompleteInput, "temperature" | "maxTokens" | "reasoning">,
 	model: Model<Api>,
 	apiKey: string,
 	signal: AbortSignal,
 ): SimpleStreamOptions {
+	const reasoning = resolvePluginAiReasoning(model, input.reasoning);
 	return {
 		apiKey,
 		signal,
@@ -135,7 +156,7 @@ function toSimpleStreamOptions(
 		...(input.maxTokens === undefined
 			? {}
 			: { maxTokens: model.maxTokens === undefined ? input.maxTokens : Math.min(input.maxTokens, model.maxTokens) }),
-		...(input.reasoning === undefined || !model.reasoning ? {} : { reasoning: input.reasoning }),
+		...(reasoning === undefined ? {} : { reasoning }),
 	};
 }
 

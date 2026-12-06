@@ -1,13 +1,19 @@
 import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
+import { resolveNodeCommandToolName } from "@vetta/runtime-node/coding";
 import { describe, expect, it, vi } from "vitest";
 import { createCodingToolsRuntimeComposition } from "../src/composition/tool-surface/runtime-tools-composition.js";
+import { getShellConfig } from "../src/host/command-execution/shell-runtime.js";
 import { createCodingAgentNodeToolEnvironment } from "../src/host/tool-environment/node/node-tool-environment.js";
 import { ALL_SCENARIOS } from "../src/profiles/index.js";
 
 const DEFAULT_TOOL_NAMES = {
-	win32: ["current_time", "dir_tree", "edit", "glob", "grep", "read", "shell", "task_output", "task_stop", "write"],
-	posix: ["bash", "current_time", "dir_tree", "edit", "glob", "grep", "read", "task_output", "task_stop", "write"],
+	shell: ["current_time", "dir_tree", "edit", "glob", "grep", "read", "shell", "task_output", "task_stop", "write"],
+	bash: ["bash", "current_time", "dir_tree", "edit", "glob", "grep", "read", "task_output", "task_stop", "write"],
 } as const;
+
+function defaultExpectedToolNames(): readonly string[] {
+	return DEFAULT_TOOL_NAMES[resolveNodeCommandToolName(getShellConfig().shell)];
+}
 
 function modelCallContext(signal = new AbortController().signal) {
 	return {
@@ -157,9 +163,7 @@ describe("Coding Tools Runtime Composition Root", () => {
 			const provider = compiled.snapshot.modelCallProviders?.[0];
 			if (!provider) throw new Error("expected coding tools model call provider");
 			const contribution = await provider.contribute(modelCallContext());
-			expect(contribution.tools?.map(({ name }) => name)).toEqual(
-				process.platform === "win32" ? DEFAULT_TOOL_NAMES.win32 : DEFAULT_TOOL_NAMES.posix,
-			);
+			expect(contribution.tools?.map(({ name }) => name)).toEqual(defaultExpectedToolNames());
 			expect(calls).toEqual([]);
 		} finally {
 			await compiled.dispose();
@@ -202,7 +206,7 @@ describe("Coding Tools Runtime Composition Root", () => {
 			if (!provider) throw new Error("expected coding tools model call provider");
 			const contribution = await provider.contribute(modelCallContext());
 			const runtimeToolNames = contribution.tools?.map(({ name }) => name).sort();
-			const expected = process.platform === "win32" ? DEFAULT_TOOL_NAMES.win32 : DEFAULT_TOOL_NAMES.posix;
+			const expected = defaultExpectedToolNames();
 			expect(runtimeToolNames).toEqual([...expected].sort());
 		} finally {
 			await compiled.dispose();

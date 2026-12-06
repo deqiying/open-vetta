@@ -4,6 +4,8 @@ All notable changes to `@vetta-org/plugin-sdk` are documented in this file.
 
 ## [Unreleased]
 
+- `ModelPicker` 的 `reasoning` 新增可选 `fallback?: "default" | "lowest"`，`ctx.ai.complete` / `stream` / `chat` 的 `reasoning` 新增 `"lowest"` 语义并规范化 `"off"` / `"none"`：轻量任务（如提交信息、标题、摘要）不希望用户刚切模型就默认跑 `medium`/`high`，也不能盲传模型不支持的 `minimal`；现在选择器可用 `fallback: "lowest"` 默认高亮所选模型自身最低档，调用侧传 `reasoning: "lowest"` 由宿主按目标模型解析最低档（非推理或最低为 `none` 时省略），传 `"off"` / `"none"` 统一视为关闭思考。纯增量扩展，不改 manifest Schema，旧宿主忽略 `fallback`。
+
 ## [0.3.20] — 2026-12-03
 
 - 官方插件新增 `ctx.official.storageUsage`（`scan` / `getLastScan` / `clean`）：读取 Vetta 数据目录的占用构成，并清理扫描列出的条目。清理只接受扫描给出的条目 id，不接受路径，避免调用方扩大宿主的删除范围。仅可信官方插件可用，第三方插件不受影响。

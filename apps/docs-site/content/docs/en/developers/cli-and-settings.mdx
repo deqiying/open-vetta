@@ -63,9 +63,9 @@ Common settings include the default model, thinking level, message queue, contex
 
 ## Command shell
 
-On Windows, commands run in `pwsh.exe` from `PATH` by default, then `powershell.exe`, and finally `cmd.exe` if neither is found; PowerShell automatically gets a UTF-8 output prefix. On macOS and Linux the default is `/bin/bash`, falling back to `bash` or `sh` on `PATH`.
+On Windows outside the sandbox, commands look for Git Bash first (skipping WSL and WindowsApps launcher stubs) and expose the `bash` tool when found; otherwise they fall back to `pwsh.exe`, `powershell.exe`, and `cmd.exe` on `PATH` (exposing the `shell` tool, with an automatic UTF-8 output prefix for PowerShell). Inside the Windows sandbox, commands continue to use PowerShell / `cmd.exe` (`shell`) because MSYS2 signal pipes are rejected under the sandbox restricted token. On macOS and Linux the default is `/bin/bash`, falling back to `bash` or `sh` on `PATH`.
 
-To use a POSIX shell such as Git Bash instead, configure it explicitly. The program at `shellPath` is invoked as `-c <command>`, and command execution fails immediately if the path does not exist:
+To pin a specific shell explicitly (such as a custom Git Bash path or forcing PowerShell), configure `shellPath`. Invocation flags match the executable automatically (`-c` for POSIX shells, `-Command` for PowerShell, `/d /s /c` for `cmd.exe`), and command execution fails immediately if the path does not exist:
 
 ```json
 {

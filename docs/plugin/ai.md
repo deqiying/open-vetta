@@ -32,7 +32,7 @@ function ModelField({ value, onChange }: { value: string | null; onChange(key: s
 | prop | 说明 |
 |---|---|
 | `value` / `onChange` | 受控值，`provider/model` 格式；只有提供 `emptyOption` 时才会回调 `null` |
-| `reasoning` | `{ value, onChange }`，提供后出现推理档位一栏，选中带档位的模型时菜单保持打开 |
+| `reasoning` | `{ value, onChange, fallback? }`，提供后出现推理档位一栏，选中带档位的模型时菜单保持打开；`fallback: "lowest"` 在未选档位时默认显示模型最低档（缺省 `"default"` 显示模型默认档） |
 | `emptyOption` | `{ label }`，「跟随默认」这类空值项 |
 | `placeholder` | 未选中时触发器上的文案 |
 | `defaultModelKey` | 打「默认」徽章的模型，缺省为用户在宿主里设置的默认模型 |
@@ -73,7 +73,7 @@ const result = await ctx.ai.complete({
 console.log(result.text, result.usage.totalTokens);
 ```
 
-`modelKey` 可省略，此时宿主使用用户明确设置且当前可用的默认模型；没有可用默认模型时调用会失败。`reasoning` 只会传给声明支持推理的模型，`maxTokens` 不会超过该模型自身的输出上限。
+`modelKey` 可省略，此时宿主使用用户明确设置且当前可用的默认模型；没有可用默认模型时调用会失败。`reasoning` 只会传给声明支持推理的模型：传 `"off"`、`"none"` 或省略表示关闭思考；传 `"lowest"` 表示自动使用目标模型支持的最低档（非推理模型或最低档为 `"none"` 时省略）；传入失效档位时会安全回落到该模型的最低档。`maxTokens` 不会超过该模型自身的输出上限。
 
 `complete` 是单轮契约（`systemPrompt + prompt`），不接受工具或图片。多轮对话使用下方的 `chat`；插件提供 API Key 仍然不被接受——凭据永远由宿主注入。
 

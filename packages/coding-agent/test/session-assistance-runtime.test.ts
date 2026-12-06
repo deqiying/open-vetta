@@ -97,11 +97,47 @@ describe("CodingAgentSessionAssistanceRuntime", () => {
 		await expect(runtime.generateTitle("你好", "")).resolves.toBe("Title from chat");
 		expect(calls).toEqual([
 			["title", "high"],
-			["predict", "medium"],
+			["predict", "low"],
 			["title", "high"],
 			["chat", "minimal"],
 			["chat", "minimal"],
 		]);
+	});
+
+	it("uses each model's own lowest reasoning level and omits reasoning for non-reasoning or none-lowest models", async () => {
+		const provider = "session-assistance-lowest";
+		const terra: Model<Api> = {
+			...createModel(provider, "terra"),
+			reasoningLevels: ["low", "medium", "high", "xhigh", "max"],
+			defaultReasoningLevel: "high",
+		};
+		const glm: Model<Api> = {
+			...createModel(provider, "glm"),
+			api: "zhipu-openai-completions",
+		};
+		const plain: Model<Api> = {
+			...createModel(provider, "plain"),
+			reasoning: false,
+		};
+		const view = createView(terra, [terra, glm, plain], async () => "test-key");
+
+		const followSession = await resolveSessionAssistanceCandidates(view);
+		expect(followSession.map((candidate) => [candidate.model.id, candidate.reasoning])).toEqual([
+			["terra", "low"],
+			["glm", undefined],
+			["plain", undefined],
+		]);
+
+		const pinnedWithoutReasoning = await resolveSessionAssistanceCandidates(view, Date.now, {
+			modelKey: `${provider}/terra`,
+		});
+		expect(pinnedWithoutReasoning[0]?.reasoning).toBe("low");
+
+		const pinnedOff = await resolveSessionAssistanceCandidates(view, Date.now, {
+			modelKey: `${provider}/terra`,
+			reasoning: "off",
+		});
+		expect(pinnedOff[0]?.reasoning).toBeUndefined();
 	});
 
 	it("keeps current-model priority, deduplication, available order and the three-candidate limit", async () => {

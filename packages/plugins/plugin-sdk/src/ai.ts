@@ -21,6 +21,12 @@ export interface PluginAiCompleteRequest {
 	prompt: string;
 	temperature?: number;
 	maxTokens?: number;
+	/**
+	 * Optional reasoning effort:
+	 * - specific level supported by the model (e.g. `"low"`, `"high"`),
+	 * - `"off"` or `"none"` to disable reasoning,
+	 * - `"lowest"` to use the model's lowest supported level (omitted for non-reasoning or `"none"`-lowest models).
+	 */
 	reasoning?: string;
 }
 
@@ -76,6 +82,12 @@ export interface PluginAiChatRequest {
 	tools?: PluginAiChatTool[];
 	temperature?: number;
 	maxTokens?: number;
+	/**
+	 * Optional reasoning effort:
+	 * - specific level supported by the model (e.g. `"low"`, `"high"`),
+	 * - `"off"` or `"none"` to disable reasoning,
+	 * - `"lowest"` to use the model's lowest supported level (omitted for non-reasoning or `"none"`-lowest models).
+	 */
 	reasoning?: string;
 }
 

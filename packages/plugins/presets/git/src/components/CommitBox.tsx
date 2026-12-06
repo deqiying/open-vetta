@@ -125,6 +125,7 @@ export function CommitBox({ root, groups }: { root: string; groups: StatusGroups
 			scope: resolveDiffScope(hasStaged),
 			template: settings.messageTemplate,
 			modelKey: settings.modelKey ?? undefined,
+			reasoning: settings.reasoning ?? undefined,
 			signal: controller.signal,
 			// 流式回填：生成期间 textarea 只读，避免光标与流入的文本打架。
 			onDelta: (text) => setMessage(text),
@@ -140,7 +141,17 @@ export function CommitBox({ root, groups }: { root: string; groups: StatusGroups
 				abortRef.current = null;
 				setGenerating(false);
 			});
-	}, [generating, pending, hasAnyChange, root, hasStaged, settings.messageTemplate, settings.modelKey, t]);
+	}, [
+		generating,
+		pending,
+		hasAnyChange,
+		root,
+		hasStaged,
+		settings.messageTemplate,
+		settings.modelKey,
+		settings.reasoning,
+		t,
+	]);
 
 	// 已有内容时先问一句，避免一键抹掉用户手写的信息。
 	const requestGenerate = useCallback(() => {

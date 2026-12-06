@@ -136,7 +136,7 @@ export function useSessionAssistanceSettingsModel(): SessionAssistanceSettingsMo
 				return;
 			}
 			if (modelKey === displayedRef.current[task]?.modelKey) return;
-			// 档位按模型各自定义，换模型不沿用旧档位；选择器会显示新模型自己的默认档位。
+			// 档位按模型各自定义，换模型不沿用旧档位；选择器与运行时均回落到新模型支持的最低档。
 			commit(task, { modelKey });
 		},
 		[commit],

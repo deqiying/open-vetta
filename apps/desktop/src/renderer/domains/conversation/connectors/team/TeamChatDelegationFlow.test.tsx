@@ -32,6 +32,8 @@ vi.mock("react-i18next", () => ({
 				"chat.memberActivity.failed": "处理失败",
 				"chat.memberActivity.cancelled": "已取消",
 				"chat.memberActivity.completed": "已完成",
+				"messageList.assistantFoldTip.work.expandZero": "已完成",
+				"messageList.assistantFoldTip.work.collapseZero": "已完成",
 			};
 			if (key === "chat.delegation") return `${values?.from} -> ${values?.to}`;
 			if (key === "chat.memberActivity.openSession") return `打开 ${values?.name} 的成员会话`;
@@ -531,6 +533,10 @@ describe("Team delegation message-to-UI flow", () => {
 
 		await waitFor(() => expect(screen.getByText(finalText)).toBeTruthy());
 		expect(assistantRows()).toHaveLength(1);
+		// 已完成的回复默认折叠处理过程；展开后仍应保留原委派及成员结果。
+		const collapsedSignature = visibleConversationSignature();
+		expect(screen.queryByText("委派架构设计")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "已完成", expanded: false }));
 		expect(screen.getAllByText("委派架构设计")).toHaveLength(1);
 		expect(screen.getAllByTestId("team-member-reply-card")).toHaveLength(1);
 		expect(within(screen.getByTestId("team-member-reply-card")).getByText("已完成")).toBeTruthy();
@@ -574,6 +580,8 @@ describe("Team delegation message-to-UI flow", () => {
 		render(<TeamFlow />);
 		await waitFor(() => expect(screen.getByText(finalText)).toBeTruthy());
 
+		expect(visibleConversationSignature()).toEqual(collapsedSignature);
+		fireEvent.click(screen.getByRole("button", { name: "已完成", expanded: false }));
 		expect(visibleConversationSignature()).toEqual(completedSignature);
 		expect(screen.queryByText("正在探索实现路径")).toBeNull();
 		expect(screen.getAllByTestId("team-member-reply-card")).toHaveLength(1);
