@@ -261,11 +261,17 @@ function checkDesktopCliSourceImports(posixPath, specifiers, findings) {
 
 function checkDesktopRendererMcpImports(posixPath, text, findings) {
 	if (!posixPath.startsWith("apps/desktop/src/renderer/")) return;
+	const isTestFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(posixPath);
 	for (const specifier of collectRuntimeImportSpecifiers(posixPath, text)) {
 		if (specifier === "@vetta/runtime-mcp/browser") continue;
 		if (specifier === "@vetta/runtime-mcp" || specifier.startsWith("@vetta/runtime-mcp/")) {
 			findings.push(
 				`${posixPath}: desktop renderer must import MCP runtime values from @vetta/runtime-mcp/browser (${specifier})`,
+			);
+		}
+		if (!isTestFile && (specifier === "@vetta/runtime-core" || specifier === "@vetta/ai")) {
+			findings.push(
+				`${posixPath}: desktop renderer must not value-import Node-backed root entry ${specifier}; use a browser-safe subpath or import type`,
 			);
 		}
 	}

@@ -33,12 +33,12 @@ import {
 	readCodingAgentSubagentsObservation,
 	readCodingAgentTodoObservation,
 } from "@vetta/coding-agent/session-extensions";
+import type { SessionEvent } from "@vetta/runtime-core";
 import {
 	parseTurnFileChangesData,
-	type SessionEvent,
 	TURN_FILE_CHANGES_EXTENSION_EVENT,
 	TURN_FILE_CHANGES_EXTENSION_ID,
-} from "@vetta/runtime-core";
+} from "@vetta/runtime-core/turn-file-changes";
 import { getDefaultStore, useSetAtom } from "jotai";
 import { type MutableRefObject, useCallback } from "react";
 import { toChatErrorDetails, turnStatsCache } from "../services/chat-service";

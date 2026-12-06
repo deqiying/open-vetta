@@ -62,6 +62,7 @@
 			"@vetta/runtime-core": ["../../packages/runtime-core/src/index.ts"],
 			"@vetta/runtime-core/failures": ["../../packages/runtime-core/src/failures.ts"],
 			"@vetta/runtime-core/session-extensions": ["../../packages/runtime-core/src/session-extensions/index.ts"],
+			"@vetta/runtime-core/turn-file-changes": ["../../packages/runtime-core/src/turn-file-changes.ts"],
 			"@vetta/runtime-core/*": ["../../packages/runtime-core/src/*"],
 			"@vetta/runtime-desktop": ["../../packages/runtime-desktop/src/index.ts"],
 			"@vetta/runtime-desktop/*": ["../../packages/runtime-desktop/src/*"],
