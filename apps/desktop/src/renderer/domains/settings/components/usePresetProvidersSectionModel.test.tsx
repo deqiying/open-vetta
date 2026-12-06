@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ModelsConfigData, PresetProviderInfo } from "@preload/api.js";
+import type { ModelsConfigData, PresetModelsResult, PresetProviderInfo } from "@preload/api.js";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePresetProvidersSectionModel } from "./usePresetProvidersSectionModel";
@@ -33,7 +33,7 @@ const magpiePreset: PresetProviderInfo = {
 const models = {
 	listPresets: vi.fn(async () => ({ providers: [deepseekPreset, magpiePreset], catalogSource: "live" as const })),
 	onPresetsUpdated: vi.fn(() => () => {}),
-	refreshPresetModels: vi.fn(async () => ({ models: [{ id: "deepseek-chat" }] })),
+	refreshPresetModels: vi.fn(async (): Promise<PresetModelsResult> => ({ models: [{ id: "deepseek-chat" }] })),
 };
 
 vi.stubGlobal("window", Object.assign(globalThis.window, { vetta: { models } }));
@@ -58,14 +58,39 @@ describe("预设服务商启用", () => {
 		act(() => result.current.onDraftKeyChange("deepseek", "sk-new"));
 		const row = result.current.rows.find((item) => item.id === "deepseek");
 		if (!row) throw new Error("missing deepseek row");
+		let adopted = false;
 		await act(async () => {
-			await result.current.onAdopt(row);
+			adopted = await result.current.onAdopt(row);
 		});
+		expect(adopted).toBe(true);
 		expect(saved).toHaveLength(1);
 		expect(saved[0]?.providers.deepseek).toMatchObject({
 			apiKey: "sk-new",
 			headers: { "X-Trace": "1" },
 		});
+	});
+
+	it("校验失败时返回 false 且不保存配置", async () => {
+		models.refreshPresetModels.mockResolvedValueOnce({
+			models: [],
+			error: { code: "invalid-key", params: { host: "api.deepseek.com", status: 401 } },
+		});
+		const saved: ModelsConfigData[] = [];
+		const saveConfig = async (next: ModelsConfigData) => {
+			saved.push(next);
+		};
+		const { result } = renderHook(() => usePresetProvidersSectionModel({ config: { providers: {} }, saveConfig }));
+		await waitFor(() => expect(result.current.rows.some((row) => row.id === "deepseek")).toBe(true));
+		act(() => result.current.onDraftKeyChange("deepseek", "sk-bad"));
+		const row = result.current.rows.find((item) => item.id === "deepseek");
+		if (!row) throw new Error("missing deepseek row");
+		let adopted = true;
+		await act(async () => {
+			adopted = await result.current.onAdopt(row);
+		});
+		expect(adopted).toBe(false);
+		expect(saved).toHaveLength(0);
+		expect(result.current.rows.find((item) => item.id === "deepseek")?.modelsError).toBeTruthy();
 	});
 
 	it("Magpie 写进来的条目算已接入并展示它的模型,同名的自建条目不算", async () => {

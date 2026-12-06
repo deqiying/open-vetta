@@ -1,7 +1,7 @@
 import { ProviderIcon } from "@vetta-org/theme-ui/shared";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, cn } from "@vetta-org/ui";
+import { Button, Switch, cn } from "@vetta-org/ui";
 import { confirmDialogAtom } from "@shared/store/atoms";
 import { useSetAtom } from "jotai";
 import type { ModelsSettingsModel } from "./useModelsSettingsModel";
@@ -41,7 +41,7 @@ export function ModelsProviderRow({
 	return (
 		<div
 			className={cn(
-				"overflow-hidden rounded-xl border border-border bg-card shadow-xs transition-colors",
+				"overflow-hidden rounded-xl border border-border bg-card transition-colors",
 				isExpanded && "border-border/80",
 			)}
 		>
@@ -115,6 +115,14 @@ export function ModelsProviderRow({
 					>
 						<span className="icon-[mdi--delete-outline] h-3.5 w-3.5" />
 					</Button>
+					<Switch
+						size="sm"
+						checked={!provider.disabled}
+						disabled={model.saving}
+						onCheckedChange={(next) => void model.onToggleProviderEnabled(name, next)}
+						aria-label={t("toggleProvider", { provider: name })}
+						className="ml-1"
+					/>
 				</div>
 			</div>
 

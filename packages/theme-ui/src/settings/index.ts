@@ -1,4 +1,12 @@
 export type {
+	AddAiServiceCustomOption,
+	AddAiServiceDialogViewLabels,
+	AddAiServiceDialogViewProps,
+	AddAiServicePresetOption,
+	AddAiServiceSelectedPreset,
+} from "./AddAiServiceDialogView";
+export { AddAiServiceDialogView } from "./AddAiServiceDialogView";
+export type {
 	AppshotPermissionStatusView,
 	AppshotSettingsViewLabels,
 	AppshotSettingsViewProps,
@@ -88,9 +96,11 @@ export type {
 } from "./ModelsFetchedModelsDrawerView";
 export { ModelsFetchedModelsDrawerView } from "./ModelsFetchedModelsDrawerView";
 export type {
+	CommonHeaderPresetView,
 	ModelsProviderFormStateView,
 	ModelsProviderFormViewLabels,
 	ModelsProviderFormViewProps,
+	ProviderHeaderRowView,
 } from "./ModelsProviderFormView";
 export { ModelsProviderFormView } from "./ModelsProviderFormView";
 export type {

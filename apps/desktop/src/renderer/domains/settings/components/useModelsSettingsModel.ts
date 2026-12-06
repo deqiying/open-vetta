@@ -6,6 +6,7 @@ import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { deselectModels, filterFetchedModels, selectModels, toggleModelSelection } from "./fetched-models";
+import { headersRecordToRows, type ProviderHeaderRow, rowsToHeadersRecord } from "./provider-headers";
 import { recordSettingsUsage } from "./recordSettingsUsage";
 
 export type ProviderEntry = ModelsConfigData["providers"][string];
@@ -16,7 +17,7 @@ export interface ProviderFormState {
 	baseUrl: string;
 	apiKey: string;
 	api: string;
-	headers: string;
+	headers: ProviderHeaderRow[];
 	authHeader: boolean;
 }
 
@@ -85,6 +86,7 @@ export interface ModelsSettingsModel {
 	onCancelEditProvider: () => void;
 	onUpdateProvider: (oldName: string) => Promise<void>;
 	onDeleteProvider: (name: string) => Promise<void>;
+	onToggleProviderEnabled: (name: string, next: boolean) => Promise<void>;
 	onCopyProviderApiKey: (name: string) => Promise<void>;
 	onToggleProvider: (name: string) => void;
 	onStartAddModel: (providerName: string) => void;
@@ -152,7 +154,7 @@ export const emptyProvider: ProviderFormState = {
 	baseUrl: "",
 	apiKey: "",
 	api: "openai-completions",
-	headers: "",
+	headers: [],
 	authHeader: false,
 };
 
@@ -198,7 +200,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 	}, []);
 
 	const providerFormToData = useCallback(() => {
-		const headers = parseHeadersString(providerForm.headers);
+		const headers = rowsToHeadersRecord(providerForm.headers);
 		return {
 			baseUrl: providerForm.baseUrl.trim() || undefined,
 			apiKey: providerForm.apiKey.trim() || undefined,
@@ -270,6 +272,24 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		[config, expandedProvider, saveConfig],
 	);
 
+	const handleToggleProviderEnabled = useCallback(
+		async (name: string, next: boolean) => {
+			if (!config) return;
+			const provider = config.providers[name];
+			if (!provider) return;
+			const { disabled: _disabled, ...rest } = provider;
+			await saveConfig({
+				...config,
+				providers: {
+					...config.providers,
+					[name]: next ? rest : { ...rest, disabled: true },
+				},
+			});
+			recordSettingsUsage({ tab: "models", action: next ? "enabled" : "disabled", target: "provider" });
+		},
+		[config, saveConfig],
+	);
+
 	/** 清空某服务商的全部模型；二次确认由「清空模型」按钮所在行负责，这里只执行。 */
 	const clearProviderModels = useCallback(
 		(name: string) => {
@@ -300,7 +320,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 				baseUrl: provider.baseUrl || "",
 				apiKey: "",
 				api: provider.api || "openai-completions",
-				headers: headersToString(provider.headers),
+				headers: headersRecordToRows(provider.headers),
 				authHeader: provider.authHeader ?? false,
 			});
 			setEditingProvider(name);
@@ -563,6 +583,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		},
 		onUpdateProvider: handleUpdateProvider,
 		onDeleteProvider: handleDeleteProvider,
+		onToggleProviderEnabled: handleToggleProviderEnabled,
 		onClearProviderModels: clearProviderModels,
 		onCopyProviderApiKey: handleCopyProviderApiKey,
 		onToggleProvider: (name: string) => setExpandedProvider(expandedProvider === name ? null : name),
@@ -618,28 +639,6 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		onCancelFetchedModels: () => setFetchedModels(null),
 		onApplyFetchedModels: handleApplyFetchedModels,
 	};
-}
-
-function parseHeadersString(value: string): Record<string, string> | undefined {
-	const lines = value
-		.trim()
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean);
-	if (lines.length === 0) return undefined;
-	return Object.fromEntries(
-		lines.map((line) => {
-			const idx = line.indexOf(":");
-			return idx > 0 ? [line.slice(0, idx).trim(), line.slice(idx + 1).trim()] : [line, ""];
-		}),
-	);
-}
-
-function headersToString(headers?: Record<string, string>): string {
-	if (!headers) return "";
-	return Object.entries(headers)
-		.map(([key, value]) => `${key}: ${value}`)
-		.join("\n");
 }
 
 function modelToForm(model: ModelEntry): ModelFormState {

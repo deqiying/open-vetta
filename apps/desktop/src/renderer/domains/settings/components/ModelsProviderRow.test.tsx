@@ -14,11 +14,21 @@ vi.mock("./ModelsProviderForm", () => ({ ModelsProviderForm: () => null }));
 
 const MANY_MODELS = Array.from({ length: 25 }, (_, index) => ({ id: `model-${index + 1}` }));
 
-function stubModel(overrides: { expandedProvider?: string | null } = {}): ModelsSettingsModel {
+function stubModel(
+	overrides: {
+		expandedProvider?: string | null;
+		disabled?: boolean;
+		onToggleProviderEnabled?: ModelsSettingsModel["onToggleProviderEnabled"];
+	} = {},
+): ModelsSettingsModel {
 	return {
 		config: {
 			providers: {
-				local: { baseUrl: "http://localhost:11434/v1", models: MANY_MODELS },
+				local: {
+					baseUrl: "http://localhost:11434/v1",
+					models: MANY_MODELS,
+					...(overrides.disabled ? { disabled: true } : {}),
+				},
 			},
 		},
 		expandedProvider: overrides.expandedProvider !== undefined ? overrides.expandedProvider : "local",
@@ -26,6 +36,7 @@ function stubModel(overrides: { expandedProvider?: string | null } = {}): Models
 		fetchingModelsFor: null,
 		saving: false,
 		onToggleProvider: vi.fn(),
+		onToggleProviderEnabled: overrides.onToggleProviderEnabled ?? vi.fn(async () => undefined),
 		onStartAddModel: vi.fn(),
 		onStartEditProvider: vi.fn(),
 		onCancelEditProvider: vi.fn(),
@@ -71,5 +82,19 @@ describe("ModelsProviderRow model list pagination", () => {
 		rerender(<ModelsProviderRow name="local" model={stubModel()} />);
 
 		expect(visibleRowCount()).toBe(MODEL_PAGE_SIZE);
+	});
+
+	it("toggles enabled state through the provider switch", () => {
+		const toggled: Array<[string, boolean]> = [];
+		const onToggleProviderEnabled = async (name: string, next: boolean) => {
+			toggled.push([name, next]);
+		};
+		render(<ModelsProviderRow name="local" model={stubModel({ onToggleProviderEnabled })} />);
+
+		const toggle = screen.getByRole("switch", { name: "toggleProvider" });
+		expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+		fireEvent.click(toggle);
+		expect(toggled).toEqual([["local", false]]);
 	});
 });

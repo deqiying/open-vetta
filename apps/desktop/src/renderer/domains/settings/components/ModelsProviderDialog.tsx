@@ -37,10 +37,10 @@ export function ModelsProviderDialog({ model }: { model: ModelsSettingsModel }):
 				if (!next) close();
 			}}
 		>
-			<DialogContent className="max-h-[min(90vh,720px)] overflow-y-auto sm:max-w-[520px]">
+			<DialogContent className="max-h-[min(90vh,760px)] overflow-y-auto sm:max-w-[580px]">
 				<DialogHeader className="gap-1 pr-6 text-left">
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-						<span className="icon-[mdi--server-plus-outline] h-4.5 w-4.5 text-primary shrink-0" aria-hidden="true" />
+						<span className="icon-[solar--server-linear] h-4.5 w-4.5 text-primary shrink-0" aria-hidden="true" />
 						<span>{model.addingProvider ? t("addProvider") : t("editProvider")}</span>
 					</DialogTitle>
 					<DialogDescription className="text-xs text-muted-foreground leading-normal">

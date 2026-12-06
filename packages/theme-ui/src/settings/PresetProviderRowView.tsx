@@ -65,6 +65,8 @@ export interface PresetProviderRowViewProps {
 	readonly onOpenManagedGuide?: () => void;
 	readonly icon: ReactNode;
 	readonly modelsList?: ReactNode;
+	/** 独立卡片样式用于统一已配置列表，默认 embedded 用于整块 SettingSection 表格。 */
+	readonly variant?: "embedded" | "card";
 }
 
 export function PresetProviderRowView({
@@ -83,6 +85,7 @@ export function PresetProviderRowView({
 	onOpenManagedGuide,
 	icon,
 	modelsList,
+	variant = "embedded",
 }: PresetProviderRowViewProps): JSX.Element {
 	// 外部管理的(如 Magpie)只在对方那边开关,这里不给任何操作。
 	const managed = Boolean(row.managedBy);
@@ -95,9 +98,21 @@ export function PresetProviderRowView({
 	};
 
 	return (
-		<div className="border-b border-border last:border-b-0">
+		<div
+			className={cn(
+				variant === "card"
+					? "overflow-hidden rounded-xl border border-border bg-card transition-colors"
+					: "border-b border-border last:border-b-0",
+				variant === "card" && row.isExpanded && "border-border/80",
+			)}
+		>
 			{/* 编辑一律走弹窗：窄屏下行内输入框会把左侧名称挤没。 */}
-			<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3">
+			<div
+				className={cn(
+					"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3",
+					variant === "card" ? "px-4" : "px-5",
+				)}
+			>
 				<button
 					type="button"
 					onClick={onToggleExpanded}

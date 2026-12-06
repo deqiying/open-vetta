@@ -20,6 +20,7 @@ export function PresetProviderRow({
 	onRefreshModels,
 	onCopyApiKey,
 	onOpenManagedGuide,
+	variant = "embedded",
 }: {
 	row: PresetProviderRowModel;
 	draftKey: string;
@@ -28,12 +29,13 @@ export function PresetProviderRow({
 	onToggleExpanded: (row: PresetProviderRowModel) => void;
 	onToggleEditor: (row: PresetProviderRowModel) => void;
 	onDraftKeyChange: (rowId: string, key: string) => void;
-	onAdopt: (row: PresetProviderRowModel) => Promise<void>;
+	onAdopt: (row: PresetProviderRowModel) => Promise<boolean> | Promise<void>;
 	onToggleEnabled: (row: PresetProviderRowModel, next: boolean) => Promise<void>;
 	onRemove: (row: PresetProviderRowModel) => Promise<void>;
 	onRefreshModels: (row: PresetProviderRowModel) => Promise<void>;
 	onCopyApiKey: (row: PresetProviderRowModel) => Promise<void>;
 	onOpenManagedGuide: () => void;
+	variant?: "embedded" | "card";
 }): JSX.Element {
 	return (
 		<PresetProviderRowView
@@ -52,6 +54,7 @@ export function PresetProviderRow({
 			onOpenManagedGuide={row.managedBy ? onOpenManagedGuide : undefined}
 			icon={<ProviderIcon symbol={row.icon} className="h-7 w-7 shrink-0" />}
 			modelsList={<PresetProviderModelsList row={row} labels={labels} />}
+			variant={variant}
 		/>
 	);
 }

@@ -95,7 +95,7 @@ export interface PresetProvidersSectionModel {
 	onToggleExpanded: (row: PresetProviderRow) => void;
 	onToggleEditor: (row: PresetProviderRow) => void;
 	onDraftKeyChange: (rowId: string, key: string) => void;
-	onAdopt: (row: PresetProviderRow) => Promise<void>;
+	onAdopt: (row: PresetProviderRow) => Promise<boolean>;
 	onToggleEnabled: (row: PresetProviderRow, next: boolean) => Promise<void>;
 	onRemove: (row: PresetProviderRow) => Promise<void>;
 	onRefreshModels: (row: PresetProviderRow) => Promise<void>;
@@ -243,10 +243,10 @@ export function usePresetProvidersSectionModel({
 	);
 
 	const adopt = useCallback(
-		async (row: PresetProviderRow): Promise<void> => {
+		async (row: PresetProviderRow): Promise<boolean> => {
 			const baseUrl = row.baseUrl;
 			const key = (draftKeys[row.id] ?? "").trim();
-			if (!key) return;
+			if (!key) return false;
 			setSaving(true);
 			try {
 				// 填 key 即校验:拉不到模型一律不落盘、不启用。
@@ -258,7 +258,7 @@ export function usePresetProvidersSectionModel({
 					const error = fetched.error ?? { code: "empty-models" as const };
 					notifyKeyRejected(row.displayName, error, t);
 					setModelsErrors((prev) => withError(prev, row.id, error, t));
-					return;
+					return false;
 				}
 				setModelsErrors((prev) => withError(prev, row.id, undefined, t));
 				// 改 key 重新启用时整条重写,用户手加的请求头要带过来。
@@ -287,6 +287,7 @@ export function usePresetProvidersSectionModel({
 					delete next[row.id];
 					return next;
 				});
+				return true;
 			} finally {
 				setSaving(false);
 			}
