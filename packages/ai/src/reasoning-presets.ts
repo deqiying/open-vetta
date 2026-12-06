@@ -14,6 +14,22 @@ export interface ReasoningPreset {
 	default: string;
 }
 
+export interface ModelReasoningInfo {
+	/** Whether the model supports reasoning and has at least one selectable level. */
+	readonly supported: boolean;
+	/** Selectable reasoning levels in configured/preset order. */
+	readonly levels: readonly string[];
+	/** Model's configured/preset default reasoning level, or undefined for non-reasoning models. */
+	readonly defaultLevel: string | undefined;
+	/** Lowest selectable reasoning level (first item of levels), or undefined for non-reasoning models. */
+	readonly lowestLevel: string | undefined;
+	/**
+	 * Lowest reasoning level to pass to provider requests.
+	 * Returns undefined when the model does not support reasoning or its lowest level is "none"/"off".
+	 */
+	readonly lowestRequestLevel: string | undefined;
+}
+
 const EFFORT_STANDARD: ReasoningPreset = { levels: ["minimal", "low", "medium", "high"], default: "medium" };
 const EFFORT_LMH: ReasoningPreset = { levels: ["low", "medium", "high"], default: "medium" };
 const EFFORT_GLM: ReasoningPreset = { levels: ["none", "minimal", "low", "medium", "high", "max"], default: "high" };
@@ -60,6 +76,44 @@ export function getModelReasoningPreset(model: {
 	}
 	const preset = model.api ? getReasoningPreset(model.api) : undefined;
 	return preset ? { levels: [...preset.levels], default: preset.default } : undefined;
+}
+
+/** Resolve model reasoning capabilities, default level, and lowest requestable level from one source of truth. */
+export function getModelReasoningInfo(model: {
+	api?: string;
+	reasoning?: boolean;
+	reasoningLevels?: readonly string[];
+	defaultReasoningLevel?: string;
+}): ModelReasoningInfo {
+	const preset = getModelReasoningPreset(model);
+	if (!preset || preset.levels.length === 0) {
+		return {
+			supported: false,
+			levels: [],
+			defaultLevel: undefined,
+			lowestLevel: undefined,
+			lowestRequestLevel: undefined,
+		};
+	}
+	const lowestLevel = preset.levels[0];
+	const lowestRequestLevel = lowestLevel === "off" || lowestLevel === "none" ? undefined : lowestLevel;
+	return {
+		supported: true,
+		levels: preset.levels,
+		defaultLevel: preset.default,
+		lowestLevel,
+		lowestRequestLevel,
+	};
+}
+
+/** Lowest reasoning effort to send for lightweight auxiliary tasks; undefined means omit reasoning. */
+export function getModelLowestReasoningLevel(model: {
+	api?: string;
+	reasoning?: boolean;
+	reasoningLevels?: readonly string[];
+	defaultReasoningLevel?: string;
+}): string | undefined {
+	return getModelReasoningInfo(model).lowestRequestLevel;
 }
 
 /** Presets describe choices, not a ceiling on provider-native effort values. */

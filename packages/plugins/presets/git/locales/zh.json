@@ -85,7 +85,7 @@
 	"ai.overwriteDescription": "生成的内容会覆盖你已经写下的信息。",
 	"ai.overwriteConfirm": "替换",
 	"settings.modelTitle": "生成所用模型",
-	"settings.modelHint": "仅用于生成提交信息；生成过程不会创建任何会话。",
+	"settings.modelHint": "生成提交信息时使用的模型与思考强度（默认使用模型最低档）；生成过程不会创建任何会话。",
 	"settings.modelDefault": "跟随默认模型",
 	"branch.switch": "切换分支",
 	"branch.detached": "游离 HEAD",

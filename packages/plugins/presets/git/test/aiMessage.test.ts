@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { condenseRules, diffArgsForScope, resolveDiffScope } from "../src/git/aiContext";
-import { cleanGeneratedMessage } from "../src/git/aiMessage";
+import { cleanGeneratedMessage, generateCommitMessage } from "../src/git/aiMessage";
+import { setAiApi, setFsApi, setGitCommand } from "../src/git/runtime";
 
 describe("resolveDiffScope", () => {
 	it("describes the index when something is staged", () => {
@@ -88,5 +89,63 @@ describe("condenseRules", () => {
 		const condensed = condenseRules(text);
 
 		expect(condensed.length).toBe(8_000);
+	});
+});
+
+describe("generateCommitMessage reasoning forwarding", () => {
+	function setupRuntime() {
+		const requests: Array<{ modelKey?: string; reasoning?: string }> = [];
+		setGitCommand({
+			run: vi.fn(async (_cmd: string, args: string[]) =>
+				args[0] === "diff"
+					? { exitCode: 0, stdout: "diff --git a/a.ts b/a.ts\n+const x = 1;\n", stderr: "" }
+					: { exitCode: 0, stdout: "abc1234 feat: initial\n", stderr: "" },
+			),
+		});
+		setFsApi({
+			readFile: vi.fn(async () => {
+				throw new Error("ENOENT");
+			}),
+		} as never);
+		setAiApi({
+			stream: async (request: { modelKey?: string; reasoning?: string }) => {
+				requests.push({ modelKey: request.modelKey, reasoning: request.reasoning });
+				return {
+					modelKey: "openai/gpt-6.1-terra",
+					text: "feat: tighten reasoning defaults",
+					stopReason: "stop" as const,
+					usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+				};
+			},
+		} as never);
+		return { requests };
+	}
+
+	it("requests lowest reasoning level by default when following default model or without explicit reasoning", async () => {
+		const { requests } = setupRuntime();
+
+		await expect(
+			generateCommitMessage({
+				root: "/repo",
+				scope: "index",
+				template: "",
+			}),
+		).resolves.toBe("feat: tighten reasoning defaults");
+
+		expect(requests).toEqual([{ modelKey: undefined, reasoning: "lowest" }]);
+	});
+
+	it("forwards explicit reasoning when configured", async () => {
+		const { requests } = setupRuntime();
+
+		await generateCommitMessage({
+			root: "/repo",
+			scope: "index",
+			template: "",
+			modelKey: "openai/gpt-6.1-terra",
+			reasoning: "medium",
+		});
+
+		expect(requests).toEqual([{ modelKey: "openai/gpt-6.1-terra", reasoning: "medium" }]);
 	});
 });

@@ -18,6 +18,7 @@ const modelOptions = vi.hoisted(() => {
 		defaultReasoningLevel: "low",
 	};
 	return {
+		deep,
 		options: [fast, deep],
 		grouped: new Map([["acme", [fast, deep]]]),
 		defaultKey: "acme/fast",
@@ -105,5 +106,25 @@ describe("PluginModelPicker", () => {
 		const levels = await screen.findAllByRole("menuitem", { name: "low" });
 		await user.click(levels[0] as HTMLElement);
 		expect(onLevel).toHaveBeenCalledWith("low");
+	});
+
+	it("supports falling back to the model's lowest reasoning level when fallback is lowest", () => {
+		const originalDefault = modelOptions.deep.defaultReasoningLevel;
+		modelOptions.deep.defaultReasoningLevel = "high";
+		try {
+			render(
+				<PluginModelPicker
+					value="acme/deep"
+					onChange={vi.fn()}
+					ariaLabel="Commit model"
+					reasoning={{ value: undefined, onChange: vi.fn(), fallback: "lowest" }}
+				/>,
+			);
+			const trigger = screen.getByRole("button", { name: "Commit model" });
+			expect(trigger.textContent).toContain("low");
+			expect(trigger.textContent).not.toContain("high");
+		} finally {
+			modelOptions.deep.defaultReasoningLevel = originalDefault;
+		}
 	});
 });

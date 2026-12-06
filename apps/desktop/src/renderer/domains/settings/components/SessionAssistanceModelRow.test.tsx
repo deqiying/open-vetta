@@ -29,7 +29,7 @@ const modelOptions = vi.hoisted(() => {
 		key: "provider/thinker",
 		reasoning: true,
 		reasoningLevels: ["low", "high"],
-		defaultReasoningLevel: "low",
+		defaultReasoningLevel: "high",
 	};
 	return {
 		options: [visionModel, thinkingModel],
@@ -159,8 +159,9 @@ describe("session assistance model settings", () => {
 		await waitFor(() =>
 			expect(config.set).toHaveBeenLastCalledWith({ sessionAssistance: { title: { modelKey: THINKER } } }),
 		);
-		// 没选过档位时，共享选择器显示该模型自己的默认档位。
+		// 没选过档位时，虽然模型自身默认档位是 high，但辅助任务选择器自动回落到该模型支持的最低档 low。
 		expect(trigger(TITLE_MODEL).textContent).toContain("low");
+		expect(trigger(TITLE_MODEL).textContent).not.toContain("high");
 
 		await user.click(await screen.findByRole("menuitem", { name: "high" }));
 		await waitFor(() =>

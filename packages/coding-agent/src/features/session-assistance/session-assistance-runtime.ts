@@ -1,8 +1,8 @@
 import type { StreamFn } from "@vetta/agent-core";
 import {
 	type Api,
-	getModelReasoningPreset,
-	getReasoningPreset,
+	getModelLowestReasoningLevel,
+	getModelReasoningInfo,
 	type Model,
 	normalizeAssistantMessageError,
 	streamSimple,
@@ -199,15 +199,16 @@ export async function resolveSessionAssistanceCandidates(
 	source.refreshAvailableModels();
 	const candidates: CodingAgentSessionAssistanceCandidate[] = [];
 	const seen = new Set<string>();
-	const add = async (model: Model<Api> | undefined, level?: string): Promise<void> => {
+	const add = async (model: Model<Api> | undefined, explicitReasoning?: string | null): Promise<void> => {
 		if (!model || candidates.length >= MAX_CANDIDATES) return;
 		const key = `${model.provider}/${model.id}`;
 		if (seen.has(key) || isModelCoolingDown(key, now)) return;
 		const apiKey = await source.resolveApiKey(model);
 		if (!apiKey) return;
 		seen.add(key);
-		const effort = level ?? (getReasoningPreset(model.api)?.levels[0] || "minimal");
-		candidates.push({ model, apiKey, reasoning: effort === "off" ? undefined : effort, key });
+		const reasoning =
+			explicitReasoning === undefined ? getModelLowestReasoningLevel(model) : (explicitReasoning ?? undefined);
+		candidates.push({ model, apiKey, reasoning, key });
 	};
 	const currentModel = source.readCurrentModel();
 	const availableModels = source.readAvailableModels();
@@ -215,7 +216,7 @@ export async function resolveSessionAssistanceCandidates(
 		const preferred = availableModels.find((model) => `${model.provider}/${model.id}` === preference.modelKey);
 		if (preferred) await add(preferred, resolvePreferredReasoning(preferred, preference.reasoning));
 	}
-	// 未指定专用模型时仍用最低档：标题和预测要快、要省，不随会话的思考强度升档。
+	// 未指定专用模型时仍用模型自身支持的最低档：标题和预测要快、要省，不随会话的思考强度升档。
 	await add(currentModel);
 	for (const model of availableModels) {
 		await add(model);
@@ -224,11 +225,12 @@ export async function resolveSessionAssistanceCandidates(
 	return candidates;
 }
 
-function resolvePreferredReasoning(model: Model<Api>, requested: string | undefined): string {
-	const preset = getModelReasoningPreset(model);
-	if (!preset) return "off";
-	if (requested === "off" || (requested !== undefined && preset.levels.includes(requested))) return requested;
-	return preset.default;
+function resolvePreferredReasoning(model: Model<Api>, requested: string | undefined): string | null {
+	const info = getModelReasoningInfo(model);
+	if (!info.supported) return null;
+	if (requested === "off" || requested === "none") return null;
+	if (requested !== undefined && info.levels.includes(requested)) return requested;
+	return info.lowestRequestLevel ?? null;
 }
 
 export function cleanSuggestionList(items: readonly unknown[]): string[] {

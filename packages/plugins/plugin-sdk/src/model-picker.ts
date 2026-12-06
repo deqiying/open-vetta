@@ -9,9 +9,15 @@ import { requireBridge } from "./host-bridge.js";
 
 /** 推理档位的受控值。提供后选择器出现「推理档位」一栏。 */
 export interface PluginModelPickerReasoning {
-	/** 当前档位；无效或缺省时按所选模型的默认档位显示。 */
+	/** 当前档位；无效或缺省时按所选模型的默认档位（或 fallback="lowest" 时的最低档）显示。 */
 	value: string | undefined;
 	onChange(level: string): void;
+	/**
+	 * 未显式指定档位时的显示回落策略：
+	 * - `"default"`（默认）：显示模型自身的默认档位；
+	 * - `"lowest"`：显示模型支持的最低档位（适用于自动标题、提交信息等轻量任务）。
+	 */
+	fallback?: "default" | "lowest";
 }
 
 export interface PluginModelPickerProps {

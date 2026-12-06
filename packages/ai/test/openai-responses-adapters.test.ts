@@ -415,6 +415,64 @@ describe("Responses family request mapping", () => {
 		expect(result.usage.cost.total).toBeCloseTo(0.00001);
 	});
 
+	it("omits reasoning when effort is off/omitted on endpoints or models that do not declare none", async () => {
+		const capturePayload = async (
+			model: Model<"openai-responses">,
+			reasoningEffort?: string,
+		): Promise<Record<string, unknown>> => {
+			let captured: unknown;
+			const transport = createProviderTestTransport([responsesSse(textEvents("ok"))]);
+			const response = await openAIResponsesAdapter.stream({
+				model,
+				context,
+				options: {
+					apiKey: "test",
+					fetch: transport.fetch,
+					...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+					onPayload: (value) => {
+						captured = value;
+					},
+				},
+			});
+			await response.result;
+			return captured as Record<string, unknown>;
+		};
+
+		const customLevelsNoNone: Model<"openai-responses"> = {
+			...openAIModel,
+			baseUrl: "https://api.openai.com/v1",
+			reasoning: true,
+			reasoningLevels: ["low", "medium", "high"],
+		};
+		expect((await capturePayload(customLevelsNoNone)).reasoning).toBeUndefined();
+		expect((await capturePayload(customLevelsNoNone, "off")).reasoning).toBeUndefined();
+
+		const thirdPartyDefault: Model<"openai-responses"> = {
+			...openAIModel,
+			baseUrl: "https://proxy.example.test/v1",
+			reasoning: true,
+		};
+		expect((await capturePayload(thirdPartyDefault)).reasoning).toBeUndefined();
+
+		const officialDefault: Model<"openai-responses"> = {
+			...openAIModel,
+			baseUrl: "https://api.openai.com/v1",
+			reasoning: true,
+		};
+		expect((await capturePayload(officialDefault, "off")).reasoning).toEqual({ effort: "none", summary: "auto" });
+
+		const customLevelsWithNone: Model<"openai-responses"> = {
+			...openAIModel,
+			baseUrl: "https://proxy.example.test/v1",
+			reasoning: true,
+			reasoningLevels: ["none", "low", "high"],
+		};
+		expect((await capturePayload(customLevelsWithNone, "off")).reasoning).toEqual({
+			effort: "none",
+			summary: "auto",
+		});
+	});
+
 	it("keeps Azure deployment and endpoint options outside the shared reducer", async () => {
 		const model: Model<"azure-openai-responses"> = {
 			...azureModel,

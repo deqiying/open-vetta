@@ -85,6 +85,8 @@ export interface GenerateOptions {
 	/** The user's personal template from plugin settings (may be empty). */
 	template: string;
 	modelKey?: string;
+	/** Explicit reasoning level; omitted falls back to the model's lowest supported level. */
+	reasoning?: string;
 	signal?: AbortSignal;
 	onDelta?: (text: string) => void;
 }
@@ -119,6 +121,7 @@ export async function generateCommitMessage(options: GenerateOptions): Promise<s
 			systemPrompt: SYSTEM_PROMPT,
 			prompt: sections.join("\n\n"),
 			temperature: 0.2,
+			reasoning: options.reasoning ?? "lowest",
 		},
 		{
 			signal: options.signal,

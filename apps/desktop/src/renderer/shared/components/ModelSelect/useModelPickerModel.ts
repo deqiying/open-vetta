@@ -11,9 +11,11 @@ import { type ModelOption, useModelOptions } from "./useModelOptions";
 
 /** 推理档位的受控值；不传就不出现第三栏。 */
 export interface ModelPickerReasoning {
-	/** 当前档位；无效或缺省时按所选模型的默认档位显示。 */
+	/** 当前档位；无效或缺省时按所选模型的默认档位（或 fallback="lowest" 时的最低档）显示。 */
 	readonly value: string | undefined;
 	readonly onChange: (level: string) => void;
+	/** 未显式指定档位时的回落策略；缺省为模型默认档位，轻量辅助任务可设为 `"lowest"`。 */
+	readonly fallback?: "default" | "lowest";
 }
 
 export interface UseModelPickerModelOptions {
@@ -87,10 +89,15 @@ export function useModelPickerModel({
 		[hasReasoning, catalogOption],
 	);
 	const menuLevels = useMemo(() => reasoningMenuLevels(resolved), [resolved]);
+	const fallbackLevel = resolved
+		? reasoning?.fallback === "lowest"
+			? resolved.levels[0]
+			: resolved.default
+		: undefined;
 	const currentLevel = resolved
 		? reasoning?.value && isValidReasoningLevel(reasoning.value, resolved)
 			? reasoning.value
-			: resolved.default
+			: fallbackLevel
 		: undefined;
 
 	useEffect(() => {

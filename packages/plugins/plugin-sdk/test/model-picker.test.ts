@@ -24,6 +24,7 @@ describe("ModelPicker", () => {
 		const props: PluginModelPickerProps = {
 			value: "provider/model",
 			onChange,
+			reasoning: { value: undefined, onChange: () => undefined, fallback: "lowest" },
 			emptyOption: { label: "Follow default" },
 			variant: "inline",
 		};
