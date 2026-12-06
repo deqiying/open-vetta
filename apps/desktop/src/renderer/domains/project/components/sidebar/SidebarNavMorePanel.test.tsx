@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { SidebarNavItem } from "@vetta-org/theme-sdk/sidebar";
 import { SidebarNavMorePanel } from "@vetta-org/theme-ui/sidebar/SidebarNavMorePanel";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 afterEach(cleanup);
 
@@ -23,7 +23,7 @@ function renderPanel(
 	pinnedItems: SidebarNavItem[],
 	moreItems: SidebarNavItem[],
 	pluginItems: SidebarNavItem[] = [],
-	onItemClick = vi.fn(),
+	onItemClick: (navItem: SidebarNavItem) => void = noop,
 ) {
 	return render(
 		<SidebarNavMorePanel
@@ -41,9 +41,9 @@ function renderPanel(
 			moreItems={moreItems}
 			pluginItems={pluginItems}
 			onItemClick={onItemClick}
-			onPin={vi.fn()}
-			onReset={vi.fn()}
-			onUnpin={vi.fn()}
+			onPin={noop}
+			onReset={noop}
+			onUnpin={noop}
 			pinnedItems={pinnedItems}
 		/>,
 	);
@@ -60,9 +60,11 @@ describe("SidebarNavMorePanel", () => {
 	});
 
 	it("renders off-sidebar plugin settings in a dedicated non-pinnable section at the bottom", () => {
-		const onItemClick = vi.fn();
+		const clicked: SidebarNavItem[] = [];
 		const gitSettings = item("workspace:git/settings", "Git 设置");
-		renderPanel([item("abilities", "能力")], [item("auto", "自动化")], [gitSettings], onItemClick);
+		renderPanel([item("abilities", "能力")], [item("auto", "自动化")], [gitSettings], (navItem) => {
+			clicked.push(navItem);
+		});
 
 		expect(screen.getByText("插件配置")).toBeTruthy();
 		const gitButton = screen.getByRole("button", { name: "Git 设置" });
@@ -71,6 +73,6 @@ describe("SidebarNavMorePanel", () => {
 		expect(screen.getAllByRole("button", { name: "置顶" })).toHaveLength(1);
 
 		fireEvent.click(gitButton);
-		expect(onItemClick).toHaveBeenCalledWith(gitSettings);
+		expect(clicked).toEqual([gitSettings]);
 	});
 });
