@@ -1,6 +1,7 @@
 import type { BrowserCaptureApi } from "../shared/browser-capture.js";
 import type { DesktopMarkdownApi } from "../shared/markdown-ipc.js";
 import type { MessageAnnotationsApi } from "../shared/message-annotations.js";
+import type { DesktopTurnChangesApi } from "../shared/turn-changes.js";
 import type { DesktopAbilitiesApi } from "./api-types/abilities.js";
 import type { DesktopActionApprovalApi } from "./api-types/action-approval.js";
 import type { DesktopAgentTeamsApi } from "./api-types/agent-teams.js";
@@ -143,6 +144,7 @@ export interface DesktopApi {
 	pet: DesktopPetApi;
 	conversationTags: DesktopConversationTagsApi;
 	sessionPins: DesktopSessionPinsApi;
+	turnChanges: DesktopTurnChangesApi;
 	runtimeConfiguration: DesktopRuntimeConfigurationApi;
 	appshot: DesktopAppshotApi;
 }

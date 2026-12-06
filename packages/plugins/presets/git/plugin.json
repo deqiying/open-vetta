@@ -13,11 +13,9 @@
 	"styles": ["dist/style.css"],
 	"permissions": [
 		"ui.slot.activity-tab",
-		"ui.slot.turn-card",
 		"ui.slot.workspace-view",
 		"ui.slot.header-action",
 		"agent.session.read",
-		"agent.session.write",
 		"agent.command.run",
 		"fs.read",
 		"ai.complete",

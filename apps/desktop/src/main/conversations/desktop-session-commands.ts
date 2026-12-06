@@ -1,6 +1,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { getAppLogger } from "../logger.js";
+import { getDesktopTurnSnapshotStore } from "../turn-changes/index.js";
 import { emitConversationListChanged } from "./conversation-list-events.js";
 import { assertOrdinaryConversationPath } from "./conversation-ownership-guard.js";
 import { forgetConversations } from "./conversation-tags-store.js";
@@ -66,6 +67,11 @@ export function createDesktopSessionCommands(deps: DesktopSessionCommandsDepende
 			const cwd = await readSessionCwd(sessionPath);
 			await deps.runtime.deleteSession(sessionPath);
 			await deps.forgetAnnotations(sessionPath);
+			await getDesktopTurnSnapshotStore()
+				.deleteSessionSnapshots(sessionPath)
+				.catch((error: unknown) => {
+					log.warn("failed to remove turn snapshots for deleted session", sessionPath, error);
+				});
 			deps.onSessionsDeleted((path) => path === sessionPath);
 			forgetUserMarks([sessionPath]);
 			if (cwd && isConversationSubCwd(cwd)) {

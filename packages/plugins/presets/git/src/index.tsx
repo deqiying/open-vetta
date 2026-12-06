@@ -2,7 +2,6 @@ import { definePlugin } from "@vetta-org/plugin-sdk";
 import "./style.css";
 import { GitPanel } from "./components/GitPanel";
 import { GitSettingsView } from "./components/GitSettingsView";
-import { GitTurnCard } from "./components/GitTurnCard";
 import { useGitHeaderAction } from "./components/HeaderStatusAction";
 import { GitIcon } from "./components/icons";
 import { useGitTabMeta } from "./components/useGitTabMeta";
@@ -10,7 +9,6 @@ import {
 	emitRefreshSignal,
 	invalidateGitTabProbe,
 	setAiApi,
-	setConversationApi,
 	setFsApi,
 	setGitCommand,
 	setOfficialApi,
@@ -20,7 +18,6 @@ import {
 	setUiApi,
 } from "./git/runtime";
 import { CHANGES_TAB_ID } from "./git/tab-visibility";
-import { handleConversationEvent, hydrateTurnReviews } from "./git/turnReview";
 
 export default definePlugin({
 	activate(ctx) {
@@ -36,26 +33,17 @@ export default definePlugin({
 		setAiApi(ctx.ai);
 		// 失败统一走宿主 toast（自带「复制堆栈」），不在面板里长期占位。
 		setUiApi(ctx.ui);
-		// 审阅意见由用户点「发给 Agent」才发出，走宿主的正常发送路径（流式中会排队）。
-		setConversationApi(ctx.conversation);
-		// 本轮审阅落在插件存储里：重启后 turn 卡与面板「本轮」视图照旧可用。
-		void hydrateTurnReviews();
 
 		// Let panels resize their host activity panel (narrow click → max, close → narrow).
 		// 面板内部改宽度走 setActivityPanelWidth：openActivityTab 语义是「打开某个标签卡」，
 		// 在已经身处该标签卡里时用它拉宽，等于每次点文件都重新打开一次自己。
 		setPanelResizer((width) => ctx.ui.setActivityPanelWidth(width));
-		// 会话里的 turn 卡要的是「把 Git 面板拿到眼前」，不是改宽度：不覆盖用户拖出来的
-		// 宽度，也不会把聊天区挤没。
+		// 顶栏状态里的「打开 Git 面板」只需要把标签卡拿到眼前，不覆盖用户拖出来的宽度。
 		setPanelOpener(() => ctx.ui.openActivityTab(CHANGES_TAB_ID));
 
-		// Refresh the panel after each agent turn (it may have edited files), and
-		// feed turn start/end to the turn review, which snapshots the worktree at both ends.
-		// 标签卡本身的显隐不再由这里驱动：它跟着面板工作空间走（见 useGitTabMeta），
-		// 新会话页与项目详情页没有会话事件也能判断。turn 结束时仓库状态可能变了
-		// （agent 可能刚跑过 git init），作废探测缓存让标签卡重新判定一次。
+		// Refresh the panel after each agent turn (it may have edited files or run git commands).
+		// 标签卡本身的显隐由 useGitTabMeta 按工作空间决定；turn 结束时作废探测缓存让它重算一次。
 		ctx.conversation.on((event) => {
-			void handleConversationEvent(event);
 			if (event.type === "turn-end") {
 				invalidateGitTabProbe();
 				emitRefreshSignal();
@@ -100,13 +88,6 @@ export default definePlugin({
 			description: "%settings.tagline%",
 			sidebar: false,
 			component: GitSettingsView,
-		});
-
-		// 消息列表底部的 turn 卡：仅当目录是 Git 仓库且有变更时自显示。
-		ctx.ui.registerTurnCard({
-			id: "changes",
-			component: GitTurnCard,
-			scope_use: ["project"],
 		});
 	},
 });

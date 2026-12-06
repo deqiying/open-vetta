@@ -42,6 +42,7 @@ export type CodingAgentSessionInitializationProfile = Pick<
 	| "subagentWorkspacePort"
 	| "systemPromptAdvertisedToolNames"
 	| "streamFn"
+	| "turnSnapshotStore"
 	| "workspaceFacts"
 >;
 
@@ -93,6 +94,7 @@ export function createCodingAgentSessionInitializationProfile(
 		subagentWorkspacePort: options.subagentWorkspacePort,
 		systemPromptAdvertisedToolNames: options.systemPromptAdvertisedToolNames,
 		streamFn: options.streamFn,
+		turnSnapshotStore: options.turnSnapshotStore,
 		workspaceFacts: options.workspaceFacts,
 	};
 }

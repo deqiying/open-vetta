@@ -60,6 +60,7 @@
 			"file": "Files",
 			"batchProgress": "Progress",
 			"todo": "Todo",
+			"turnReview": "Review",
 			"backgroundTasks": "Background tasks",
 			"debug": "Debug",
 			"knowledgeHistory": "Processing history",
@@ -1268,5 +1269,78 @@
 			"remove": "Remove"
 		},
 		"progressLabel": "Offline speech model download progress"
+	},
+	"turnReview": {
+		"card": {
+			"summary": "Changed {{count}} files this turn",
+			"revertedCount": "{{count}} reverted",
+			"review": "Review",
+			"revertAll": "Revert all",
+			"restoreAll": "Restore all",
+			"viewAll": "{{count}} more files — click Review to inspect all",
+			"expand": "Expand changed files",
+			"collapse": "Collapse changed files",
+			"openReview": "Open turn changes in Review panel"
+		},
+		"file": {
+			"revert": "Revert this file",
+			"restore": "Restore this file",
+			"binary": "Binary",
+			"oversized": "Too large",
+			"irreversible": "Snapshot unavailable"
+		},
+		"panel": {
+			"title": "Changed {{count}} files",
+			"turnOption": "Turn {{index}} · {{count}} files",
+			"latestTag": "Latest",
+			"empty": "No file changes recorded in this conversation yet",
+			"selectPrompt": "Select a file to inspect its diff",
+			"revertFile": "Revert file",
+			"restoreFile": "Restore file",
+			"revertAll": "Revert all",
+			"restoreAll": "Restore all",
+			"switchToSplit": "Switch to split view",
+			"switchToUnified": "Switch to unified view",
+			"loadingDiff": "Loading diff…",
+			"emptyDiff": "No text diff available for this file.",
+			"binaryDiff": "Binary file — text diff is not shown.",
+			"oversizedDiff": "This file exceeded the snapshot size limit; diff and rollback are unavailable.",
+			"missingSnapshot": "The snapshot for this turn is no longer available.",
+			"revertedBanner": "This file has been reverted to its pre-turn state; the diff below still shows what the turn changed.",
+			"commentHint": "Click + next to a line number to leave an inline comment.",
+			"feedbackTitle": "Feedback for Agent",
+			"commentCount": "{{count}} comments",
+			"notePlaceholder": "Add overall feedback, or send your inline comments directly…",
+			"send": "Send to Agent",
+			"sending": "Sending…",
+			"sendFailed": "Failed to send review feedback",
+			"revertFailed": "Failed to revert file",
+			"restoreFailed": "Failed to restore file"
+		},
+		"comment": {
+			"singleLine": "Line {{line}}",
+			"lineRange": "Lines {{start}}–{{end}}",
+			"removedSide": " (removed)",
+			"placeholder": "Leave a comment on these lines…",
+			"add": "Add comment",
+			"cancel": "Cancel",
+			"remove": "Remove comment"
+		},
+		"conflict": {
+			"title": "{{count}} file(s) were modified after this turn",
+			"revertDescription": "Reverting will overwrite the following files with their pre-turn contents, discarding later edits:",
+			"restoreDescription": "Restoring will overwrite the following files with their post-turn contents, discarding later edits:",
+			"revertConfirm": "Revert anyway",
+			"restoreConfirm": "Restore anyway",
+			"cancel": "Cancel",
+			"more": "and {{count}} more"
+		},
+		"prompt": {
+			"intro": "Here is my review feedback on the recent changes — please update accordingly:",
+			"line": "line {{line}}",
+			"lines": "lines {{start}}–{{end}}",
+			"removed": "(removed)",
+			"reverted": "I also reverted the changes to: {{files}}."
+		}
 	}
 }

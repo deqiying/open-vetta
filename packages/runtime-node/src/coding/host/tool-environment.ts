@@ -1,4 +1,5 @@
 import type { RuntimeConfigurationSnapshotSource } from "@vetta/runtime-core/configuration";
+import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
 import stripAnsi from "strip-ansi";
 import { createNodeCodingToolEnvironment, type NodeCodingToolEnvironment } from "../node-tool-environment.js";
 import type { BackgroundCommandService } from "../shared/background-command-service.js";
@@ -32,6 +33,7 @@ export interface NodeHostCodingToolEnvironmentOptions {
 	readonly normalizeBackgroundOutput?: (value: string) => string;
 	readonly configurationSource?: RuntimeConfigurationSnapshotSource;
 	readonly readOptions?: Pick<ReadToolOptions, "binaryContentHint" | "preserveFullText">;
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 /**
@@ -65,5 +67,6 @@ export function createNodeHostCodingToolEnvironment(
 		writePathPolicy: options.writePathPolicy,
 		configurationSource: options.configurationSource,
 		readOptions: options.readOptions,
+		onFileMutated: options.onFileMutated,
 	});
 }

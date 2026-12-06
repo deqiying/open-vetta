@@ -18,7 +18,11 @@ import {
 	remotePosixToolPathHost,
 	type WritePathPolicy,
 } from "@vetta/runtime-node/coding";
-import type { BackgroundCommandService, CodingToolRegistration } from "@vetta/runtime-tools";
+import type {
+	BackgroundCommandService,
+	CodingToolFileMutationListener,
+	CodingToolRegistration,
+} from "@vetta/runtime-tools";
 import type { SshConnection } from "@vetta/ssh-transport";
 import { createRemoteFileToolRegistrations } from "./remote-file-tool-bridge.js";
 import { createSshBackgroundCommandHost } from "./ssh-background-command-host.js";
@@ -56,6 +60,8 @@ export interface SshCodingToolEnvironmentOptions {
 	) => readonly CodingToolRegistration[];
 	/** 见 {@link SshReadOperationsOptions.localReadRoots}。 */
 	readonly localReadRoots?: readonly string[];
+	/** Committed file-mutation observer; errors are isolated from tool results. */
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 export interface SshCodingToolEnvironment {
@@ -116,11 +122,13 @@ export function createSshCodingToolEnvironment(options: SshCodingToolEnvironment
 				pathPolicy: options.editPathPolicy,
 				pathHost,
 				operations: createSshEditOperations(connection),
+				onFileMutated: options.onFileMutated,
 			}),
 			createWriteToolRegistration(remoteCwd, {
 				pathPolicy: options.writePathPolicy,
 				pathHost,
 				operations: createSshWriteOperations(connection),
+				onFileMutated: options.onFileMutated,
 			}),
 			createLsToolRegistration(remoteCwd, { pathHost, operations: lsOperations }),
 			createGrepToolRegistration(remoteCwd, { ...search, operations: { isDirectory } }),

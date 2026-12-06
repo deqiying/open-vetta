@@ -156,6 +156,9 @@ async function initializeSession<TOwnershipBinding>(
 				configurationSource: options.imageSettingsSnapshots,
 				observationPublisher: agentSessionObservations,
 				readSessionId: () => activeSessionId,
+				resolveSessionKey: () =>
+					options.conversation.resolveSessionPath(activeSessionId) ??
+					options.conversation.resolveConversationPath(activeSessionId),
 				resolveActivation: options.resolveActivation,
 				deferRollback: (task) => {
 					rollback.defer(task);
@@ -200,6 +203,7 @@ async function initializeSession<TOwnershipBinding>(
 			todoEnabled,
 			todoRegistration,
 			todoRuntime,
+			turnFileChangesParticipant,
 		} = peripherals;
 		const { contextRuntime, hookRuntime, memoryController, modelRuntime, subagentRuntime } = context;
 		const agentConfiguration = sessionExtensions.services.require(AGENT_SESSION_CONFIGURATION);
@@ -251,6 +255,7 @@ async function initializeSession<TOwnershipBinding>(
 			memoryRuntime,
 			memoryController,
 			sessionExtensions,
+			turnFileChangesParticipant,
 			todoToolRegistration: todoRegistration,
 			todoEnabled,
 			subagentRuntime,

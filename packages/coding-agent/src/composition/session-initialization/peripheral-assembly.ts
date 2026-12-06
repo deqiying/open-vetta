@@ -1,5 +1,10 @@
 import type { Message } from "@vetta/ai";
-import type { InitializationRollbackTask, RuntimeResourceContext } from "@vetta/runtime-core";
+import {
+	type InitializationRollbackTask,
+	type RuntimeResourceContext,
+	TURN_FILE_CHANGES_EXTENSION_EVENT,
+	TURN_FILE_CHANGES_EXTENSION_ID,
+} from "@vetta/runtime-core";
 import type { RuntimeConfigurationSnapshotSource } from "@vetta/runtime-core/configuration";
 import type {
 	AgentFeatureDefinition,
@@ -46,6 +51,7 @@ import type {
 	CodingAgentRuntimeToolRegistration,
 	CodingAgentToolActivation,
 } from "../../runtime-contracts/index.js";
+import { TurnFileChangesParticipant } from "../../sessions/turn-changes/turn-file-changes-participant.js";
 import { getCodingAgentOcrExecutionGate } from "../../tool-policy/ocr-execution-gate.js";
 import type { CodingAgentRuntimeSessionOptions } from "../contracts/index.js";
 import type { CodingAgentSessionResourceIndexes } from "../session-lifecycle/resource-lifecycle.js";
@@ -71,6 +77,7 @@ export interface CodingAgentSessionPeripheralAssemblyOptions {
 	readonly configurationSource: RuntimeConfigurationSnapshotSource;
 	readonly observationPublisher?: RuntimeObservationPublisher;
 	readonly readSessionId: () => string;
+	readonly resolveSessionKey?: () => string;
 	readonly resolveActivation: (
 		context: ModelCallContributionContext,
 		activeToolNamesOverride?: readonly string[],
@@ -93,6 +100,7 @@ export interface CodingAgentSessionPeripheralAssembly {
 	readonly askUserQuestionRuntime: CodingAgentAskUserQuestionExtensionRuntime;
 	readonly planModeRuntime: CodingAgentPlanModeExtensionRuntime;
 	readonly sessionExtensions: SessionExtensionComposition;
+	readonly turnFileChangesParticipant: TurnFileChangesParticipant;
 	readonly baseCapabilities: RuntimeCapabilityDefinition;
 }
 
@@ -229,6 +237,21 @@ export async function createCodingAgentSessionPeripheralAssembly(
 	const planModeRuntime = sessionExtensions.services.require(CODING_AGENT_PLAN_MODE_RUNTIME);
 	const sandboxAuthorization = sessionExtensions.services.require(CODING_AGENT_SANDBOX_AUTHORIZATION_RUNTIME);
 
+	const turnFileChangesParticipant = new TurnFileChangesParticipant({
+		cwd: options.sessionCwd,
+		resolveSessionKey: () => options.resolveSessionKey?.() ?? options.readSessionId(),
+		snapshotStore: profile.turnSnapshotStore,
+		onTurnChangesCommitted: (record) => {
+			options.resourceContext.reportObservation({
+				type: "session.extension",
+				extensionId: TURN_FILE_CHANGES_EXTENSION_ID,
+				event: TURN_FILE_CHANGES_EXTENSION_EVENT,
+				payload: record,
+				source: "tool",
+			});
+		},
+	});
+
 	const executionEnvironment = await profile.createSessionExecutionEnvironment({
 		sessionId: options.readSessionId(),
 		cwd: options.sessionCwd,
@@ -236,6 +259,7 @@ export async function createCodingAgentSessionPeripheralAssembly(
 		scenario: options.scenario,
 		env: sessionOptions.env,
 		configurationSource: options.configurationSource,
+		onFileMutated: (mutation) => turnFileChangesParticipant.recordMutation(mutation),
 	});
 	let executionRuntime: CodingAgentSessionExecutionRuntime;
 	try {
@@ -320,6 +344,7 @@ export async function createCodingAgentSessionPeripheralAssembly(
 		todoRegistration,
 		todoEnabled,
 		sessionExtensions,
+		turnFileChangesParticipant,
 		baseCapabilities,
 	};
 }

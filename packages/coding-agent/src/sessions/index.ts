@@ -50,3 +50,8 @@ export {
 	readCodingAgentSessionBranch,
 	readCodingAgentSessionLabels,
 } from "./projection/session-tree.js";
+export {
+	TurnFileChangesParticipant,
+	type TurnFileChangesParticipantOptions,
+	type TurnFileSnapshotStore,
+} from "./turn-changes/turn-file-changes-participant.js";

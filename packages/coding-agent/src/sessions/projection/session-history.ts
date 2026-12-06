@@ -1,10 +1,14 @@
 import type { Message, TextContent } from "@vetta/ai";
-import type {
-	AssistantTurnTiming,
-	HistoryEntry,
-	HistoryMessageBranch,
-	PromptAttachmentRef,
-	PromptResourceRef,
+import {
+	type AssistantTurnTiming,
+	type HistoryEntry,
+	type HistoryMessageBranch,
+	type PromptAttachmentRef,
+	type PromptResourceRef,
+	parseTurnFileChangeStateData,
+	parseTurnFileChangesData,
+	TURN_FILE_CHANGE_STATE_CUSTOM_TYPE,
+	TURN_FILE_CHANGES_CUSTOM_TYPE,
 } from "@vetta/runtime-core";
 import {
 	PROMPT_ATTACHMENT_CONTEXT_TYPE,
@@ -248,6 +252,24 @@ export function entriesToHistory(branch: CodingSessionEntry[], options?: Entries
 				entries.push({
 					type: "assistant_turn_timing",
 					timing,
+					timestamp: entry.timestamp,
+				});
+			}
+		} else if (entry.type === "custom" && entry.customType === TURN_FILE_CHANGES_CUSTOM_TYPE) {
+			const changes = parseTurnFileChangesData(entry.data);
+			if (changes) {
+				entries.push({
+					type: "turn_file_changes",
+					changes,
+					timestamp: entry.timestamp,
+				});
+			}
+		} else if (entry.type === "custom" && entry.customType === TURN_FILE_CHANGE_STATE_CUSTOM_TYPE) {
+			const state = parseTurnFileChangeStateData(entry.data);
+			if (state) {
+				entries.push({
+					type: "turn_file_change_state",
+					state,
 					timestamp: entry.timestamp,
 				});
 			}

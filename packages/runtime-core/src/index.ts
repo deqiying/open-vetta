@@ -268,3 +268,16 @@ export type {
 	RuntimeSessionLifecyclePhase,
 	RuntimeSessionObservationEvent,
 } from "./session-observation.js";
+export {
+	parseTurnFileChangeStateData,
+	parseTurnFileChangesData,
+	TURN_FILE_CHANGE_STATE_CUSTOM_TYPE,
+	TURN_FILE_CHANGE_STATE_EXTENSION_EVENT,
+	TURN_FILE_CHANGES_CUSTOM_TYPE,
+	TURN_FILE_CHANGES_EXTENSION_EVENT,
+	TURN_FILE_CHANGES_EXTENSION_ID,
+	type TurnFileChangeItem,
+	type TurnFileChangeStateRecord,
+	type TurnFileChangeStatus,
+	type TurnFileChangesRecord,
+} from "./turn-file-changes.js";

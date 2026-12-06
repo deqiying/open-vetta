@@ -23,6 +23,7 @@ import {
 	selectCodingAgentToolRegistrations,
 } from "../../runtime-contracts/index.js";
 import { AssistantTurnTimingParticipant } from "../../sessions/timing/assistant-turn-timing-participant.js";
+import type { TurnFileChangesParticipant } from "../../sessions/turn-changes/turn-file-changes-participant.js";
 import type { CodingAgentSubagentRuntime } from "../subagent/runtime.js";
 import type { CodingToolsRuntimeComposition } from "../tool-surface/runtime-tools-composition.js";
 import type { CodingAgentTurnCapabilitySessionAssembly } from "../turn/capability-session-assembly.js";
@@ -54,6 +55,7 @@ export interface CodingAgentSessionRuntimeResourcesOptions {
 	readonly capabilitySnapshotProvider: RuntimeResources["snapshotProvider"];
 	readonly modelRuntime: CodingAgentSessionModelRuntimePort;
 	readonly sessionExtensions: SessionExtensionComposition;
+	readonly turnFileChangesParticipant?: TurnFileChangesParticipant;
 	readonly contextRuntime: CodingAgentContextRuntime;
 	readonly subagentRuntime?: CodingAgentSubagentRuntime;
 	readonly executionRuntime: CodingAgentSessionExecutionRuntime;
@@ -103,6 +105,7 @@ export function createCodingAgentSessionRuntimeResources(
 		documentParticipants: [
 			...options.sessionExtensions.documentParticipants,
 			new AssistantTurnTimingParticipant(),
+			...(options.turnFileChangesParticipant ? [options.turnFileChangesParticipant] : []),
 			options.contextRuntime,
 		],
 		extensionHost,

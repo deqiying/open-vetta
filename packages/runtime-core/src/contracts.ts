@@ -5,6 +5,7 @@ import type { RuntimeFailure, RuntimeFailureDetails, RuntimeFailureOrigin } from
 import type { SessionContextRecord } from "./kernel/contracts.js";
 import type { SessionContextState, SessionContextStateEvent } from "./session-context-state.js";
 import type { SessionExtensionEndpointToken, SessionExtensionObservation } from "./session-extensions/contracts.js";
+import type { TurnFileChangeStateRecord, TurnFileChangesRecord } from "./turn-file-changes.js";
 
 export interface PromptResourceRef {
 	/** Extension-owned resource discriminator. Runtime keeps it opaque. */
@@ -477,6 +478,8 @@ export type HistoryEntry =
 			timestamp: string;
 	  }
 	| { type: "assistant_turn_timing"; timing: AssistantTurnTiming; timestamp: string }
+	| { type: "turn_file_changes"; changes: TurnFileChangesRecord; timestamp: string }
+	| { type: "turn_file_change_state"; state: TurnFileChangeStateRecord; timestamp: string }
 	| {
 			type: "error";
 			/** Stable conversation entry id when the failure was persisted as a document fact. */

@@ -1,7 +1,6 @@
 import type {
 	PluginAiApi,
 	PluginCommandApi,
-	PluginConversationApi,
 	PluginFsApi,
 	PluginOfficialApi,
 	PluginStorageApi,
@@ -27,24 +26,15 @@ interface GitRuntime {
 	storage: PluginStorageApi | null;
 	ai: PluginAiApi | null;
 	ui: PluginUiApi | null;
-	conversation: PluginConversationApi | null;
 	resizePanel: PanelResizer | null;
 	openPanel: PanelOpener | null;
 	refreshListeners: Set<() => void>;
 	/** Tail of the serialized write chain (see {@link enqueueWrite}). */
 	writeQueue: Promise<void>;
-	/** Tail of the serialized snapshot chain (see {@link enqueueSnapshot}). */
-	snapshotQueue: Promise<void>;
-	/** Repository root → path of its private snapshot index. */
-	snapshotIndexes: Map<string, string>;
-	/** Turn-review module state; owned and typed by `turnReview.ts`. */
-	turnReview: unknown;
 	/** Pending debounce timer for {@link emitRefreshSignal}. */
 	refreshTimer: ReturnType<typeof setTimeout> | null;
 	/** Subscribers to settings saves (see `settings.ts`). */
 	settingsListeners: Set<(settings: unknown) => void>;
-	/** Subscribers to "the user asked to commit now" requests from the turn card. */
-	commitRequestListeners: Set<(root: string) => void>;
 	/** cwd → Git 标签卡的探测结论（见 tab-visibility 的 probeGitTab）。 */
 	gitTabProbes: Map<string, GitTabProbe>;
 	/** 探测结论变化时的订阅者（标签栏依赖它重新解析）。 */
@@ -63,17 +53,12 @@ function runtime(): GitRuntime {
 			storage: null,
 			ai: null,
 			ui: null,
-			conversation: null,
 			resizePanel: null,
 			openPanel: null,
 			refreshListeners: new Set<() => void>(),
 			writeQueue: Promise.resolve(),
-			snapshotQueue: Promise.resolve(),
-			snapshotIndexes: new Map<string, string>(),
-			turnReview: null,
 			refreshTimer: null,
 			settingsListeners: new Set<(settings: unknown) => void>(),
-			commitRequestListeners: new Set<(root: string) => void>(),
 			gitTabProbes: new Map<string, GitTabProbe>(),
 			gitTabProbeListeners: new Set<() => void>(),
 		} satisfies GitRuntime;
@@ -101,44 +86,6 @@ export function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
 		() => undefined,
 	);
 	return result;
-}
-
-/**
- * Serialize turn snapshots. Each one runs `git add -A` against the same private
- * index, and git refuses a second writer while `<index>.lock` is held. Kept apart
- * from {@link enqueueWrite}: a first snapshot of a big repository can take
- * seconds, and the user's staging clicks should not wait behind it.
- */
-export function enqueueSnapshot<T>(task: () => Promise<T>): Promise<T> {
-	const rt = runtime();
-	const result = rt.snapshotQueue.then(task, task);
-	rt.snapshotQueue = result.then(
-		() => undefined,
-		() => undefined,
-	);
-	return result;
-}
-
-/** Repository root → private snapshot index path (see `turnSnapshot.ts`). */
-export function snapshotIndexCache(): Map<string, string> {
-	return runtime().snapshotIndexes;
-}
-
-/** Lazily created slot for the turn-review module's state. */
-export function turnReviewSlot<T>(create: () => T): T {
-	const rt = runtime();
-	if (rt.turnReview === null) rt.turnReview = create();
-	return rt.turnReview as T;
-}
-
-export function setConversationApi(api: PluginConversationApi): void {
-	runtime().conversation = api;
-}
-
-export function getConversationApi(): PluginConversationApi {
-	const api = runtime().conversation;
-	if (!api) throw new Error("Git plugin conversation API not initialized");
-	return api;
 }
 
 export function setGitCommand(api: PluginCommandApi): void {
@@ -299,20 +246,5 @@ export function emitRefreshSignal(): void {
 		rt.refreshTimer = null;
 		for (const listener of rt.refreshListeners) listener();
 	}, REFRESH_DEBOUNCE_MS);
-}
-
-/**
- * Subscribe to commit requests raised elsewhere (the turn card's "commit this
- * turn"), so the commit box can take focus and draft a message for them.
- */
-export function onCommitRequest(listener: (root: string) => void): () => void {
-	const set = runtime().commitRequestListeners;
-	set.add(listener);
-	return () => set.delete(listener);
-}
-
-/** Ask the commit box for `root` to take over (it is the one that owns drafting). */
-export function requestCommit(root: string): void {
-	for (const listener of runtime().commitRequestListeners) listener(root);
 }
 

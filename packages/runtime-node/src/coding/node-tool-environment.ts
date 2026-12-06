@@ -1,5 +1,10 @@
 import type { RuntimeConfigurationSnapshotSource } from "@vetta/runtime-core/configuration";
-import type { AsyncExecutionGate, CodingToolExecutableResolver, CodingToolRegistration } from "@vetta/runtime-tools";
+import type {
+	AsyncExecutionGate,
+	CodingToolExecutableResolver,
+	CodingToolFileMutationListener,
+	CodingToolRegistration,
+} from "@vetta/runtime-tools";
 import { createNodeSpecializedToolRegistrations } from "./host/specialized-tool-registrations.js";
 import { createBackgroundCommandToolExecutor } from "./shared/background-command-executor.js";
 import type { BackgroundCommandHost } from "./shared/background-command-host.js";
@@ -34,6 +39,7 @@ export interface NodeCodingToolEnvironmentOptions {
 	readonly writePathPolicy: WritePathPolicy;
 	readonly configurationSource?: RuntimeConfigurationSnapshotSource;
 	readonly readOptions?: Pick<ReadToolOptions, "binaryContentHint" | "preserveFullText">;
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 export interface NodeFileToolEnvironmentOptions {
@@ -42,6 +48,7 @@ export interface NodeFileToolEnvironmentOptions {
 	readonly writePathPolicy: WritePathPolicy;
 	readonly configurationSource?: RuntimeConfigurationSnapshotSource;
 	readonly readOptions?: Pick<ReadToolOptions, "binaryContentHint" | "preserveFullText">;
+	readonly onFileMutated?: CodingToolFileMutationListener;
 }
 
 export interface NodeCommandToolEnvironmentOptions {
@@ -85,8 +92,14 @@ export function createNodeFileToolRegistrations(
 			...options.readOptions,
 			configurationSource: options.configurationSource,
 		}),
-		createEditToolRegistration(options.cwd, { pathPolicy: options.editPathPolicy }),
-		createWriteToolRegistration(options.cwd, { pathPolicy: options.writePathPolicy }),
+		createEditToolRegistration(options.cwd, {
+			pathPolicy: options.editPathPolicy,
+			onFileMutated: options.onFileMutated,
+		}),
+		createWriteToolRegistration(options.cwd, {
+			pathPolicy: options.writePathPolicy,
+			onFileMutated: options.onFileMutated,
+		}),
 	];
 }
 
@@ -139,14 +152,20 @@ export function createNodeCodingToolEnvironment(options: NodeCodingToolEnvironme
 				...options.readOptions,
 				configurationSource: options.configurationSource,
 			}),
-			createEditToolRegistration(options.cwd, { pathPolicy: options.editPathPolicy }),
+			createEditToolRegistration(options.cwd, {
+				pathPolicy: options.editPathPolicy,
+				onFileMutated: options.onFileMutated,
+			}),
 			...commandEnvironment.registrations,
 			createLsToolRegistration(options.cwd),
 			createGlobToolRegistration(options.cwd),
 			createGrepToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
 			createFindToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
 			createTreeToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
-			createWriteToolRegistration(options.cwd, { pathPolicy: options.writePathPolicy }),
+			createWriteToolRegistration(options.cwd, {
+				pathPolicy: options.writePathPolicy,
+				onFileMutated: options.onFileMutated,
+			}),
 		],
 		backgroundService: commandEnvironment.backgroundService,
 		createSpecializedToolRegistrations: ({ cwd, ocrExecutionGate }) =>
