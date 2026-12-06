@@ -175,6 +175,6 @@ VETTA_UPDATE_PROVIDER = github
 
 表单可以覆盖租户、语音开关、发布目标和通道。**不要在表单里填 R2 key、证书或 DSN**——它们继续走 Secrets。
 
-匹配 Desktop 版本的 `v*` tag，以及解析后 channel 为 `stable` / `test` 的 `workflow_dispatch` 会进入正式或测试发布。首次验证时显式勾选 `artifacts_only`；这一模式只上传 Actions Artifacts，即使仓库配置了默认发布通道也不会发布。需要把两个 ad-hoc DMG 放到 GitHub 时，单独勾选 `publish_macos_adhoc`，发布独立的非 Latest Pre-release，不上传自动更新清单。选任一开关时，`channel` 留 `default`。
+`main` 分支上匹配 Desktop 版本的 `v*` tag（非 `main` 分支的 tag 会自动跳过），以及解析后 channel 为 `stable` / `test` 的 `workflow_dispatch` 会进入正式或测试发布；默认并行构建 Windows 双架构与 macOS 双架构（ad-hoc 签名），任一架构完成即单独推送到 GitHub Release。首次验证时显式勾选 `artifacts_only`；这一模式只上传 Actions Artifacts，即使仓库配置了默认发布通道也不会发布。若只想把两个 ad-hoc DMG 单独发到非 Latest Pre-release，勾选 `publish_macos_adhoc`，不上传自动更新清单。选任一开关时，`channel` 留 `default`。
 
 发布矩阵在独立质量 Job 通过后开始。Mac 自用构建从最终 DMG 内验证 App 签名与架构，正式 macOS 签名和公证门禁不变。表单必须在 GitHub 默认分支上才看得到。详情见[发版下载与失败恢复](./release-ci.md)。

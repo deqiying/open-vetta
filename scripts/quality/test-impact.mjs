@@ -70,6 +70,14 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 		"scripts/release/client-build-profile.mjs",
 		[CLIENT_PROFILE_TEST, DESKTOP_RELEASE_WORKFLOW_TEST, "scripts/release/resolve-desktop-release-config.test.mjs"],
 	],
+	[
+		"scripts/release/desktop-release-targets.mjs",
+		[DESKTOP_RELEASE_WORKFLOW_TEST, "scripts/release/resolve-desktop-release-config.test.mjs"],
+	],
+	[
+		"scripts/release/resolve-desktop-release-scope.mjs",
+		[DESKTOP_RELEASE_WORKFLOW_TEST, "scripts/release/resolve-desktop-release-scope.test.mjs"],
+	],
 ]);
 
 /**

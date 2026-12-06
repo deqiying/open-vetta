@@ -38,6 +38,17 @@ describe("Desktop release workflow contracts", () => {
 		}
 	});
 
+	it("triggers tag builds only when the tag commit is on main and matches the desktop version", () => {
+		expect(releaseWorkflow.on.push).toEqual({ tags: ["v*"] });
+		const scopeStep = jobs.prepare.steps.find((step) => step.id === "scope");
+		expect(scopeStep.env).toEqual({
+			EVENT_NAME: "$" + "{{ github.event_name }}",
+			REF_TYPE: "$" + "{{ github.ref_type }}",
+			REF_NAME: "$" + "{{ github.ref_name }}",
+		});
+		expect(scopeStep.run).toContain("node scripts/release/resolve-desktop-release-scope.mjs --github-output");
+	});
+
 	it("publishes each platform's installers as soon as it is built", () => {
 		expect(jobs.build.strategy["fail-fast"]).toBe(false);
 		expect(Object.keys(jobs)).toEqual([
@@ -179,10 +190,12 @@ describe("Desktop release workflow contracts", () => {
 			"Name macOS update metadata per architecture",
 			"Upload updater artifacts",
 			"Publish installers to R2 and stage update metadata",
-			"Add installers to GitHub Release",
 		]) {
 			expect(steps[index(name)].if).toContain("matrix.macSigningMode != 'adhoc'");
 		}
+		expect(steps[index("Add installers to GitHub Release")].if).toBe(
+			"needs.prepare.outputs.should-publish == 'true' && needs.prepare.outputs.channel != 'test'",
+		);
 		for (const step of steps.filter((step) => JSON.stringify(step.env ?? {}).includes("secrets."))) {
 			expect(step.if).toContain("matrix.macSigningMode != 'adhoc'");
 		}
@@ -191,8 +204,10 @@ describe("Desktop release workflow contracts", () => {
 		}
 		const verify = index("Verify and name the ad-hoc macOS DMG");
 		const upload = index("Upload the verified ad-hoc macOS DMG");
+		const github = index("Add installers to GitHub Release");
 		expect(index("Build desktop installers")).toBeLessThan(verify);
 		expect(verify).toBeLessThan(upload);
+		expect(upload).toBeLessThan(github);
 		expect(steps[verify].run).toContain(`node scripts/verify-mac-adhoc-dmg.mjs --arch "\${MAC_ARCH}"`);
 		expect(steps[verify]["working-directory"]).toBe("apps/desktop");
 		expect(steps[upload].with.path).toMatch(/^apps\/desktop\/release\/Vetta-.*-macos-.*\.dmg$/);

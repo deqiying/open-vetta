@@ -12,10 +12,16 @@ const MAC = [
 const LINUX = { platform: "linux", runner: "ubuntu-latest", command: "dist:linux", macArch: "", winArch: "" };
 const PROMOTION_PLATFORMS = ["windows", "mac", "linux"];
 
-export function desktopReleaseMatrix({ clientBuildProfile, shouldPublish, publishMacosAdhoc }) {
+export function desktopReleaseMatrix({
+	clientBuildProfile,
+	shouldPublish,
+	channel = "default",
+	publishMacosAdhoc = false,
+}) {
 	const full = clientBuildProfile === "full";
-	const mac = full || !shouldPublish ? MAC : [];
-	const targets = publishMacosAdhoc ? mac : [...WINDOWS, ...mac, ...(full ? [LINUX] : [])];
+	const includeMac = full || !shouldPublish || channel !== "test";
+	const mac = includeMac ? MAC : [];
+	const targets = publishMacosAdhoc ? MAC : [...WINDOWS, ...mac, ...(full ? [LINUX] : [])];
 	return {
 		include: targets.map((entry) => ({
 			...entry,

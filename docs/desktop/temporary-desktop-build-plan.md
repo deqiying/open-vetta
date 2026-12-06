@@ -13,9 +13,9 @@
 
 | 入口（临时模式） | 构建 | 产物去向 |
 | --- | --- | --- |
+| `main` 分支匹配桌面版本的 `v*` tag，或正式 `stable` 发布 | Windows x64 / ARM64，macOS ARM64 / x64（ad-hoc） | 四条平台并行构建；任一平台构建并校验完成后立即单独推送安装包到正式 `v<版本>` GitHub Release（非 `main` 分支的 tag 跳过）；全部构建成功后才上线合并后的 Windows `latest.yml` |
 | 手动运行 `desktop-release`，勾选 `artifacts_only` | Windows x64 / ARM64，macOS ARM64 / x64 | 只上传 Actions Artifacts，不创建 Release、不上传 R2、不发布更新清单 |
 | 手动运行 `desktop-release`，勾选 `publish_macos_adhoc` | macOS ARM64 / x64 | 两个 DMG 验签通过后，一起上传到独立的 GitHub Pre-release；不设为 Latest、不上传 R2 或更新清单 |
-| 正式 `stable` 发布或匹配桌面版本的 tag | Windows x64 / ARM64 | 保留现有安装包发布方式；两套 Windows 构建成功后才上线合并后的 `latest.yml` |
 | 原有 `test` 发布 | Windows x64 / ARM64 | 暂时只走 Windows 的 R2 测试渠道；不以 ad-hoc macOS 包替代 macOS 更新候选 |
 
 1. **入口与开关。** 在 [desktop-release.yml](../../.github/workflows/desktop-release.yml#L3-L81) 增加 `artifacts_only` 和 `publish_macos_adhoc`，在[发布配置解析器](../../scripts/release/resolve-desktop-release-config.mjs#L87-L125)明确区分普通制品构建、Mac 自用发布和正式／测试发布。两个新增输入互斥，也不允许与显式 `stable` / `test` 同选；任一开启时都不受 `VETTA_RELEASE_CHANNEL` 的发布配置覆盖，现有正式／测试发布分支保持关闭。Mac 自用发布只允许临时模式，并固定使用 GitHub。使用仓库变量 `VETTA_CLIENT_BUILD_PROFILE` 控制临时范围：未设置或 `desktop-only` 为临时模式，显式 `full` 恢复原平台；拒绝未知值。
