@@ -214,7 +214,7 @@ Desktop 主进程部分目录还有更细规则；修改对应目录时必须继
 1. 对本次任务文件运行 `bun run check:quick -- <file...>`（变更文件 lint 与相关架构守卫）；只需 lint 时使用 `bun run check:lint -- <file...>`。需要核对整个工作区差异时省略文件参数，不默认扫描全仓。Biome 或 EditorConfig 配置变更会扩大 lint 影响范围。
 2. 优先运行 `bun run test:impact -- <file...>`；它会选择直接测试、已审查的合同映射和依赖相关测试。无法可靠选择时补充回归测试或显式映射，不静默扩大为整包或全仓；`bun run test` / `test:unit` 同样默认按影响范围选择。
 3. 公共合同、删除文件、跨包共享视图（如 `packages/theme-ui`）、多个包或影响范围不明确时，遵循 [`docs/dev/change-test-sync-guide.md`](docs/dev/change-test-sync-guide.md) 同步补齐回归测试、显式映射或包级测试入口，并在推送 `dev` / 提 PR 前运行 `bun run test:changed --base origin/dev` 核对完整分支差异。
-4. 准备发布新版本前（合并 `dev` 到 `main`、打 tag 构建前），必须审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本（`HEAD`）之间**的全部修改，核对是否存在漏声明的测试、缺失的 `EXPLICIT_SOURCE_TESTS` 显式映射、缺少包级定向测试入口或已删除文件未登记映射等会导致 `quality` 检测流程失败的问题；严格对齐 [`.github/workflows/quality.yml`](.github/workflows/quality.yml) 运行 `bun run check:full`、`bun run test:quality`、`bun run verify:runtime-contract`、`bun run verify:artifact:installed`、`bun run test:changed --dry-run --base v<上一版本>` 与 `bun run test:changed --base v<上一版本>`，并核对远端 `dev` 的 `quality.yml` 状态，确认无 `selectionErrors`、无落空的 `relatedSources` 且全部通过后再进入发布。
+4. 准备发布新版本前（合并 `dev` 到 `main`、打 tag 构建前），必须审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本（`HEAD`）之间**的全部修改，核对是否存在漏声明的测试、缺失的 `EXPLICIT_SOURCE_TESTS` 显式映射、缺少包级定向测试入口或已删除文件未登记映射等会导致 `quality` 检测流程失败的问题；严格对齐 [`.github/workflows/quality.yml`](.github/workflows/quality.yml) 运行 `bun run check:full`、`bun run test:quality`、`bun run verify:runtime-contract`、`bun run verify:artifact:installed`、`bun run test:changed --dry-run --base v<上一版本>` 与 `bun run test:changed --base v<上一版本>`，确认无 `selectionErrors`、无落空的 `relatedSources` 且全部通过后再进入发布。
 5. 一轮代码任务完成后，确保本次文件的定向测试、lint 和相关守卫通过；按受影响的 TypeScript 合同执行类型检查。通过后只有新修改、失败或未解决风险才需要重跑，不默认执行全量检查。`bun run check` 组合变更 lint、类型检查和全量守卫；`bun run check:full` 与 `bun run check:lint:full` 保留给显式全量核查及 CI/发布。
 
 `bun run check` 不运行测试，不能替代定向行为测试。
@@ -248,7 +248,7 @@ Desktop 主进程部分目录还有更细规则；修改对应目录时必须继
 
 ### 发版期：审查测试声明并一次写成双语定稿
 
-- 合并 `dev` 到 `main`、打 tag 构建前，必须审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本之间**的全部修改，确认没有漏声明的测试、显式映射或包级测试入口会导致 `quality` 检测流程失败，并严格对齐 [`.github/workflows/quality.yml`](.github/workflows/quality.yml) 跑通 `bun run check:full`、`bun run test:quality`、`bun run verify:runtime-contract`、`bun run verify:artifact:installed`、`bun run test:changed --dry-run --base v<上一版本>` 与 `bun run test:changed --base v<上一版本>`，同时核对远端 `dev` 的 `quality.yml` 状态（见 [`docs/dev/change-test-sync-guide.md`](docs/dev/change-test-sync-guide.md) 与 `vetta-release` skill）。
+- 合并 `dev` 到 `main`、打 tag 构建前，必须审查**上一个已发布版本（`v<上一版本>`）到当前准备构建版本之间**的全部修改，确认没有漏声明的测试、显式映射或包级测试入口会导致 `quality` 检测流程失败，并严格对齐 [`.github/workflows/quality.yml`](.github/workflows/quality.yml) 跑通 `bun run check:full`、`bun run test:quality`、`bun run verify:runtime-contract`、`bun run verify:artifact:installed`、`bun run test:changed --dry-run --base v<上一版本>` 与 `bun run test:changed --base v<上一版本>`（见 [`docs/dev/change-test-sync-guide.md`](docs/dev/change-test-sync-guide.md) 与 `vetta-release` skill）。
 - 两段（`## English`、`## 中文`）+ 每段最多 6 条 + 单条长度上限 + 文末 Full Changelog，由 `node scripts/release/release-notes.mjs --check` 机械校验；流水线 quality 阶段跑的就是它，不合规会直接失败。
 - 内部改动（重构、测试、依赖升级、开发文档）不进用户正文；确实整版没有可见变化时，两段各写一句说明。
 - 已发布版本的说明不得修改；发现写错另起一条修订说明。

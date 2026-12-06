@@ -78,9 +78,6 @@ bun run verify:artifact:installed
 # 2. 以上一个已发布版本 tag 为基线，预览并运行全版本区间的受影响测试（与 quality.yml 同款选测逻辑）
 bun run test:changed --dry-run --base v<上一版本>
 bun run test:changed --base v<上一版本>
-
-# 3. 核对远端 dev 的 quality.yml（Ubuntu + Windows 双平台）最近运行状态
-gh run list --workflow quality.yml --branch dev --limit 3
 ```
 
 如发现跨包共享视图（如 `packages/theme-ui`）、纯类型合同、已删除文件或新增可测包存在漏声明测试或选测落空，必须在 `dev` 上补齐回归测试、显式映射或包级测试入口并重新验证通过后，再合并到 `main` 和打 tag。

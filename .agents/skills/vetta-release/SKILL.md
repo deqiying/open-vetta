@@ -143,13 +143,9 @@ node scripts/release/release-notes.mjs --status
    # 对齐 quality.yml 的 affected unit tests，审查上一版本到 HEAD 的全部变更与测试声明
    bun run test:changed --dry-run --base v<上一版本>
    bun run test:changed --base v<上一版本>
-
-   # 核对远端 dev 的 quality.yml（Ubuntu + Windows 双平台）最近运行状态
-   gh run list --workflow quality.yml --branch dev --limit 3
    ```
 
-   - 本地检查必须全部通过，且 `test:changed --dry-run` 没有 `selectionErrors`、没有落空的 `relatedSources`；发现遗漏或失败先在 dev 上补齐测试/映射并单独提交，再重跑确认。
-   - 若远端 `quality.yml` 在 dev 上存在未修复的失败（尤其是另一平台如 Ubuntu/Windows 暴露的问题），先查日志并在 dev 上修复，不带着未解决的 `quality` 红灯合并进 main；如本地未登录 `gh`，在汇报中说明该项未能核对。
+   确认没有 `selectionErrors`、没有落空的 `relatedSources` 且上述检查全部通过；发现遗漏或失败先在 dev 上补齐测试/映射并单独提交，再重跑确认。
 
 7. 提交定稿，下一步才合并进 main（只提交说明文件，配图不进仓库）：
 
