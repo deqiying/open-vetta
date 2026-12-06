@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isWindowsPowerShellShell, resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	type AgentRpcExecutable,
@@ -25,13 +26,16 @@ afterAll(async () => {
 	await executable?.dispose();
 });
 
+const defaultShellExecutable = resolveNodeShell().executable;
+const defaultCommandToolName = resolveNodeCommandToolName(defaultShellExecutable);
+
 describe("Runtime Session resource close", () => {
 	it("quiets background work before new_session publishes the target identity", async () => {
 		const server = await startOpenAiResponsesTestServer((_request, index) =>
 			index === 0
 				? {
 						kind: "events",
-						events: toolCallResponseEvents(process.platform === "win32" ? "shell" : "bash", {
+						events: toolCallResponseEvents(defaultCommandToolName, {
 							command: heldProcessCommand("transition-background.pid"),
 							run_in_background: true,
 						}),
@@ -73,7 +77,7 @@ describe("Runtime Session resource close", () => {
 			index === 0
 				? {
 						kind: "events",
-						events: toolCallResponseEvents(process.platform === "win32" ? "shell" : "bash", {
+						events: toolCallResponseEvents(defaultCommandToolName, {
 							command: heldProcessCommand("background.pid"),
 							run_in_background: true,
 						}),
@@ -102,10 +106,10 @@ describe("Runtime Session resource close", () => {
 });
 
 function heldProcessCommand(relativePidPath: string): string {
-	if (process.platform === "win32") {
+	if (isWindowsPowerShellShell(defaultShellExecutable)) {
 		return `$PID | Set-Content -LiteralPath '${relativePidPath}' -Encoding ascii; Start-Sleep -Seconds 60`;
 	}
-	return `printf '%s' "$$" > '${relativePidPath}'; sleep 60`;
+	return `if [ -r "/proc/$$/winpid" ]; then cat "/proc/$$/winpid" > '${relativePidPath}'; else printf '%s' "$$" > '${relativePidPath}'; fi; sleep 60`;
 }
 
 async function waitForPid(path: string): Promise<number> {

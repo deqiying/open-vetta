@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHostBashExecutor } from "../src/host/command-execution/index.js";
+import { getShellConfig, isWindowsPowerShellShell } from "../src/host/command-execution/shell-runtime.js";
 
 describe("host Bash executor", () => {
 	it("preserves local process output, sanitization, streaming, and non-zero exit codes", async () => {
@@ -62,6 +63,8 @@ describe("host Bash executor", () => {
 });
 
 function createNodeCommand(script: string): string {
-	const executable = `"${process.execPath}"`;
-	return process.platform === "win32" ? `& ${executable} -e "${script}"` : `${executable} -e "${script}"`;
+	const executable = `"${process.execPath.replaceAll("\\", "/")}"`;
+	return isWindowsPowerShellShell(getShellConfig().shell)
+		? `& "${process.execPath}" -e "${script}"`
+		: `${executable} -e "${script}"`;
 }

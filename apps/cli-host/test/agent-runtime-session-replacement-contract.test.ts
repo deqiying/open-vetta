@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isWindowsPowerShellShell, resolveNodeCommandToolName, resolveNodeShell } from "@vetta/runtime-node/coding";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	type AgentRpcExecutable,
@@ -272,7 +273,7 @@ function resourceResponse(
 			return {
 				kind: "events",
 				events: toolCallResponseEvents(
-					process.platform === "win32" ? "shell" : "bash",
+					resolveNodeCommandToolName(resolveNodeShell().executable),
 					{ command: heldProcessCommand(`${semantic}-background.pid`), run_in_background: true },
 					{ callId: "call_seed_shell", itemId: "fc_seed_shell" },
 				),
@@ -298,10 +299,10 @@ function readForkEntryId(response: unknown, text: string): string {
 }
 
 function heldProcessCommand(relativePidPath: string): string {
-	if (process.platform === "win32") {
+	if (isWindowsPowerShellShell(resolveNodeShell().executable)) {
 		return `$PID | Set-Content -LiteralPath '${relativePidPath}' -Encoding ascii; Start-Sleep -Seconds 60`;
 	}
-	return `printf '%s' "$$" > '${relativePidPath}'; sleep 60`;
+	return `if [ -r "/proc/$$/winpid" ]; then cat "/proc/$$/winpid" > '${relativePidPath}'; else printf '%s' "$$" > '${relativePidPath}'; fi; sleep 60`;
 }
 
 async function waitForPid(path: string): Promise<number> {

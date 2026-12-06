@@ -35,7 +35,7 @@ JSON，项目覆盖全局。Schema：`src/settings/schema/settings-schema.ts`。
 
 ## Shell（含 Windows）
 
-默认在 Windows 上查找 Git Bash / PATH 上的 `bash`；也可用 `shellPath` 指定：
+Windows 非沙箱模式默认优先查找 Git Bash（注册 `bash` 工具），找不到时依次回退 `pwsh.exe`、`powershell.exe` 和 `cmd.exe`（注册 `shell` 工具，PowerShell 自动附带 UTF-8 输出前缀）。Windows 沙箱模式固定使用 PowerShell / `cmd.exe`（`shell` 工具）。也可用 `shellPath` 显式指定自定义 shell（支持 Git Bash、PowerShell 或 `cmd.exe`）：
 
 ```json
 {

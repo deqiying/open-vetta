@@ -5,7 +5,7 @@ import { createBackgroundCommandToolExecutor } from "./shared/background-command
 import type { BackgroundCommandHost } from "./shared/background-command-host.js";
 import { createBackgroundCommandService } from "./shared/background-command-lifecycle.js";
 import type { BackgroundCommandService } from "./shared/background-command-service.js";
-import type { CommandToolExecutor } from "./shared/command-tool.js";
+import type { CommandToolExecutor, CommandToolName } from "./shared/command-tool.js";
 import {
 	createForegroundCommandToolExecutor,
 	type ForegroundCommandExecutorOptions,
@@ -24,6 +24,7 @@ import { createWriteToolRegistration, type WritePathPolicy } from "./tools/write
 export interface NodeCodingToolEnvironmentOptions {
 	readonly cwd: string;
 	readonly platform?: NodeJS.Platform;
+	readonly commandToolName?: CommandToolName;
 	readonly foregroundCommand?: ForegroundCommandExecutorOptions;
 	readonly backgroundCommandHost?: BackgroundCommandHost;
 	readonly backgroundService?: BackgroundCommandService;
@@ -46,6 +47,7 @@ export interface NodeFileToolEnvironmentOptions {
 export interface NodeCommandToolEnvironmentOptions {
 	readonly cwd: string;
 	readonly platform?: NodeJS.Platform;
+	readonly commandToolName?: CommandToolName;
 	readonly foregroundCommand?: ForegroundCommandExecutorOptions;
 	readonly backgroundCommandHost?: BackgroundCommandHost;
 	readonly backgroundService?: BackgroundCommandService;
@@ -113,9 +115,12 @@ export function createNodeCommandToolEnvironment(
 				})
 			: foregroundExecutor);
 
+	const commandToolName: CommandToolName =
+		options.commandToolName ?? ((options.platform ?? process.platform) === "win32" ? "shell" : "bash");
+
 	return {
 		registrations: [
-			(options.platform ?? process.platform) === "win32"
+			commandToolName === "shell"
 				? createShellToolRegistration(options.cwd, { executor: commandExecutor })
 				: createBashToolRegistration(options.cwd, { executor: commandExecutor }),
 		],

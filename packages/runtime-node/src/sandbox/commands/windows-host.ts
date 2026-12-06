@@ -116,6 +116,11 @@ function resolveWindowsSandboxBackend(): WindowsSandboxBackend {
 	return raw === "auto" || raw === "elevated" || raw === "unelevated" ? raw : "auto";
 }
 
+/**
+ * Windows sandbox intentionally uses native PowerShell / cmd instead of Git Bash:
+ * codex-windows-sandbox-host's restricted token denies MSYS2's CreateNamedPipe signal
+ * pipe initialization (Win32 error 5 / STATUS_DLL_INIT_FAILED).
+ */
 function resolveWindowsShellCommand(): { command: string; args: string[] } {
 	const findOnPath = (binary: string): string | undefined => {
 		try {

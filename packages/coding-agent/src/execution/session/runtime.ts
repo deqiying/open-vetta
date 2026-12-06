@@ -58,6 +58,7 @@ export class CodingAgentSessionExecutionRuntime {
 	private disposeTaskEvents: (() => void) | undefined;
 	private disposeTaskNotifications: (() => void) | undefined;
 	private readonly fullAccessRegistrations: readonly CodingAgentRuntimeToolRegistration[];
+	private readonly fullAccessCommandToolName: string | undefined;
 	private readonly sourceBindings = new Map<string, CapabilityBinding | undefined>();
 	private mode: SessionExecutionMode;
 	private nextCatalogGeneration = 0;
@@ -72,6 +73,9 @@ export class CodingAgentSessionExecutionRuntime {
 			createTaskOutputToolRegistration({ backgroundService: this.backgroundService }),
 			createTaskStopToolRegistration({ backgroundService: this.backgroundService }),
 		].map((registration) => inheritModelOrder(registration, options.resolveToolEntry?.(registration.tool.name)));
+		this.fullAccessCommandToolName = this.fullAccessRegistrations.find(({ tool }) =>
+			COMMAND_TOOL_NAMES.has(tool.name),
+		)?.tool.name;
 		for (const toolName of SESSION_EXECUTION_TOOL_NAMES) {
 			this.sourceBindings.set(toolName, options.resolveToolEntry?.(toolName)?.binding);
 		}
@@ -97,7 +101,11 @@ export class CodingAgentSessionExecutionRuntime {
 						withBackgroundTaskCapability(options.activation, options.enableBackgroundTasks !== false),
 					).map(({ tool }) => tool.name),
 				);
-				return registrations.filter(({ tool }) => selectedNames.has(tool.name));
+				const hasSelectedCommandTool = selectedNames.has("bash") || selectedNames.has("shell");
+				return registrations.filter(
+					({ tool }) =>
+						selectedNames.has(tool.name) || (hasSelectedCommandTool && COMMAND_TOOL_NAMES.has(tool.name)),
+				);
 			},
 			filterRegistration: (registration) =>
 				this.isEnabled(registration.tool.name) &&
@@ -186,9 +194,10 @@ export class CodingAgentSessionExecutionRuntime {
 	ownsTool(toolName: string): boolean {
 		if (!this.catalog.resolve(toolName)) return false;
 		if (!this.options.resolveToolEntry) return true;
-		const sourceBinding = this.sourceBindings.get(toolName);
+		const sourceToolName = this.resolveSourceToolName(toolName);
+		const sourceBinding = this.sourceBindings.get(sourceToolName);
 		if (!sourceBinding) return false;
-		const current = this.options.resolveToolEntry(toolName);
+		const current = this.options.resolveToolEntry(sourceToolName);
 		return current === undefined || sameBinding(sourceBinding, current.binding);
 	}
 
@@ -201,11 +210,31 @@ export class CodingAgentSessionExecutionRuntime {
 		}
 	}
 
+	private resolveSourceToolName(toolName: string): string {
+		if (this.sourceBindings.get(toolName) !== undefined) return toolName;
+		if (COMMAND_TOOL_NAMES.has(toolName) && this.fullAccessCommandToolName) {
+			return this.fullAccessCommandToolName;
+		}
+		return toolName;
+	}
+
+	private resolveSourceToolEntry(toolName: string): CodingToolCatalogEntry | undefined {
+		const resolveToolEntry = this.options.resolveToolEntry;
+		if (!resolveToolEntry) return undefined;
+		const direct = resolveToolEntry(toolName);
+		if (direct) return direct;
+		if (COMMAND_TOOL_NAMES.has(toolName) && this.fullAccessCommandToolName) {
+			return resolveToolEntry(this.fullAccessCommandToolName);
+		}
+		return undefined;
+	}
+
 	private resolveAvailabilityErrorCode(toolName: string): CodingToolAvailabilityErrorCode | undefined {
 		const resolveToolEntry = this.options.resolveToolEntry;
 		if (!resolveToolEntry) return undefined;
-		const sourceBinding = this.sourceBindings.get(toolName);
-		const current = resolveToolEntry(toolName);
+		const sourceToolName = this.resolveSourceToolName(toolName);
+		const sourceBinding = this.sourceBindings.get(sourceToolName);
+		const current = resolveToolEntry(sourceToolName);
 		if (!sourceBinding || !current) return CODING_TOOL_AVAILABILITY_ERROR_CODES.UNAVAILABLE;
 		if (current.state === "revoked") return CODING_TOOL_AVAILABILITY_ERROR_CODES.REVOKED;
 		if (!sameBinding(sourceBinding, current.binding)) {
@@ -239,9 +268,7 @@ export class CodingAgentSessionExecutionRuntime {
 					macosSandboxExecPath: update.macosSandboxExecPath,
 					getSessionId: this.options.readSessionId,
 				}),
-			).map((registration) =>
-				inheritModelOrder(registration, this.options.resolveToolEntry?.(registration.tool.name)),
-			),
+			).map((registration) => inheritModelOrder(registration, this.resolveSourceToolEntry(registration.tool.name))),
 			...taskRegistrations,
 		];
 	}
@@ -257,6 +284,7 @@ export class CodingAgentSessionExecutionRuntime {
 }
 
 const SESSION_EXECUTION_TOOL_NAMES = ["bash", "shell", "read", "write", "edit", "task_output", "task_stop"] as const;
+const COMMAND_TOOL_NAMES = new Set<string>(["bash", "shell"]);
 const BACKGROUND_TASK_TOOL_NAMES = new Set<string>(["task_output", "task_stop"]);
 
 /** Session execution owns these base tool names whenever its runtime is active. */

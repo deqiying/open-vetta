@@ -1,14 +1,23 @@
 import type { RuntimeSessionObservationEvent } from "@vetta/runtime-core";
 import type { AgentSession, ModelCallContributionContext, SessionContextRecord } from "@vetta/runtime-core/kernel";
-import { createNodeSandboxCodingToolEnvironment, type ForegroundCommandOperations } from "@vetta/runtime-node/coding";
+import {
+	createNodeFileToolRegistrations,
+	createNodeHostSessionCommandEnvironment,
+	createNodeSandboxCodingToolEnvironment,
+	type ForegroundCommandOperations,
+	resolveNodeCommandToolName,
+} from "@vetta/runtime-node/coding";
 import type { CodingToolCatalogEntry } from "@vetta/runtime-tools";
 import { describe, expect, it } from "vitest";
 import type { CodingAgentSandboxAuthorizationPort } from "../../src/execution/sandbox/authorization-contract.js";
 import { CodingAgentSessionExecutionRuntime } from "../../src/execution/session/runtime.js";
+import { getShellConfig, isWindowsPowerShellShell } from "../../src/host/command-execution/shell-runtime.js";
 import { createCodingAgentNodeSessionExecutionEnvironment } from "../../src/host/tool-environment/node/node-session-execution-environment.js";
 
 describe("CodingAgentSessionExecutionRuntime", () => {
-	const commandToolName = process.platform === "win32" ? "shell" : "bash";
+	const resolvedShell = getShellConfig().shell;
+	const commandToolName = resolveNodeCommandToolName(resolvedShell);
+	const usesPowerShell = isWindowsPowerShellShell(resolvedShell);
 
 	it("switches execution mode per session and reports the real busy state", async () => {
 		let state: AgentSession["state"] = "idle";
@@ -103,7 +112,7 @@ describe("CodingAgentSessionExecutionRuntime", () => {
 					sessionId: "session-dynamic",
 					turnId: "turn-dynamic",
 					toolCallId: "tool-bash",
-					input: { command: process.platform === "win32" ? "Write-Output stable" : "printf stable" },
+					input: { command: usesPowerShell ? "Write-Output stable" : "printf stable" },
 					signal,
 				}),
 			).resolves.toMatchObject({ content: expect.any(Array) });
@@ -123,7 +132,7 @@ describe("CodingAgentSessionExecutionRuntime", () => {
 	it("isolates background tasks and publishes session observations plus model-visible notifications", async () => {
 		const first = createRuntimeFixture("session-first");
 		const second = createRuntimeFixture("session-second");
-		const command = process.platform === "win32" ? "Write-Output done" : "true";
+		const command = usesPowerShell ? "Write-Output done" : "true";
 
 		try {
 			const task = first.runtime.backgroundService.spawn({
@@ -158,6 +167,171 @@ describe("CodingAgentSessionExecutionRuntime", () => {
 			expect(second.records).toEqual([]);
 		} finally {
 			await Promise.all([first.runtime.dispose(), second.runtime.dispose()]);
+		}
+	});
+
+	it("keeps the command tool slot across full-access (bash) and Windows sandbox (shell) mode switches", async () => {
+		const states = new Map<string, CodingToolCatalogEntry["state"]>();
+		const executedSandboxCommands: string[] = [];
+		const commandEnvironment = createNodeHostSessionCommandEnvironment({
+			cwd: process.cwd(),
+			resolveShell: () => ({ executable: "C:\\Program Files\\Git\\bin\\bash.exe", args: ["-c"] }),
+		});
+		const runtime = new CodingAgentSessionExecutionRuntime({
+			cwd: process.cwd(),
+			sandboxAuthorization: DENY_SANDBOX_AUTHORIZATION,
+			environment: {
+				registrations: [
+					...createNodeFileToolRegistrations({
+						cwd: process.cwd(),
+						editPathPolicy: { getRejectionReason: () => undefined },
+						writePathPolicy: { getRejectionReason: () => undefined },
+					}),
+					...commandEnvironment.registrations,
+				],
+				backgroundService: commandEnvironment.backgroundService,
+				sandbox: {
+					createToolSet: () =>
+						createNodeSandboxCodingToolEnvironment({
+							cwd: process.cwd(),
+							platform: "win32",
+							commandOperations: {
+								async exec(command, _cwd, options) {
+									executedSandboxCommands.push(command);
+									options.onData(Buffer.from("sandbox-ok"));
+									return { exitCode: 0 };
+								},
+							},
+							editPathPolicy: { getRejectionReason: () => undefined },
+							writePathPolicy: { getRejectionReason: () => undefined },
+						}),
+				},
+				dispose: () => commandEnvironment.dispose(),
+			},
+			activation: { mode: "explicit", toolNames: ["bash", "read", "write", "edit", "task_output", "task_stop"] },
+			readSessionId: () => "session-win-switch",
+			resolveToolEntry: (toolName) =>
+				toolName === "shell"
+					? undefined
+					: createSourceToolEntry(
+							toolName,
+							states.get(toolName) ?? "active",
+							"1",
+							toolName === "bash" ? 200 : undefined,
+						),
+			resourceContext: {
+				operation: "create",
+				contextAppender: { append() {} },
+				async deliverAsyncContext() {},
+				abortCurrentRun() {},
+				async reportObservation() {},
+			},
+		});
+		const controller = runtime.createExecutionController({ state: "idle" } as unknown as AgentSession);
+		const signal = new AbortController().signal;
+		const prepared = await runtime.feature.prepare({ signal });
+		const contribution = await prepared.contribute({ signal });
+		const provider = contribution.modelCallProviders?.[0];
+		if (!provider) throw new Error("Expected session execution model-call provider");
+
+		try {
+			const fullAccessTools = (await provider.contribute(modelCallContext(signal))).tools ?? [];
+			expect(fullAccessTools.map(({ name }) => name)).toContain("bash");
+			expect(fullAccessTools.map(({ name }) => name)).not.toContain("shell");
+
+			await controller.reconfigure({ mode: "sandbox", sessionId: "session-win-switch" });
+
+			const sandboxTools = (await provider.contribute(modelCallContext(signal))).tools ?? [];
+			const sandboxShell = sandboxTools.find(({ name }) => name === "shell");
+			expect(sandboxShell).toBeDefined();
+			expect(sandboxShell?.modelOrder).toBe(200);
+			expect(sandboxTools.map(({ name }) => name)).not.toContain("bash");
+			expect(runtime.ownsTool("shell")).toBe(true);
+			await expect(
+				sandboxShell!.execute({
+					sessionId: "session-win-switch",
+					turnId: "turn-sandbox",
+					toolCallId: "tool-shell",
+					input: { command: "Write-Output sandbox-ok" },
+					signal,
+				}),
+			).resolves.toMatchObject({ content: [{ type: "text", text: "sandbox-ok" }] });
+			expect(executedSandboxCommands).toEqual(["Write-Output sandbox-ok"]);
+
+			states.set("bash", "deactivated");
+			expect((await provider.contribute(modelCallContext(signal))).tools?.map(({ name }) => name)).not.toContain(
+				"shell",
+			);
+
+			states.set("bash", "active");
+			await controller.reconfigure({ mode: "full-access", sessionId: "session-win-switch" });
+			const restoredTools = (await provider.contribute(modelCallContext(signal))).tools ?? [];
+			expect(restoredTools.map(({ name }) => name)).toContain("bash");
+			expect(restoredTools.map(({ name }) => name)).not.toContain("shell");
+		} finally {
+			await prepared.dispose();
+			await runtime.dispose();
+		}
+	});
+
+	it("does not expose sandbox shell when explicit activation omits command tools", async () => {
+		const commandEnvironment = createNodeHostSessionCommandEnvironment({
+			cwd: process.cwd(),
+			resolveShell: () => ({ executable: "C:\\Program Files\\Git\\bin\\bash.exe", args: ["-c"] }),
+		});
+		const runtime = new CodingAgentSessionExecutionRuntime({
+			cwd: process.cwd(),
+			sandboxAuthorization: DENY_SANDBOX_AUTHORIZATION,
+			environment: {
+				registrations: [
+					...createNodeFileToolRegistrations({
+						cwd: process.cwd(),
+						editPathPolicy: { getRejectionReason: () => undefined },
+						writePathPolicy: { getRejectionReason: () => undefined },
+					}),
+					...commandEnvironment.registrations,
+				],
+				backgroundService: commandEnvironment.backgroundService,
+				sandbox: {
+					createToolSet: () =>
+						createNodeSandboxCodingToolEnvironment({
+							cwd: process.cwd(),
+							platform: "win32",
+							commandOperations: {
+								async exec() {
+									return { exitCode: 0 };
+								},
+							},
+							editPathPolicy: { getRejectionReason: () => undefined },
+							writePathPolicy: { getRejectionReason: () => undefined },
+						}),
+				},
+				dispose: () => commandEnvironment.dispose(),
+			},
+			activation: { mode: "explicit", toolNames: ["read"] },
+			readSessionId: () => "session-no-cmd",
+			resourceContext: {
+				operation: "create",
+				contextAppender: { append() {} },
+				async deliverAsyncContext() {},
+				abortCurrentRun() {},
+				async reportObservation() {},
+			},
+		});
+		const controller = runtime.createExecutionController({ state: "idle" } as unknown as AgentSession);
+		const signal = new AbortController().signal;
+		const prepared = await runtime.feature.prepare({ signal });
+		const contribution = await prepared.contribute({ signal });
+		const provider = contribution.modelCallProviders?.[0];
+		if (!provider) throw new Error("Expected session execution model-call provider");
+
+		try {
+			await controller.reconfigure({ mode: "sandbox", sessionId: "session-no-cmd" });
+			const sandboxTools = (await provider.contribute(modelCallContext(signal))).tools ?? [];
+			expect(sandboxTools.map(({ name }) => name)).toEqual(["read"]);
+		} finally {
+			await prepared.dispose();
+			await runtime.dispose();
 		}
 	});
 });

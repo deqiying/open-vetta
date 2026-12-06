@@ -37,9 +37,11 @@ export * from "./managed-executables/index.js";
 export {
 	createNodeShellEnvironment,
 	getNodeShellCommandPrefix,
+	isWindowsCmdShell,
 	isWindowsPowerShellShell,
 	prependCommandPrefixes,
 	type ResolveNodeShellOptions,
+	resolveNodeCommandToolName,
 	resolveNodeShell,
 	WINDOWS_POWERSHELL_UTF8_COMMAND_PREFIX,
 } from "./node-shell.js";

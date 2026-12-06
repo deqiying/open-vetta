@@ -63,9 +63,9 @@ vetta --continue "继续上次任务"
 
 ## 命令 Shell
 
-Windows 默认依次使用 PATH 中的 `pwsh.exe`、`powershell.exe`，都找不到时退回 `cmd.exe`；PowerShell 会自动加上 UTF-8 输出前缀。macOS 和 Linux 默认使用 `/bin/bash`，没有时使用 PATH 中的 `bash` 或 `sh`。
+Windows 非沙箱模式默认优先查找 Git Bash（忽略 WSL / WindowsApps 占位入口），命中时使用 `bash` 工具；未找到时依次回退 PATH 中的 `pwsh.exe`、`powershell.exe` 和 `cmd.exe`（使用 `shell` 工具，PowerShell 会自动加上 UTF-8 输出前缀）。Windows 沙箱模式因受限令牌与 MSYS2 命名管道不兼容，继续使用 PowerShell / `cmd.exe`（`shell` 工具）。macOS 和 Linux 默认使用 `/bin/bash`，没有时使用 PATH 中的 `bash` 或 `sh`。
 
-需要改用 Git Bash 等 POSIX shell 时可以显式配置。`shellPath` 指向的程序会以 `-c <命令>` 方式调用，路径不存在时命令执行直接报错：
+需要显式指定自定义 shell（例如固定某个 Git Bash 路径或显式切回 PowerShell）时可以配置 `shellPath`；程序会按可执行文件类型自动匹配调用参数（POSIX shell 用 `-c`，PowerShell 用 `-Command`，`cmd.exe` 用 `/d /s /c`），路径不存在时命令执行直接报错：
 
 ```json
 {

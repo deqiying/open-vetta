@@ -16,6 +16,7 @@ import {
 	createManagedCodingToolExecutableResolver,
 	type ResolveCodingToolExecutable,
 } from "./managed-executables/index.js";
+import { resolveNodeCommandToolName } from "./node-shell.js";
 
 export interface NodeHostCodingToolEnvironmentOptions {
 	readonly cwd: string;
@@ -40,6 +41,7 @@ export interface NodeHostCodingToolEnvironmentOptions {
 export function createNodeHostCodingToolEnvironment(
 	options: NodeHostCodingToolEnvironmentOptions,
 ): NodeCodingToolEnvironment {
+	const commandToolName = resolveNodeCommandToolName(options.resolveShell().executable);
 	const foregroundCommand = createNodeForegroundCommandHost({
 		resolveShell: options.resolveShell,
 		environment: options.environment,
@@ -47,6 +49,7 @@ export function createNodeHostCodingToolEnvironment(
 	});
 	return createNodeCodingToolEnvironment({
 		cwd: options.cwd,
+		commandToolName,
 		foregroundCommand,
 		backgroundCommandHost: createNodeBackgroundCommandHost({
 			resolveShell: options.resolveShell,

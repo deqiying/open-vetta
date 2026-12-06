@@ -8,6 +8,7 @@ import {
 	createNodeForegroundCommandHost,
 	type NodeShellCommand,
 } from "./local-command-host.js";
+import { resolveNodeCommandToolName } from "./node-shell.js";
 
 export interface NodeHostSessionCommandEnvironmentOptions {
 	readonly cwd: string;
@@ -31,6 +32,7 @@ export interface NodeHostSessionCommandEnvironment extends NodeCommandToolEnviro
 export function createNodeHostSessionCommandEnvironment(
 	options: NodeHostSessionCommandEnvironmentOptions,
 ): NodeHostSessionCommandEnvironment {
+	const commandToolName = resolveNodeCommandToolName(options.resolveShell().executable);
 	const readBaseEnvironment = options.environment ?? (() => process.env);
 	const commandEnvironment = () => ({ ...readBaseEnvironment(), ...options.sessionEnvironment });
 	const foregroundCommand = createNodeForegroundCommandHost({
@@ -40,6 +42,7 @@ export function createNodeHostSessionCommandEnvironment(
 	});
 	const environment = createNodeCommandToolEnvironment({
 		cwd: options.cwd,
+		commandToolName,
 		foregroundCommand,
 		backgroundCommandHost: createNodeBackgroundCommandHost({
 			resolveShell: options.resolveShell,
