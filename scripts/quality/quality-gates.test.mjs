@@ -928,6 +928,13 @@ describe("durable package boundaries", () => {
 		expect(check(file, 'import { connect } from "@vetta/runtime-mcp";')).toHaveLength(1);
 		expect(check(file, 'import { connect } from "@vetta/runtime-mcp/browser";')).toEqual([]);
 		expect(check(file, 'import type { Config } from "@vetta/runtime-mcp";')).toEqual([]);
+		expect(check(file, 'import { parseTurnFileChangesData } from "@vetta/runtime-core";')).toHaveLength(1);
+		expect(check(file, 'import { parseTurnFileChangesData } from "@vetta/runtime-core/turn-file-changes";')).toEqual(
+			[],
+		);
+		expect(check(file, 'import type { SessionEvent } from "@vetta/runtime-core";')).toEqual([]);
+		expect(check(file, 'import { stream } from "@vetta/ai";')).toHaveLength(1);
+		expect(check(file, 'import { aggregatePromptCacheUsage } from "@vetta/ai/protocol";')).toEqual([]);
 	});
 
 	it("keeps capability identifiers and schemas owned by capability definitions", () => {

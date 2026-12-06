@@ -80,6 +80,7 @@ describe("Coding Agent session initialization profile", () => {
 			"subagentTypeRegistry",
 			"subagentWorkspacePort",
 			"systemPromptAdvertisedToolNames",
+			"turnSnapshotStore",
 			"workspaceFacts",
 		]);
 		expect(profile.createSessionHookAdapterFactories).toBe(createSessionHookAdapterFactories);

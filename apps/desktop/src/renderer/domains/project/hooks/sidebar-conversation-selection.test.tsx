@@ -152,8 +152,9 @@ describe("sidebar conversation selection", () => {
 			y: 36,
 			session: teamSession,
 			allowMutations: true,
-			// 下方对话列表里的 Team 会话与普通会话一样可打标签。
+			// 下方对话列表里的 Team 会话与普通会话一样可打标签，且可作为独立对话移动空间。
 			canTag: true,
+			independent: true,
 		});
 	});
 

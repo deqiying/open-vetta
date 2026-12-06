@@ -40,6 +40,10 @@
 		"./session-extensions": {
 			"types": "./dist/session-extensions/index.d.ts",
 			"import": "./dist/session-extensions/index.js"
+		},
+		"./turn-file-changes": {
+			"types": "./dist/turn-file-changes.d.ts",
+			"import": "./dist/turn-file-changes.js"
 		}
 	},
 	"files": ["dist"],
