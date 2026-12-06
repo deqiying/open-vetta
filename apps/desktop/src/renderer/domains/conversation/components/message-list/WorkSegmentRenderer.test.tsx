@@ -12,8 +12,11 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.progressGroup.fallbackTitle") return "正在处理";
 			if (key === "messageList.progressGroup.genericRunning") return "正在处理…";
 			if (key === "messageList.progressGroup.genericDone") return `完成了 ${values?.count} 步操作`;
+			if (key === "messageList.progressGroup.actionCount") return `${values?.count} 次操作`;
 			if (key === "messageList.progressGroup.thinking") return "正在思考";
 			if (key === "messageList.progressGroup.thinkingLabel") return "思考";
+			if (key === "messageList.processSummary.skillChip") return `技能: ${values?.name}`;
+			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
 			return key;
 		},
 	}),
@@ -22,13 +25,24 @@ vi.mock("react-i18next", () => ({
 vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => ({
 	...(await importOriginal<typeof ThemeChat>()),
 	ProgressGroup: {
-		Root: ({ children, done }: { children: ReactNode; done: boolean }) => (
-			<div data-group-status={done ? "done" : "running"}>{children}</div>
+		Root: ({
+			children,
+			done,
+			expanded,
+		}: {
+			children: ReactNode;
+			done: boolean;
+			expanded?: boolean;
+		}) => (
+			<div data-group-status={done ? "done" : "running"} data-group-expanded={String(Boolean(expanded))}>
+				{children}
+			</div>
 		),
 		Frame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		Trigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		Status: () => <span data-testid="group-status" />,
 		Title: ({ children }: { children: ReactNode }) => <span data-testid="group-title">{children}</span>,
+		Meta: ({ children }: { children: ReactNode }) => <span data-testid="group-meta">{children}</span>,
 		Chevron: () => null,
 		Content: ({ children }: { children: ReactNode }) => <>{children}</>,
 		RowRoot: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -54,6 +68,19 @@ vi.mock("../blocks/ToolCallBlock", () => ({
 }));
 vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 	toolLabel: (block: { toolName: string }) => ({ name: `工具 ${block.toolName}`, detail: "" }),
+	toolAlias: (name: string) => (name === "bash" || name === "shell" ? "执行命令" : name),
+	toolIcon: () => "icon-[solar--settings-linear]",
+	parseMcpTool: (name: string) => {
+		const match = name.match(/^mcp_([^_]+)_(.+)$/);
+		return match ? { server: match[1], tool: match[2] } : null;
+	},
+	getToolSkillName: (block: { toolName: string; args: Record<string, unknown> }) =>
+		block.toolName === "invoke_skill" && typeof block.args.name === "string" ? block.args.name : null,
+	getShellCommand: (block: { toolName: string; args: Record<string, unknown> }) =>
+		(block.toolName === "bash" || block.toolName === "shell") && typeof block.args.command === "string"
+			? block.args.command
+			: null,
+	truncateFirstLine: (cmd: string) => cmd.split("\n")[0] ?? "",
 }));
 
 import type { ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
@@ -211,6 +238,57 @@ describe("WorkSegmentRenderer live activity", () => {
 		renderSegment(stage([tool("read", { status: "success" }), thinking("已核对公共协议")], { closed: true }), false);
 
 		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
+	});
+
+	it("Skill、MCP 和 Shell 阶段行显式展示身份徽章与工具前缀，避免与正文混淆", () => {
+		renderSegment(
+			stage(
+				[
+					tool("invoke_skill", { status: "success", args: { name: "pdf", description: "解析 PDF 表格" } }),
+					tool("mcp_github_list_prs", { status: "success", args: { description: "获取开放 PR" } }),
+					tool("bash", {
+						status: "success",
+						args: {
+							description: "将生成的海报保存到当前工作目录并校验格式",
+							command: "python -c 'print(1)'",
+						},
+					}),
+				],
+				{ closed: true, summary: "执行外部工具" },
+			),
+			false,
+		);
+
+		expect(screen.getByText("技能: pdf")).toBeTruthy();
+		expect(screen.getByText("MCP: github")).toBeTruthy();
+		expect(screen.getByText("执行命令")).toBeTruthy();
+		expect(screen.getByText("将生成的海报保存到当前工作目录并校验格式")).toBeTruthy();
+		expect(screen.getByText("$ python -c 'print(1)'")).toBeTruthy();
+	});
+
+	it("流式执行期间当前活跃小组默认展开，完成后自动收起", () => {
+		const store = createStore();
+		const running = stage([tool("read", { status: "pending" })], { closed: false });
+		const { rerender } = render(
+			<Provider store={store}>
+				<WorkSegmentRenderer segment={running} isLiveActivity isStreamingMessage />
+			</Provider>,
+		);
+
+		expect(
+			screen.getByTestId("group-title").closest("[data-group-expanded]")?.getAttribute("data-group-expanded"),
+		).toBe("true");
+
+		const finished = stage([tool("read", { status: "success" })], { closed: true, summary: "已核对" });
+		rerender(
+			<Provider store={store}>
+				<WorkSegmentRenderer segment={finished} isLiveActivity={false} isStreamingMessage />
+			</Provider>,
+		);
+
+		expect(
+			screen.getByTestId("group-title").closest("[data-group-expanded]")?.getAttribute("data-group-expanded"),
+		).toBe("false");
 	});
 });
 

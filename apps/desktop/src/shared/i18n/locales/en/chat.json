@@ -373,6 +373,22 @@
 	},
 	"bashTerminalCard": {
 		"copyCommand": "Copy command",
+		"copyOutput": "Copy output",
+		"executing": "Executing…",
+		"outputTitle": "Output",
+		"outputErrorBadge": "Error",
+		"linesCount": "{{count}} lines",
+		"expandCommand": "Expand command ({{count}} lines)",
+		"collapseCommand": "Collapse command",
+		"expandOutput": "Show full output ({{count}} lines)",
+		"collapseOutput": "Collapse output",
+		"expand": "Expand",
+		"collapse": "Collapse",
+		"backgroundRunning": "Background task {{id}} running…",
+		"backgroundFinished": "Background task {{id}} {{status}}",
+		"statusCompleted": "completed",
+		"statusKilled": "stopped",
+		"statusFailed": "failed",
 		"metaDescription": "Local metadata, UI only, not sent to the model"
 	},
 	"bottomPanel": {
@@ -718,6 +734,26 @@
 				"expandZero": "Completed"
 			}
 		},
+		"processSummary": {
+			"toolCount": "{{count}} tools",
+			"shellCount": "{{count}} commands",
+			"hasThinking": "Thinking",
+			"errorCount": "{{count}} issues",
+			"skillChip": "Skill: {{name}}",
+			"mcpChip": "MCP: {{server}}",
+			"moreChip": "+{{count}}"
+		},
+		"groupActions": {
+			"search": "Search",
+			"read": "Read files",
+			"write": "Edit files",
+			"shell": "Run commands",
+			"skill": "Load skills",
+			"mcp": "Call MCP",
+			"joinSeparator": ", ",
+			"andConnector": " & ",
+			"etcSuffix": ", etc."
+		},
 		"assistantMessage": {
 			"predicting": "Vetta is predicting…",
 			"processing": "Processing…",
@@ -906,6 +942,7 @@
 			"fallbackTitle": "Working",
 			"genericDone": "Completed {{count}} steps",
 			"genericRunning": "Working on it",
+			"actionCount": "{{count}} actions",
 			"thinking": "Thinking",
 			"thinkingActivity": "Thinking: {{text}}",
 			"thinkingLabel": "Thinking"
@@ -1151,7 +1188,9 @@
 		"error": "Error",
 		"meta": "meta",
 		"metaLabel": "Local metadata, UI only, not sent to the model",
-		"audioPreview": "MCP audio result"
+		"audioPreview": "MCP audio result",
+		"showSkillPrompt": "View loaded skill instructions",
+		"hideSkillPrompt": "Hide skill instructions"
 	},
 	"toolFormat": {
 		"unknown": "Unknown"

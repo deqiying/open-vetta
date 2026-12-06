@@ -12,6 +12,7 @@ const SETTINGS_CONTENT: Record<ActiveSettingsTab, LazyExoticComponent<ComponentT
 	general: lazy(SETTINGS_TAB_LOADERS.general),
 	launcher: lazy(SETTINGS_TAB_LOADERS.launcher),
 	appearance: lazy(SETTINGS_TAB_LOADERS.appearance),
+	conversation: lazy(SETTINGS_TAB_LOADERS.conversation),
 	models: lazy(SETTINGS_TAB_LOADERS.models),
 	environment: lazy(SETTINGS_TAB_LOADERS.environment),
 	storage: lazy(SETTINGS_TAB_LOADERS.storage),

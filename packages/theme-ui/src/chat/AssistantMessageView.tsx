@@ -20,12 +20,30 @@ const STREAM_CHAR_CSS = `
 }
 `;
 
+export interface AssistantMessageFoldChip {
+	readonly kind: "skill" | "mcp" | "error" | "more";
+	readonly label: string;
+}
+
 export interface AssistantMessageFoldLabels {
 	streamingFold: (elapsed: number) => string;
 	waitingFold: (elapsed: number) => string;
 	expandFold: (count: number) => string;
 	collapseFold: (count: number) => string;
 	doneFold?: string;
+}
+
+function foldChipClassName(kind: AssistantMessageFoldChip["kind"]): string {
+	switch (kind) {
+		case "skill":
+			return "border border-primary/25 bg-primary/10 text-primary";
+		case "mcp":
+			return "border border-border/60 bg-muted/60 text-foreground/80";
+		case "error":
+			return "bg-amber-500/15 text-amber-400";
+		case "more":
+			return "bg-muted/50 text-muted-foreground/75";
+	}
 }
 
 function useElapsedSeconds(startedAt: number | undefined, active: boolean): number {
@@ -48,6 +66,9 @@ export function AssistantMessageFold({
 	onToggle,
 	exportPanelId,
 	labels,
+	summaryParts,
+	chips,
+	hasError = false,
 }: {
 	state: "streaming" | "complete";
 	count: number;
@@ -57,47 +78,88 @@ export function AssistantMessageFold({
 	onToggle: () => void;
 	exportPanelId?: string;
 	labels: AssistantMessageFoldLabels;
+	summaryParts?: readonly string[];
+	chips?: readonly AssistantMessageFoldChip[];
+	hasError?: boolean;
 }): JSX.Element {
 	const elapsedSeconds = useElapsedSeconds(startedAt, state === "streaming");
 	if (state === "streaming") {
 		return (
-			<div className={waitingForFirstActivity ? "mb-1" : "mb-3"}>
-				<div className={waitingForFirstActivity ? "flex items-center" : "mb-2 flex items-center"}>
+			<div className={waitingForFirstActivity ? "mb-1" : "mb-2.5"}>
+				<div className={waitingForFirstActivity ? "flex items-center gap-1.5" : "mb-2 flex items-center gap-1.5"}>
+					<span
+						aria-hidden="true"
+						className="icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-primary/70"
+					/>
 					<span className="processing-shimmer text-[12px] font-medium">
 						{waitingForFirstActivity
 							? labels.waitingFold(elapsedSeconds)
 							: labels.streamingFold(elapsedSeconds)}
 					</span>
 				</div>
-				{!waitingForFirstActivity && <div className="h-px w-full rounded-full bg-border/80" />}
+				{!waitingForFirstActivity && <div className="h-px w-full bg-border/50" />}
 			</div>
 		);
 	}
+	const collapsedLabel = labels.expandFold(count);
+	const expandedLabel = labels.collapseFold(count);
+	const primaryLabel = expanded ? expandedLabel : collapsedLabel;
+	const hasSummary = Boolean(summaryParts && summaryParts.length > 0);
+	const hasChips = Boolean(chips && chips.length > 0);
+
 	return (
-		<div className={expanded ? "mb-0" : "mb-3"}>
+		<div className={expanded ? "mb-1" : "mb-3"}>
 			<button
 				type="button"
 				onClick={onToggle}
 				data-export-toggle={exportPanelId}
-				data-export-label-collapsed={labels.expandFold(count)}
-				data-export-label-expanded={labels.collapseFold(count)}
+				data-export-label-collapsed={collapsedLabel}
+				data-export-label-expanded={expandedLabel}
 				aria-expanded={expanded}
-				className="group inline-flex w-fit items-center gap-1.5 text-[14px] font-bold text-foreground transition-colors hover:opacity-85"
+				className="group -mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/40"
 			>
 				<span
-					data-export-toggle-label=""
+					aria-hidden="true"
 					className={
-						expanded
-							? ""
-							: "pb-0.5 [background-image:linear-gradient(to_right,color-mix(in_srgb,currentColor_40%,transparent)_6px,transparent_6px)] [background-position:bottom] [background-repeat:repeat-x] [background-size:9px_1px]"
+						hasError
+							? "icon-[solar--danger-circle-linear] h-3.5 w-3.5 shrink-0 text-amber-400"
+							: "icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/75"
 					}
-				>
-					{expanded ? labels.collapseFold(count) : labels.expandFold(count)}
-				</span>
+				/>
 				<span
-					className={`icon-[mdi--chevron-right] h-4 w-4 shrink-0 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+					data-export-toggle-label=""
+					className="shrink-0 text-[12.5px] font-medium text-foreground/85"
+				>
+					{primaryLabel}
+				</span>
+				{hasSummary ? (
+					<span className="min-w-0 truncate text-[12px] tabular-nums text-muted-foreground/75">
+						{summaryParts!.map((part, index) => (
+							<span key={`${index}-${part}`}>
+								<span className="mx-1.5 text-muted-foreground/35">·</span>
+								<span>{part}</span>
+							</span>
+						))}
+					</span>
+				) : null}
+				{hasChips ? (
+					<span className="flex shrink-0 items-center gap-1">
+						{chips!.map((chip, index) => (
+							<span
+								key={`${chip.kind}-${index}-${chip.label}`}
+								className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-medium leading-4 ${foldChipClassName(chip.kind)}`}
+							>
+								{chip.label}
+							</span>
+						))}
+					</span>
+				) : null}
+				<span
+					aria-hidden="true"
+					className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/45 transition-transform duration-200 group-hover:text-muted-foreground/80 ${expanded ? "rotate-90" : ""}`}
 				/>
 			</button>
+			<div className="mt-1 h-px w-full bg-border/40" aria-hidden="true" />
 		</div>
 	);
 }
@@ -148,27 +210,14 @@ export function AssistantMessagePredictingStatus({ label }: { readonly label: st
 
 export function AssistantMessageProcessContainer({
 	children,
-	completedLabel = "完成",
+	completedLabel: _completedLabel,
 }: {
 	readonly children: ReactNode;
 	readonly completedLabel?: string;
 }): JSX.Element {
 	return (
-		<div className="relative mt-0.5 mb-2.5 flex flex-col gap-2">
-			<div
-				aria-hidden="true"
-				className="absolute left-2 -translate-x-1/2 -top-2 bottom-4 w-px bg-border/70"
-			/>
-			<div className="flex flex-col gap-2 pl-6">
-				{children}
-			</div>
-			<div className="relative flex items-center gap-2 text-[14px] font-bold text-foreground">
-				<span
-					aria-hidden="true"
-					className="icon-[solar--check-circle-linear] h-4 w-4 shrink-0 text-foreground"
-				/>
-				<span className="text-[14px] font-bold text-foreground">{completedLabel}</span>
-			</div>
+		<div className="mb-3 flex flex-col gap-1.5 border-b border-border/40 pb-2.5 pt-1">
+			{children}
 		</div>
 	);
 }

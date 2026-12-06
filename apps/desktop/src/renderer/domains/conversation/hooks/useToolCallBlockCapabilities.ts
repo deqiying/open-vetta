@@ -15,6 +15,7 @@ import { formatDurationCompact } from "../components/blocks/tool-views/shared/fo
 import {
 	getShellCommand,
 	getStringArg,
+	getToolSkillName,
 	parseMcpTool,
 	toolCallDurationMs,
 	toolCallIconColorClass,
@@ -48,6 +49,7 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 		icon: toolIcon(block.toolName),
 		iconColorClass: toolCallIconColorClass(block.status, block.isError),
 		mcpServer: mcp?.server,
+		skillName: getToolSkillName(block),
 		isPending: block.status === "pending",
 		currentPhase: block.currentPhase,
 		shellCommand: getShellCommand(block),

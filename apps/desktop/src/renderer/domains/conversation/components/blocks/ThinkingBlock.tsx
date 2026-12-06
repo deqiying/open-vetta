@@ -3,19 +3,21 @@ import { useTranslation } from "react-i18next";
 
 interface ThinkingBlockProps {
 	readonly text: string;
+	readonly defaultExpanded?: boolean;
 	readonly exportMode?: boolean;
 	readonly title?: string;
 }
 
 export function ThinkingBlockView({
 	text,
+	defaultExpanded = false,
 	exportMode = false,
 	title,
 }: ThinkingBlockProps): JSX.Element {
 	const { t } = useTranslation("chat");
 	const resolvedTitle = title ?? t("thinkingBlock.title");
 	return (
-		<ThinkingBlock.Root exportMode={exportMode}>
+		<ThinkingBlock.Root defaultExpanded={defaultExpanded} exportMode={exportMode}>
 			<ThinkingBlock.Frame>
 				<ThinkingBlock.Trigger
 					data-export-label-collapsed={resolvedTitle}
@@ -37,13 +39,14 @@ export function ThinkingBlockView({
 /** Work narration keeps the same behavior and layout but omits the technical line count. */
 export function ConciseThinkingBlockView({
 	text,
+	defaultExpanded = false,
 	exportMode = false,
 	title,
 }: ThinkingBlockProps): JSX.Element {
 	const { t } = useTranslation("chat");
 	const resolvedTitle = title ?? t("thinkingBlock.title");
 	return (
-		<ThinkingBlock.Root exportMode={exportMode}>
+		<ThinkingBlock.Root defaultExpanded={defaultExpanded} exportMode={exportMode}>
 			<ThinkingBlock.Frame>
 				<ThinkingBlock.Trigger
 					data-export-label-collapsed={resolvedTitle}

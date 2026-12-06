@@ -168,3 +168,53 @@ describe("groupBlocksForWork 的上下文压缩步骤", () => {
 		expect(new Set(groups.map((group) => group.stageId)).size).toBe(1);
 	});
 });
+
+describe("groupBlocksForWork 的多模式与思考可见性", () => {
+	it("平铺模式将所有中间正文、思考和工具按顺序平铺，并跳过 progress", () => {
+		const segments = groupBlocksForWork(
+			[progress({ label: "调研" }), thinking("先查一下"), tool("read"), text("中间说明"), tool("bash")],
+			new Set(),
+			false,
+			new Set(),
+			{ mode: "flat", showThinking: true },
+		);
+
+		expect(segments.map((segment) => segment.type)).toEqual(["single", "single", "single", "single"]);
+	});
+
+	it("关键工具优先模式只聚合连续的只读探索工具，保留命令、技能、MCP 与子正文在外层", () => {
+		const segments = groupBlocksForWork(
+			[
+				text("先看目录和文件"),
+				tool("dir_tree"),
+				tool("read"),
+				tool("grep"),
+				tool("bash", { command: "bun test" }),
+				tool("invoke_skill", { name: "pdf" }),
+				tool("mcp_github_list_prs"),
+			],
+			new Set(),
+			false,
+			new Set(),
+			{ mode: "key_tools", showThinking: true },
+		);
+
+		expect(segments.map((segment) => segment.type)).toEqual(["single", "tool_group", "single", "single", "single"]);
+		if (segments[1]?.type === "tool_group") {
+			expect(segments[1].blocks).toHaveLength(3);
+		}
+	});
+
+	it("关闭显示思考后过滤掉所有 thinking 块", () => {
+		const segments = groupBlocksForWork(
+			[thinking("内部推理"), tool("read"), text("结果")],
+			new Set(),
+			false,
+			new Set(),
+			{ mode: "flat", showThinking: false },
+		);
+
+		expect(segments).toHaveLength(2);
+		expect(segments.every((segment) => segment.type === "single" && segment.block.type !== "thinking")).toBe(true);
+	});
+});

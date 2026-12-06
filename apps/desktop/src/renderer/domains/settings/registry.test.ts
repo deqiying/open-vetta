@@ -49,3 +49,35 @@ describe("应用环境分区", () => {
 		]);
 	});
 });
+
+describe("设置侧栏分组与重排序", () => {
+	it("按偏好 → 智能体 → 工作区与数据 → 连接与渠道 → 工具与系统排布，并包含独立对话页且用量位于工作区与数据分区", () => {
+		expect(SETTINGS_TABS.map((tab) => tab.key)).toEqual([
+			"general",
+			"appearance",
+			"conversation",
+			"shortcuts",
+			"models",
+			"context",
+			"knowledge",
+			"spaces",
+			"archive",
+			"usage",
+			"storage",
+			"remote",
+			"sshHosts",
+			"im",
+			"webhook",
+			"launcher",
+			"appshot",
+			"pet",
+			"environment",
+			"permissions",
+		]);
+
+		const conversationTab = SETTINGS_TABS.find((tab) => tab.key === "conversation");
+		const usageTab = SETTINGS_TABS.find((tab) => tab.key === "usage");
+		expect(conversationTab?.group).toBe("preferences");
+		expect(usageTab?.group).toBe("workspace");
+	});
+});

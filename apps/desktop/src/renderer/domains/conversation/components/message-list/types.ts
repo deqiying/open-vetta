@@ -3,6 +3,7 @@ import type { ChatConversationItem } from "@shared/store/atoms";
 import type { MessageListScrollModel } from "../../hooks/useMessageListScrollModel";
 import type { ModelSwitchLabel } from "./message-list-derived";
 import type { AssistantFoldData, BlockSegment } from "./messageBlockModel";
+import type { ProcessSummaryStats } from "./processSummaryModel";
 import type { WorkSegment } from "./progressGroupModel";
 
 export type { ChatConversationItem };
@@ -39,6 +40,8 @@ export interface AssistantMessageModel {
 	answerSegments?: WorkSegment[];
 	/** 折叠条的计数单位是阶段数，而非原始 block 数。 */
 	workFoldCount: number;
+	/** 过程摘要统计（工具数、命令数、思考、Skill、MCP、异常数），用于高信息密度折叠栏。 */
+	processSummary: ProcessSummaryStats | null;
 	durationAvailable: boolean;
 	streamingTailIndex: number;
 }

@@ -4,6 +4,8 @@ export type ActiveSettingsTab = Exclude<SettingsTab, "mcp" | "extensions">;
 
 export interface SettingsNavigationItem {
 	beta?: boolean;
+	group?: string;
+	groupLabel?: string;
 	icon: string;
 	key: ActiveSettingsTab;
 	label: string;

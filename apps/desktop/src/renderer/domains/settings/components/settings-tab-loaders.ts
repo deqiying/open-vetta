@@ -8,6 +8,7 @@ export const SETTINGS_TAB_LOADERS = {
 	usage: async () => ({ default: (await import("./usage/UsageSettings")).UsageSettings }),
 	context: async () => ({ default: (await import("./AgentSettings")).AgentSettings }),
 	appearance: async () => ({ default: (await import("./AppearanceSettings")).AppearanceSettings }),
+	conversation: async () => ({ default: (await import("./ConversationSettings")).ConversationSettings }),
 	appshot: async () => ({ default: (await import("./AppshotSettings")).AppshotSettings }),
 	archive: async () => ({ default: (await import("./ArchivedProjectsSettings")).ArchivedProjectsSettings }),
 	environment: async () => ({ default: (await import("./EnvironmentSettings")).EnvironmentSettings }),
@@ -40,7 +41,7 @@ export function prefetchSettingsTab(tab: string): void {
  * 悬停预取只比点击早几百毫秒，冷启动后首次点开这些标签仍要现付「下载 + 解析 + 求值」，
  * 内容区在 Suspense 下空白一拍，体感是点了没反应。外观页最明显，常用的通用、模型页一并带上。
  */
-export const SETTINGS_IDLE_PREFETCH_TABS = ["appearance", "general", "models"] as const;
+export const SETTINGS_IDLE_PREFETCH_TABS = ["appearance", "conversation", "general", "models"] as const;
 
 /** 设置页首帧之后的空闲时间里依次预取常用标签；当前标签已在加载，跳过。卸载前未触发则取消。 */
 export function useIdleSettingsTabPrefetch(activeTab: string): void {

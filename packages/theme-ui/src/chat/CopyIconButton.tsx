@@ -9,10 +9,17 @@ export interface CopyIconButtonProps {
 	getText: () => string;
 	/** Optional override for the idle label; defaults to labels.label. */
 	label?: string;
+	/** Optional short visible text next to the icon (e.g. "复制命令" / "复制输出"). */
+	showLabel?: boolean;
 	labels: CopyIconButtonLabels;
 }
 
-export function CopyIconButton({ getText, label, labels }: CopyIconButtonProps): JSX.Element {
+export function CopyIconButton({
+	getText,
+	label,
+	showLabel = false,
+	labels,
+}: CopyIconButtonProps): JSX.Element {
 	const resolvedLabel = label ?? labels.label;
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<number | null>(null);
@@ -53,9 +60,16 @@ export function CopyIconButton({ getText, label, labels }: CopyIconButtonProps):
 			onClick={onClick}
 			title={aria}
 			aria-label={aria}
-			className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground/55 transition-colors hover:bg-muted/60 hover:text-foreground"
+			className={
+				showLabel
+					? "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-muted/60 hover:text-foreground"
+					: "inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/55 transition-colors hover:bg-muted/60 hover:text-foreground"
+			}
 		>
-			<span className={`h-3.5 w-3.5 ${copied ? "icon-[mdi--check]" : "icon-[mdi--content-copy]"}`} />
+			<span
+				className={`h-3.5 w-3.5 shrink-0 ${copied ? "icon-[solar--check-read-linear] text-emerald-400" : "icon-[solar--copy-linear]"}`}
+			/>
+			{showLabel ? <span className="whitespace-nowrap">{aria}</span> : null}
 		</button>
 	);
 }

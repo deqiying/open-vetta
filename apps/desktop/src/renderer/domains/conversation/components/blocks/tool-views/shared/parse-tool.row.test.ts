@@ -2,7 +2,7 @@
 
 import type { ToolCallBlock } from "@shared/store/atoms";
 import { describe, expect, it } from "vitest";
-import { toolCallDurationMs, toolCallIconColorClass, toolLabel } from "./parse-tool";
+import { getToolSkillName, toolCallDurationMs, toolCallIconColorClass, toolIcon, toolLabel } from "./parse-tool";
 
 function block(toolName: string, args: Record<string, unknown>): ToolCallBlock {
 	return {
@@ -68,5 +68,17 @@ describe("toolLabel", () => {
 		expect(
 			toolLabel(block("mcp_github_search_code", { description: "查找重复会话的实现", path: "src" }), true),
 		).toEqual({ name: "查找重复会话的实现", detail: "src" });
+	});
+
+	it("extracts skill name and arguments for invoke_skill and maps semantic solar icons", () => {
+		const skillBlock = block("invoke_skill", { name: "pdf", args: "extract tables" });
+		expect(getToolSkillName(skillBlock)).toBe("pdf");
+		expect(toolLabel(skillBlock, false)).toEqual({
+			name: "invoke_skill",
+			detail: "pdf · extract tables",
+		});
+		expect(toolIcon("invoke_skill")).toBe("icon-[solar--magic-stick-3-linear]");
+		expect(toolIcon("mcp_github_list_prs")).toBe("icon-[solar--plug-circle-linear]");
+		expect(toolIcon("bash")).toBe("icon-[solar--command-linear]");
 	});
 });

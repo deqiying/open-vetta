@@ -1,6 +1,6 @@
 import type { ToolCallBlock } from "@shared/store/atoms";
 import { ToolCall } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PluginI18nBoundary } from "../../../plugins/runtime/plugin-i18n";
 import {
@@ -157,6 +157,50 @@ function ToolCallContent({
 	);
 }
 
+function InvokeSkillContentView({ block }: { block: ToolCallBlock }) {
+	const { t } = useTranslation("chat");
+	const [showBody, setShowBody] = useState(false);
+	const skillName = getStringArg(block.args, "name");
+	const skillArgs = getStringArg(block.args, "args");
+	const bodyText = block.result?.trim() ?? "";
+
+	return (
+		<div className="flex flex-col gap-1.5 rounded-lg border border-border/50 bg-card/40 px-3 py-2 text-[12px]">
+			<div className="flex flex-wrap items-center gap-2">
+				<span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+					<span className="icon-[solar--magic-stick-3-linear] h-3 w-3" aria-hidden="true" />
+					{skillName ?? t("toolLabel.alias.invoke_skill")}
+				</span>
+				{skillArgs ? (
+					<span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/80">
+						{skillArgs}
+					</span>
+				) : null}
+			</div>
+			{bodyText ? (
+				<div>
+					<button
+						type="button"
+						onClick={() => setShowBody((prev) => !prev)}
+						aria-expanded={showBody}
+						className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground"
+					>
+						<span
+							className={`icon-[solar--alt-arrow-right-linear] h-3 w-3 transition-transform duration-200 ${showBody ? "rotate-90" : ""}`}
+						/>
+						{showBody ? t("toolCall.hideSkillPrompt") : t("toolCall.showSkillPrompt")}
+					</button>
+					{showBody ? (
+						<pre className="mt-1.5 max-h-[260px] overflow-auto rounded-md border border-border/40 bg-muted/25 p-2 font-mono text-[11px] leading-[1.55] whitespace-pre-wrap break-words text-muted-foreground/75">
+							{bodyText}
+						</pre>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 function ToolSpecificContent({
 	block,
 	projection,
@@ -171,6 +215,14 @@ function ToolSpecificContent({
 					<ReadImageView key={`${image.mimeType}-${index}`} image={image} />
 				))}
 			</div>
+		);
+	}
+	if (block.toolName === "invoke_skill") {
+		return (
+			<>
+				<InvokeSkillContentView block={block} />
+				<ToolErrorResult block={block} />
+			</>
 		);
 	}
 	if (block.toolName === "write") {
@@ -249,7 +301,12 @@ export function ToolCallBlockViewHost({
 						icon={projection.icon}
 						iconColorClass={projection.iconColorClass}
 					/>
-					{projection.mcpServer ? <ToolCall.Server>{projection.mcpServer}</ToolCall.Server> : null}
+					{projection.skillName ? (
+						<ToolCall.SkillBadge>{projection.skillName}</ToolCall.SkillBadge>
+					) : null}
+					{projection.mcpServer ? (
+						<ToolCall.Server>{`MCP · ${projection.mcpServer}`}</ToolCall.Server>
+					) : null}
 					<ToolCall.Name>{label.name}</ToolCall.Name>
 					{label.detail ? <ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail> : null}
 					{projection.isPending && projection.currentPhase ? (

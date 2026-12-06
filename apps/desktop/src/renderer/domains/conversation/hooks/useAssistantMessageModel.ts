@@ -1,6 +1,6 @@
 import type { TextBlock } from "@shared/conversation";
 import type { ChatAgentMessageViewModel } from "@shared/store/atoms";
-import { pluginToolCallSlotsAtom } from "@shared/store/atoms";
+import { chatDisplayPreferencesAtom, pluginToolCallSlotsAtom } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import {
@@ -9,6 +9,7 @@ import {
 	groupBlocks,
 	selectLiveThinkingId,
 } from "../components/message-list/messageBlockModel";
+import { summarizeProcessBlocks } from "../components/message-list/processSummaryModel";
 import { groupBlocksForWork } from "../components/message-list/progressGroupModel";
 import type { AssistantMessageModel } from "../components/message-list/types";
 import { isApprovedPlanBlock, pinApprovedPlanBlocks } from "../services/plan-review";
@@ -32,6 +33,14 @@ export function useAssistantMessageModel({
 	predicting = false,
 }: AssistantMessageModelInput): AssistantMessageModel {
 	const toolCallSlots = useAtomValue(pluginToolCallSlotsAtom);
+	const displayPreferences = useAtomValue(chatDisplayPreferencesAtom);
+	const groupOptions = useMemo(
+		() => ({
+			mode: displayPreferences.processDisplayMode,
+			showThinking: displayPreferences.showThinking,
+		}),
+		[displayPreferences.processDisplayMode, displayPreferences.showThinking],
+	);
 	const customToolNames = useMemo(() => new Set(toolCallSlots.map((slot) => slot.toolName)), [toolCallSlots]);
 	const presentationToolCallIds = useMemo(
 		() => new Set(message.toolCallPresentations?.map((presentation) => presentation.toolCallId) ?? []),
@@ -60,14 +69,15 @@ export function useAssistantMessageModel({
 		return pinApprovedPlanBlocks(foldData.processBlocks, foldData.answerBlocks);
 	}, [expanded, exportMode, foldData, isCurrentlyStreaming, message.blocks]);
 	const segments = useMemo(
-		() => groupBlocksForWork(visibleBlocks, customToolNames, isCurrentlyStreaming, standaloneToolCallIds),
-		[visibleBlocks, customToolNames, isCurrentlyStreaming, standaloneToolCallIds],
+		() =>
+			groupBlocksForWork(visibleBlocks, customToolNames, isCurrentlyStreaming, standaloneToolCallIds, groupOptions),
+		[visibleBlocks, customToolNames, isCurrentlyStreaming, standaloneToolCallIds, groupOptions],
 	);
 	// 折叠条按「阶段数」计数，而不是原始 block 数——用户看到的单位就是阶段。
 	const processSegments = useMemo(() => {
 		if (exportMode || isCurrentlyStreaming || !foldData) return [];
-		return groupBlocksForWork(foldData.processBlocks, customToolNames, false, standaloneToolCallIds);
-	}, [exportMode, isCurrentlyStreaming, foldData, customToolNames, standaloneToolCallIds]);
+		return groupBlocksForWork(foldData.processBlocks, customToolNames, false, standaloneToolCallIds, groupOptions);
+	}, [exportMode, isCurrentlyStreaming, foldData, customToolNames, standaloneToolCallIds, groupOptions]);
 
 	const answerSegments = useMemo(() => {
 		if (exportMode || isCurrentlyStreaming || !foldData) return segments;
@@ -76,28 +86,46 @@ export function useAssistantMessageModel({
 			customToolNames,
 			false,
 			standaloneToolCallIds,
+			groupOptions,
 		);
-	}, [exportMode, isCurrentlyStreaming, foldData, segments, expanded, customToolNames, standaloneToolCallIds]);
+	}, [
+		exportMode,
+		isCurrentlyStreaming,
+		foldData,
+		segments,
+		expanded,
+		customToolNames,
+		standaloneToolCallIds,
+		groupOptions,
+	]);
+
+	const processSummary = useMemo(
+		() =>
+			foldData
+				? summarizeProcessBlocks(foldData.processBlocks, { showThinking: displayPreferences.showThinking })
+				: null,
+		[foldData, displayPreferences.showThinking],
+	);
 
 	const workFoldCount = useMemo(() => {
 		if (!foldData) return 0;
-		const processSegments = groupBlocksForWork(
+		const grouped = groupBlocksForWork(
 			foldData.processBlocks,
 			customToolNames,
 			false,
 			presentationToolCallIds,
+			groupOptions,
 		);
-		return processSegments.filter((segment) => segment.type === "progress_group" || segment.type === "tool_group")
-			.length;
-	}, [foldData, customToolNames, presentationToolCallIds]);
+		return grouped.filter((segment) => segment.type === "progress_group" || segment.type === "tool_group").length;
+	}, [foldData, customToolNames, presentationToolCallIds, groupOptions]);
 	const exportProcessSegments = useMemo(
 		() =>
 			exportMode && foldData ? groupBlocks(foldData.processBlocks, customToolNames, presentationToolCallIds) : [],
 		[customToolNames, exportMode, foldData, presentationToolCallIds],
 	);
 	const liveThinkingId = useMemo(
-		() => selectLiveThinkingId(message.blocks, isCurrentlyStreaming),
-		[message.blocks, isCurrentlyStreaming],
+		() => (displayPreferences.showThinking ? selectLiveThinkingId(message.blocks, isCurrentlyStreaming) : null),
+		[displayPreferences.showThinking, message.blocks, isCurrentlyStreaming],
 	);
 	const streamingTailIndex = useMemo(() => {
 		if (!isCurrentlyStreaming) return -1;
@@ -136,6 +164,7 @@ export function useAssistantMessageModel({
 		isPredicting: isTailMessage && !isCurrentlyStreaming && predicting,
 		liveThinkingId,
 		workFoldCount,
+		processSummary,
 		segments,
 		processSegments,
 		answerSegments,

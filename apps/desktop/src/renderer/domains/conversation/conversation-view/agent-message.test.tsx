@@ -1,16 +1,33 @@
 // @vitest-environment jsdom
 
 import { createConversationAgentMessage } from "@shared/conversation";
-import type { ChatConversationItem } from "@shared/store/chat-atoms";
+import { chatDisplayPreferencesAtom, type ChatConversationItem } from "@shared/store/atoms";
 import { cleanup, render, screen } from "@testing-library/react";
-import { atom } from "jotai";
+import userEvent from "@testing-library/user-event";
+import { atom, createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentMessage } from "./agent-message";
 import { ConversationFeedContext, createConversationFeed } from "./feed";
 import { ConversationMessageScope } from "./message-scope";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+	useTranslation: () => ({
+		t: (key: string, values?: Record<string, unknown>) => {
+			if (key === "messageList.assistantFoldTip.work.expand") return "运行完成";
+			if (key === "messageList.assistantFoldTip.work.collapse") return "运行完成";
+			if (key === "messageList.assistantFoldTip.work.expandZero") return "运行完成";
+			if (key === "messageList.assistantFoldTip.work.collapseZero") return "运行完成";
+			if (key === "messageList.duration.seconds") return `${values?.seconds}秒`;
+			if (key === "messageList.processSummary.toolCount") return `${values?.count} 个工具`;
+			if (key === "messageList.processSummary.shellCount") return `${values?.count} 条命令`;
+			if (key === "messageList.processSummary.hasThinking") return "含思考";
+			if (key === "messageList.processSummary.skillChip") return `技能: ${values?.name}`;
+			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
+			return key;
+		},
+	}),
+}));
 vi.mock("@shared/components/BotAvatar", () => ({ BotAvatar: () => null }));
 vi.mock("../components/MessageCardsHost", () => ({ MessageCardsHost: () => null }));
 
@@ -111,5 +128,101 @@ describe("AgentMessage parts", () => {
 		expect(screen.queryByText("messageList.assistantMessage.predicting")).toBeNull();
 		rerender(<Row predicting>{template}</Row>);
 		expect(screen.getByText("messageList.assistantMessage.predicting")).toBeTruthy();
+	});
+
+	it("总耗时归位至过程摘要栏，折叠态直接透出工具、命令、思考与 Skill/MCP 徽章，且不再渲染重复底部完成行", async () => {
+		const store = createStore();
+		const richReply = createConversationAgentMessage({
+			id: "a-rich",
+			text: "最终结论",
+			durationSeconds: 43,
+			blocks: [
+				{ type: "thinking", id: "th-1", text: "分析现有实现" },
+				{
+					type: "tool_call",
+					toolCallId: "tc-1",
+					toolName: "bash",
+					args: { command: "ls", description: "列出目录" },
+					status: "success",
+				},
+				{
+					type: "tool_call",
+					toolCallId: "tc-2",
+					toolName: "invoke_skill",
+					args: { name: "pdf" },
+					status: "success",
+				},
+				{
+					type: "tool_call",
+					toolCallId: "tc-3",
+					toolName: "mcp_github_list_prs",
+					args: {},
+					status: "success",
+				},
+				{ type: "text", id: "txt-final", text: "最终结论" },
+			],
+		});
+
+		render(
+			<Provider store={store}>
+				<Row message={richReply}>
+					<AgentMessage.Root>
+						<AgentMessage.Header />
+						<AgentMessage.Fold />
+						<AgentMessage.Content />
+					</AgentMessage.Root>
+				</Row>
+			</Provider>,
+		);
+
+		// 总耗时只出现在过程摘要栏一次，不在消息头重复
+		expect(screen.getAllByText("43秒")).toHaveLength(1);
+		expect(screen.getByText("3 个工具")).toBeTruthy();
+		expect(screen.getByText("1 条命令")).toBeTruthy();
+		expect(screen.getByText("含思考")).toBeTruthy();
+		expect(screen.getByText("技能: pdf")).toBeTruthy();
+		expect(screen.getByText("MCP: github")).toBeTruthy();
+
+		// 默认「全折叠显示」模式：折叠按钮处于收起状态
+		const foldButton = screen.getByRole("button", { name: /运行完成/ });
+		expect(foldButton.getAttribute("aria-expanded")).toBe("false");
+
+		await userEvent.click(foldButton);
+		expect(foldButton.getAttribute("aria-expanded")).toBe("true");
+		// 不再渲染重复的底部「完成」节点
+		expect(screen.queryByText("完成")).toBeNull();
+	});
+
+	it("过程显示设为平铺或关键工具优先时，完成后过程区默认保持展开", () => {
+		const store = createStore();
+		store.set(chatDisplayPreferencesAtom, { processDisplayMode: "flat" });
+		const messageWithTool = createConversationAgentMessage({
+			id: "a-flat",
+			text: "回答",
+			blocks: [
+				{
+					type: "tool_call",
+					toolCallId: "tc-flat-1",
+					toolName: "bash",
+					args: { command: "echo ok" },
+					status: "success",
+				},
+				{ type: "text", id: "txt-flat-final", text: "回答" },
+			],
+		});
+
+		render(
+			<Provider store={store}>
+				<Row message={messageWithTool}>
+					<AgentMessage.Root>
+						<AgentMessage.Fold />
+						<AgentMessage.Content />
+					</AgentMessage.Root>
+				</Row>
+			</Provider>,
+		);
+
+		const foldButton = screen.getByRole("button", { name: /运行完成/ });
+		expect(foldButton.getAttribute("aria-expanded")).toBe("true");
 	});
 });
