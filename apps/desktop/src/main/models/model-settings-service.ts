@@ -12,6 +12,7 @@ import type {
 	ModelProviderDetail,
 	ModelProviderUpsertData,
 } from "@vetta-org/capability-sdk";
+import { isImageOnlyModelApi } from "../../shared/image-generation-models.js";
 import type { ModelCredentialStore } from "./model-credential-store.js";
 
 export interface ModelsConfig {
@@ -322,21 +323,29 @@ export class ModelSettingsService {
 			defaultModel: config.defaultModel ?? null,
 			providers: Object.entries(config.providers)
 				.filter(([, provider]) => !provider.disabled)
-				.map(([id, provider]) => ({
-					id,
-					displayName: provider.displayName ?? id,
-					...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
-					...(provider.api === undefined ? {} : { api: provider.api }),
-					hasApiKey: Boolean(provider.apiKey),
-					...(provider.icon === undefined ? {} : { icon: provider.icon }),
-					modelCount: provider.models?.length ?? 0,
-					models: (provider.models ?? []).map((model) => ({
-						id: model.id,
-						...(model.name === undefined ? {} : { name: model.name }),
-						...(model.api === undefined ? {} : { api: model.api }),
-						...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-					})),
-				})),
+				.flatMap(([id, provider]) => {
+					const rawModels = provider.models ?? [];
+					const chatModels = rawModels.filter((model) => !isImageOnlyModelApi(model.api ?? provider.api));
+					// 纯生图服务商（无对话模型）不进入对话模型列表。
+					if (chatModels.length === 0 && (rawModels.length > 0 || isImageOnlyModelApi(provider.api))) return [];
+					return [
+						{
+							id,
+							displayName: provider.displayName ?? id,
+							...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
+							...(provider.api === undefined ? {} : { api: provider.api }),
+							hasApiKey: Boolean(provider.apiKey),
+							...(provider.icon === undefined ? {} : { icon: provider.icon }),
+							modelCount: chatModels.length,
+							models: chatModels.map((model) => ({
+								id: model.id,
+								...(model.name === undefined ? {} : { name: model.name }),
+								...(model.api === undefined ? {} : { api: model.api }),
+								...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+							})),
+						},
+					];
+				}),
 		};
 	}
 

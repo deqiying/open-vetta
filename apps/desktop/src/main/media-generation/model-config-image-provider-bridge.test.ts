@@ -405,4 +405,70 @@ describe("ModelConfigImageProviderBridge", () => {
 		expect(envDollarJob.status).toBe("succeeded");
 		expect(requests[2]?.headers.Authorization).toBe("Bearer relay-secret-from-env");
 	});
+
+	it("infers protocols for dedicated image-only endpoint apis (openai-images and google-gemini-images)", async () => {
+		currentConfig = {
+			providers: {
+				OpenAiImgOnly: {
+					api: "openai-images",
+					baseUrl: "https://images.example.com/v1",
+					credentialRef: "cred-load",
+					models: [{ id: "gpt-image-2", imageGeneration: { textToImage: true } }],
+				},
+				GeminiImgOnly: {
+					api: "google-gemini-images",
+					baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+					credentialRef: "cred-load",
+					models: [{ id: "gemini-2.5-flash-image", imageGeneration: { textToImage: true, imageToImage: true } }],
+				},
+			},
+		};
+		const bridge = createBridge();
+		bridge.sync();
+
+		nextResponse = (req) => {
+			if (req.url.includes(":generateContent")) {
+				return jsonResponse({
+					candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG_BASE64 } }] } }],
+				});
+			}
+			return jsonResponse({ data: [{ b64_json: PNG_BASE64 }] });
+		};
+
+		const oaiJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("OpenAiImgOnly"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gpt-image-2",
+				prompt: "cyberpunk skyline",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(oaiJob.status).toBe("succeeded");
+		expect(requests[0]?.url).toBe("https://images.example.com/v1/images/generations");
+		expect(requests[0]?.headers.Authorization).toBe(`Bearer ${API_KEY}`);
+
+		const geminiJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("GeminiImgOnly"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gemini-2.5-flash-image",
+				prompt: "botanical sketch",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(geminiJob.status).toBe("succeeded");
+		expect(requests[1]?.url).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+		);
+		expect(requests[1]?.headers["x-goog-api-key"]).toBe(API_KEY);
+	});
 });

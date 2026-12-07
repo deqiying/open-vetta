@@ -8,7 +8,10 @@ import { CheckboxField } from "./McpSettings";
 import { InputField, SelectField } from "@vetta-org/theme-ui/settings";
 import { CONTEXT_WINDOW_PICKS, MAX_OUTPUT_PICKS, NumberQuickPicks } from "./NumberQuickPicks";
 import { moveReasoningLevel } from "./reasoning-levels";
-import { IMAGE_GENERATION_PROTOCOL_OPTIONS } from "./useImageGenerationSettingsModel";
+import {
+	IMAGE_GENERATION_PROTOCOL_OPTIONS,
+	isImageOnlyModelApi,
+} from "../../../../shared/image-generation-models";
 import {
 	buildModelApiOptions,
 	CANDIDATE_REASONING_LEVELS,
@@ -20,9 +23,11 @@ import {
 export function ModelsModelForm({
 	form,
 	setForm,
+	providerApi,
 }: {
 	form: ModelFormState;
 	setForm: React.Dispatch<React.SetStateAction<ModelFormState>>;
+	providerApi?: string;
 }): JSX.Element {
 	const { t } = useTranslation("settings");
 	const inheritLabel = t("inheritedFromProvider");
@@ -32,6 +37,7 @@ export function ModelsModelForm({
 		() => [{ value: "", label: imageProtocolAutoLabel }, ...IMAGE_GENERATION_PROTOCOL_OPTIONS],
 		[imageProtocolAutoLabel],
 	);
+	const imageOnly = isImageOnlyModelApi(form.api || providerApi);
 
 	const toggleInput = (value: string) => {
 		setForm((current) => {
@@ -58,64 +64,79 @@ export function ModelsModelForm({
 					placeholder={t("optional")}
 				/>
 			</div>
-			<div>
+			<div className={cn(imageOnly && "col-span-2")}>
 				<label className="mb-1 block text-[11px] text-muted-foreground">{t("apiType")}</label>
 				<SelectField
 					value={form.api}
-					onChange={(value) => setForm((current) => ({ ...current, api: value }))}
+					onChange={(value) =>
+						setForm((current) => {
+							const nextImageOnly = isImageOnlyModelApi(value || providerApi);
+							const shouldDefaultTextToImage =
+								nextImageOnly && !current.imageGenerationTextToImage && !current.imageGenerationImageToImage;
+							return {
+								...current,
+								api: value,
+								...(shouldDefaultTextToImage ? { imageGenerationTextToImage: true } : {}),
+							};
+						})
+					}
 					options={apiOptions}
 				/>
 			</div>
-			<div>
-				<label className="mb-1 block text-[11px] text-muted-foreground">{t("inputCapability")}</label>
-				<div className="flex h-8 items-center gap-3">
-					{INPUT_OPTIONS.map((option) => (
-						<label key={option.value} className="flex cursor-pointer select-none items-center gap-1.5">
-							<button
-								type="button"
-								onClick={() => toggleInput(option.value)}
-								className={cn(
-									"flex h-4 w-4 items-center justify-center rounded border transition-colors",
-									form.input.includes(option.value)
-										? "border-primary bg-primary"
-										: "border-input bg-secondary hover:bg-accent",
-								)}
-							>
-								{form.input.includes(option.value) && (
-									<span className="icon-[mdi--check] h-3 w-3 text-primary-foreground" />
-								)}
-							</button>
-							<span className="text-[12px] text-foreground">{option.label}</span>
-						</label>
-					))}
-				</div>
-			</div>
-			<div>
-				<label className="mb-1 block text-[11px] text-muted-foreground">{t("contextWindow")}</label>
-				<InputField
-					value={form.contextWindow}
-					onChange={(value) => setForm((current) => ({ ...current, contextWindow: value }))}
-					placeholder={t("contextWindowPlaceholder")}
-				/>
-				<NumberQuickPicks
-					picks={CONTEXT_WINDOW_PICKS}
-					current={form.contextWindow}
-					onPick={(value) => setForm((current) => ({ ...current, contextWindow: value }))}
-				/>
-			</div>
-			<div>
-				<label className="mb-1 block text-[11px] text-muted-foreground">{t("maxOutputTokens")}</label>
-				<InputField
-					value={form.maxTokens}
-					onChange={(value) => setForm((current) => ({ ...current, maxTokens: value }))}
-					placeholder={t("maxOutputTokensPlaceholder")}
-				/>
-				<NumberQuickPicks
-					picks={MAX_OUTPUT_PICKS}
-					current={form.maxTokens}
-					onPick={(value) => setForm((current) => ({ ...current, maxTokens: value }))}
-				/>
-			</div>
+			{!imageOnly && (
+				<>
+					<div>
+						<label className="mb-1 block text-[11px] text-muted-foreground">{t("inputCapability")}</label>
+						<div className="flex h-8 items-center gap-3">
+							{INPUT_OPTIONS.map((option) => (
+								<label key={option.value} className="flex cursor-pointer select-none items-center gap-1.5">
+									<button
+										type="button"
+										onClick={() => toggleInput(option.value)}
+										className={cn(
+											"flex h-4 w-4 items-center justify-center rounded border transition-colors",
+											form.input.includes(option.value)
+												? "border-primary bg-primary"
+												: "border-input bg-secondary hover:bg-accent",
+										)}
+									>
+										{form.input.includes(option.value) && (
+											<span className="icon-[mdi--check] h-3 w-3 text-primary-foreground" />
+										)}
+									</button>
+									<span className="text-[12px] text-foreground">{option.label}</span>
+								</label>
+							))}
+						</div>
+					</div>
+					<div>
+						<label className="mb-1 block text-[11px] text-muted-foreground">{t("contextWindow")}</label>
+						<InputField
+							value={form.contextWindow}
+							onChange={(value) => setForm((current) => ({ ...current, contextWindow: value }))}
+							placeholder={t("contextWindowPlaceholder")}
+						/>
+						<NumberQuickPicks
+							picks={CONTEXT_WINDOW_PICKS}
+							current={form.contextWindow}
+							onPick={(value) => setForm((current) => ({ ...current, contextWindow: value }))}
+						/>
+					</div>
+					<div>
+						<label className="mb-1 block text-[11px] text-muted-foreground">{t("maxOutputTokens")}</label>
+						<InputField
+							value={form.maxTokens}
+							onChange={(value) => setForm((current) => ({ ...current, maxTokens: value }))}
+							placeholder={t("maxOutputTokensPlaceholder")}
+						/>
+						<NumberQuickPicks
+							picks={MAX_OUTPUT_PICKS}
+							current={form.maxTokens}
+							onPick={(value) => setForm((current) => ({ ...current, maxTokens: value }))}
+						/>
+					</div>
+				</>
+			)}
 			<div className="col-span-2 rounded-lg border border-border/50 bg-card/40 px-3 py-2.5">
 				<div className="mb-1.5 text-[11px] font-medium text-muted-foreground">{t("imageGenerationCapability")}</div>
 				<div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -147,14 +168,18 @@ export function ModelsModelForm({
 				)}
 				<p className="mt-1.5 text-[11px] text-muted-foreground/80">{t("imageGenerationHint")}</p>
 			</div>
-			<div className="col-span-2">
-				<CheckboxField
-					checked={form.reasoning}
-					onChange={(value) => setForm((current) => ({ ...current, reasoning: value }))}
-					label={t("supportsReasoning")}
-				/>
-			</div>
-			{form.reasoning && <ReasoningLevelsEditor form={form} setForm={setForm} />}
+			{!imageOnly && (
+				<>
+					<div className="col-span-2">
+						<CheckboxField
+							checked={form.reasoning}
+							onChange={(value) => setForm((current) => ({ ...current, reasoning: value }))}
+							label={t("supportsReasoning")}
+						/>
+					</div>
+					{form.reasoning && <ReasoningLevelsEditor form={form} setForm={setForm} />}
+				</>
+			)}
 		</div>
 	);
 }

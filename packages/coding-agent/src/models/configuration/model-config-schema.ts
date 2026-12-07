@@ -24,6 +24,14 @@ const OpenAICompletionsCompatSchema = Type.Object({
 
 const OpenAICompatSchema = Type.Union([OpenAICompletionsCompatSchema, Type.Object({})]);
 
+const ModelImageGenerationSchema = Type.Object({
+	textToImage: Type.Optional(Type.Boolean()),
+	imageToImage: Type.Optional(Type.Boolean()),
+	protocol: Type.Optional(
+		Type.Union([Type.Literal("openai-images"), Type.Literal("google-gemini"), Type.Literal("openai-responses")]),
+	),
+});
+
 export const ModelDefinitionSchema = Type.Object({
 	id: Type.String({ minLength: 1 }),
 	name: Type.Optional(Type.String({ minLength: 1 })),
@@ -32,6 +40,7 @@ export const ModelDefinitionSchema = Type.Object({
 	reasoningLevels: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
 	defaultReasoningLevel: Type.Optional(Type.String({ minLength: 1 })),
 	input: Type.Optional(Type.Array(Type.Union([Type.Literal("text"), Type.Literal("image")]))),
+	imageGeneration: Type.Optional(ModelImageGenerationSchema),
 	cost: Type.Optional(
 		Type.Object({
 			input: Type.Number(),

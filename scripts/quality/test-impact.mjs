@@ -232,6 +232,18 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/domains/settings/components/ModelsModelDialog.test.tsx",
 		),
 	],
+	// 独立「自定义图片服务」已移除并统一收口至模型配置（ADR-0151 修订），旧管理器与测试已删除。
+	...[
+		"apps/desktop/src/main/media-generation/custom-image-provider-manager.ts",
+		"apps/desktop/src/main/media-generation/custom-image-provider-manager.test.ts",
+	].map((source) => [
+		source,
+		desktopTests(
+			"src/main/media-generation/migrate-custom-image-providers.test.ts",
+			"src/main/media-generation/model-config-image-provider-bridge.test.ts",
+			"src/renderer/domains/settings/components/useImageGenerationSettingsModel.test.tsx",
+		),
+	]),
 	// 模型配置预设服务商分区已并入「添加 AI 服务」弹窗与已配置服务商列表，原组件已删除。
 	...[
 		"apps/desktop/src/renderer/domains/settings/components/PresetProvidersSection.tsx",

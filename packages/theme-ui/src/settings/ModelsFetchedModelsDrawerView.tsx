@@ -15,6 +15,8 @@ export interface FetchedModelRowView {
 	readonly contextWindow?: number;
 	readonly maxTokens?: number;
 	readonly vision?: boolean;
+	readonly supportsTextToImage?: boolean;
+	readonly supportsImageToImage?: boolean;
 	readonly reasoning?: boolean;
 	/** 上游声明的思考档位，跟在「思考」标记后面。 */
 	readonly reasoningLevels?: readonly string[];
@@ -39,6 +41,8 @@ export interface ModelsFetchedModelsDrawerViewLabels {
 	readonly selectedCount: string;
 	readonly alreadyAdded: string;
 	readonly vision: string;
+	readonly textToImage?: string;
+	readonly imageToImage?: string;
 	readonly thinking: string;
 	readonly testAction: string;
 	readonly testing: string;
@@ -236,6 +240,12 @@ function FetchedModelRow({
 				{row.maxTokens != null && <span>{(row.maxTokens / 1024).toFixed(0)}K max</span>}
 				{row.vision && (
 					<span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary">{labels.vision}</span>
+				)}
+				{row.supportsTextToImage && labels.textToImage && (
+					<span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary">{labels.textToImage}</span>
+				)}
+				{row.supportsImageToImage && labels.imageToImage && (
+					<span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary">{labels.imageToImage}</span>
 				)}
 				{row.reasoning && (
 					<span className="rounded bg-accent px-1 py-0.5 text-[9px] text-muted-foreground">

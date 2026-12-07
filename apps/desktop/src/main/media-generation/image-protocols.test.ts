@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JobManager } from "../jobs/job-manager.js";
 import { MediaArtifactStore } from "./media-artifact-store.js";
 import { MediaProviderRegistry } from "./media-provider-registry.js";
+import { modelConfigImageProviderId } from "./model-config-image-provider-bridge.js";
 import {
-	createOpenAiCompatibleImageProvider,
 	createOpenAiCompatibleMultiModelImageProvider,
-	customImageProviderId,
+	type ImageGenerationProtocol,
 } from "./openai-compatible-image-provider.js";
 
 const API_KEY = "sk-protocol-test-secret-0001";
@@ -41,6 +41,42 @@ describe("multi-protocol image generation adapters", () => {
 		return nextResponse(record);
 	};
 
+	const registerSingleModelProvider = (config: {
+		id: string;
+		name: string;
+		protocol: ImageGenerationProtocol;
+		baseUrl: string;
+		model: string;
+		supportsTextToImage: boolean;
+		supportsImageToImage: boolean;
+	}) => {
+		const providerId = modelConfigImageProviderId(config.id);
+		registry.registerProvider(
+			createOpenAiCompatibleMultiModelImageProvider(
+				artifacts,
+				{
+					providerId,
+					displayName: config.name,
+					protocol: config.protocol,
+					baseUrl: config.baseUrl,
+					models: [
+						{
+							id: config.model,
+							displayName: config.model,
+							protocol: config.protocol,
+							supportsTextToImage: config.supportsTextToImage,
+							supportsImageToImage: config.supportsImageToImage,
+						},
+					],
+					requireApiKey: true,
+				},
+				() => API_KEY,
+				fetchMock,
+			),
+		);
+		return providerId;
+	};
+
 	beforeEach(() => {
 		artifacts = new MediaArtifactStore();
 		registry = new MediaProviderRegistry(new JobManager());
@@ -54,26 +90,20 @@ describe("multi-protocol image generation adapters", () => {
 
 	describe("openai-images protocol", () => {
 		it("forwards optional 2025-2026 fields on text-to-image only when explicitly provided", async () => {
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "oai-1",
-					name: "OpenAI Images",
-					protocol: "openai-images",
-					baseUrl: "https://api.openai.com/v1",
-					model: "gpt-image-1.5",
-					supportsTextToImage: true,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "oai-1",
+				name: "OpenAI Images",
+				protocol: "openai-images",
+				baseUrl: "https://api.openai.com/v1",
+				model: "gpt-image-1.5",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+			});
 
 			const job = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("oai-1"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "text-to-image",
@@ -101,21 +131,15 @@ describe("multi-protocol image generation adapters", () => {
 		});
 
 		it("sends image[] for multi-image edits along with mask and input_fidelity", async () => {
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "oai-multi",
-					name: "OpenAI Multi",
-					protocol: "openai-images",
-					baseUrl: "https://api.openai.com/v1",
-					model: "gpt-image-1.5",
-					supportsTextToImage: false,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "oai-multi",
+				name: "OpenAI Multi",
+				protocol: "openai-images",
+				baseUrl: "https://api.openai.com/v1",
+				model: "gpt-image-1.5",
+				supportsTextToImage: false,
+				supportsImageToImage: true,
+			});
 			vi.spyOn(artifacts, "resolveInput").mockResolvedValue({
 				data: Buffer.from("img-data"),
 				mimeType: "image/png",
@@ -124,7 +148,7 @@ describe("multi-protocol image generation adapters", () => {
 			const job = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("oai-multi"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -155,26 +179,20 @@ describe("multi-protocol image generation adapters", () => {
 		});
 
 		it("rejects more than 16 references or more than 1 mask before making network calls", async () => {
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "oai-limit",
-					name: "OpenAI Limit",
-					protocol: "openai-images",
-					baseUrl: "https://api.openai.com/v1",
-					model: "gpt-image-1.5",
-					supportsTextToImage: false,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "oai-limit",
+				name: "OpenAI Limit",
+				protocol: "openai-images",
+				baseUrl: "https://api.openai.com/v1",
+				model: "gpt-image-1.5",
+				supportsTextToImage: false,
+				supportsImageToImage: true,
+			});
 
 			const overLimitJob = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("oai-limit"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -192,7 +210,7 @@ describe("multi-protocol image generation adapters", () => {
 			const twoMasksJob = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("oai-limit"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -228,21 +246,15 @@ describe("multi-protocol image generation adapters", () => {
 					],
 				});
 
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "gem-1",
-					name: "Gemini Images",
-					protocol: "google-gemini",
-					baseUrl: "https://generativelanguage.googleapis.com",
-					model: "models/gemini-2.5-flash-image",
-					supportsTextToImage: true,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "gem-1",
+				name: "Gemini Images",
+				protocol: "google-gemini",
+				baseUrl: "https://generativelanguage.googleapis.com",
+				model: "models/gemini-2.5-flash-image",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+			});
 			vi.spyOn(artifacts, "resolveInput").mockResolvedValue({
 				data: Buffer.from("ref-bytes"),
 				mimeType: "image/jpeg",
@@ -251,7 +263,7 @@ describe("multi-protocol image generation adapters", () => {
 			const job = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("gem-1"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -346,27 +358,21 @@ describe("multi-protocol image generation adapters", () => {
 		});
 
 		it("rejects separate mask inputs on google-gemini with invalid-request", async () => {
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "gem-mask",
-					name: "Gemini Mask",
-					protocol: "google-gemini",
-					baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-					model: "gemini-2.5-flash-image",
-					supportsTextToImage: false,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "gem-mask",
+				name: "Gemini Mask",
+				protocol: "google-gemini",
+				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+				model: "gemini-2.5-flash-image",
+				supportsTextToImage: false,
+				supportsImageToImage: true,
+			});
 			vi.spyOn(artifacts, "resolveInput").mockResolvedValue({ data: Buffer.from("bytes"), mimeType: "image/png" });
 
 			const job = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("gem-mask"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -397,27 +403,21 @@ describe("multi-protocol image generation adapters", () => {
 					],
 				});
 
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "resp-1",
-					name: "OpenAI Responses Image",
-					protocol: "openai-responses",
-					baseUrl: "https://api.openai.com/v1",
-					model: "gpt-4.1",
-					supportsTextToImage: true,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "resp-1",
+				name: "OpenAI Responses Image",
+				protocol: "openai-responses",
+				baseUrl: "https://api.openai.com/v1",
+				model: "gpt-4.1",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+			});
 			vi.spyOn(artifacts, "resolveInput").mockResolvedValue({ data: Buffer.from("ref-png"), mimeType: "image/png" });
 
 			const job = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("resp-1"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -475,27 +475,21 @@ describe("multi-protocol image generation adapters", () => {
 					error: { code: "content_policy_violation", message: `Blocked by safety policy (${API_KEY})` },
 				});
 
-			const provider = createOpenAiCompatibleImageProvider(
-				artifacts,
-				{
-					id: "resp-err",
-					name: "Responses Err",
-					protocol: "openai-responses",
-					baseUrl: "https://api.openai.com/v1",
-					model: "gpt-4.1",
-					supportsTextToImage: true,
-					supportsImageToImage: true,
-				},
-				() => API_KEY,
-				fetchMock,
-			);
-			registry.registerProvider(provider);
+			const providerId = registerSingleModelProvider({
+				id: "resp-err",
+				name: "Responses Err",
+				protocol: "openai-responses",
+				baseUrl: "https://api.openai.com/v1",
+				model: "gpt-4.1",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+			});
 			vi.spyOn(artifacts, "resolveInput").mockResolvedValue({ data: Buffer.from("img"), mimeType: "image/png" });
 
 			const maskJob = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("resp-err"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "image-to-image",
@@ -513,7 +507,7 @@ describe("multi-protocol image generation adapters", () => {
 			const policyJob = await registry.submit(
 				{
 					ownerId,
-					providerId: customImageProviderId("resp-err"),
+					providerId,
 					operation: "generate",
 					kind: "image",
 					mode: "text-to-image",

@@ -493,7 +493,6 @@
     "apps/desktop/src/main/general-settings/general-settings-service.test.ts": 1,
     "apps/desktop/src/main/ipc/message-annotations.test.ts": 1,
     "apps/desktop/src/main/mcp/mcp-oauth-service.test.ts": 1,
-    "apps/desktop/src/main/media-generation/custom-image-provider-manager.test.ts": 1,
     "apps/desktop/src/main/media-generation/media-artifact-store.test.ts": 1,
     "apps/desktop/src/main/message-annotations/service.test.ts": 1,
     "apps/desktop/src/main/models/model-credential-store.test.ts": 1,

@@ -5,6 +5,7 @@ import { showToast } from "@shared/store/toast-atoms";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { IMAGE_ONLY_MODEL_APIS, isImageOnlyModelApi } from "../../../../shared/image-generation-models";
 import { deselectModels, filterFetchedModels, selectModels, toggleModelSelection } from "./fetched-models";
 import { pinModelToTop, pinProviderToTop, reorderProviderModels, reorderProvidersMap } from "./model-ordering";
 import { headersRecordToRows, type ProviderHeaderRow, rowsToHeadersRecord } from "./provider-headers";
@@ -133,6 +134,7 @@ export const API_OPTIONS = [
 	"openai-completions-deepseek",
 	"zai-openai-completions",
 	"zhipu-openai-completions",
+	...IMAGE_ONLY_MODEL_APIS,
 ].map((api) => ({ value: api, label: api }));
 
 /**
@@ -382,7 +384,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 			if (!config || !modelForm.id.trim()) return;
 			const provider = config.providers[providerName];
 			if (!provider) return;
-			const models = [...(provider.models || []), formToModelDef(modelForm)];
+			const models = [...(provider.models || []), formToModelDef(modelForm, provider.api)];
 			await saveConfig({
 				...config,
 				providers: {
@@ -408,7 +410,7 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 			const provider = config.providers[providerName];
 			if (!provider) return;
 			const models = (provider.models || []).map((model) =>
-				model.id === oldModelId ? formToModelDef(modelForm) : model,
+				model.id === oldModelId ? formToModelDef(modelForm, provider.api) : model,
 			);
 			const oldKey = `${providerName}/${oldModelId}`;
 			const newKey = `${providerName}/${modelForm.id.trim()}`;
@@ -663,7 +665,11 @@ export function useModelsSettingsModel(): ModelsSettingsModel {
 		onStartAddModel: (providerName: string) => {
 			setAddingModelFor(providerName);
 			setEditingModel(null);
-			setModelForm({ ...emptyModel });
+			const providerApi = config?.providers[providerName]?.api;
+			setModelForm({
+				...emptyModel,
+				...(isImageOnlyModelApi(providerApi) ? { imageGenerationTextToImage: true } : {}),
+			});
 		},
 		onCancelAddModel: () => {
 			setAddingModelFor(null);
@@ -733,20 +739,27 @@ function modelToForm(model: ModelEntry): ModelFormState {
 	};
 }
 
-function formToModelDef(form: ModelFormState): ModelEntry {
+function formToModelDef(form: ModelFormState, providerApi?: string): ModelEntry {
 	const model: ModelEntry = {
 		id: form.id.trim(),
 	};
 	if (form.name.trim()) model.name = form.name.trim();
 	if (form.api) model.api = form.api;
-	if (form.reasoning) {
-		model.reasoning = true;
-		if (form.reasoningLevels.length > 0) {
-			model.reasoningLevels = form.reasoningLevels;
-			if (form.defaultReasoningLevel) model.defaultReasoningLevel = form.defaultReasoningLevel;
+	const imageOnly = isImageOnlyModelApi(form.api || providerApi);
+	if (!imageOnly) {
+		if (form.reasoning) {
+			model.reasoning = true;
+			if (form.reasoningLevels.length > 0) {
+				model.reasoningLevels = form.reasoningLevels;
+				if (form.defaultReasoningLevel) model.defaultReasoningLevel = form.defaultReasoningLevel;
+			}
 		}
+		if (form.input.length > 0) model.input = form.input;
+		const contextWindow = Number(form.contextWindow.trim());
+		if (contextWindow > 0) model.contextWindow = contextWindow;
+		const maxTokens = Number(form.maxTokens.trim());
+		if (maxTokens > 0) model.maxTokens = maxTokens;
 	}
-	if (form.input.length > 0) model.input = form.input;
 	if (form.imageGenerationTextToImage || form.imageGenerationImageToImage) {
 		model.imageGeneration = {
 			...(form.imageGenerationTextToImage ? { textToImage: true } : {}),
@@ -754,10 +767,6 @@ function formToModelDef(form: ModelFormState): ModelEntry {
 			...(form.imageGenerationProtocol ? { protocol: form.imageGenerationProtocol } : {}),
 		};
 	}
-	const contextWindow = Number(form.contextWindow.trim());
-	if (contextWindow > 0) model.contextWindow = contextWindow;
-	const maxTokens = Number(form.maxTokens.trim());
-	if (maxTokens > 0) model.maxTokens = maxTokens;
 	return model;
 }
 

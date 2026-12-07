@@ -119,7 +119,11 @@ export function ModelsModelDialog({ model }: { model: ModelsSettingsModel }): JS
 					</DialogDescription>
 				</DialogHeader>
 
-				<ModelsModelForm form={model.modelForm} setForm={model.setModelForm} />
+				<ModelsModelForm
+					form={model.modelForm}
+					setForm={model.setModelForm}
+					providerApi={model.config?.providers[providerName]?.api}
+				/>
 
 				<div className="space-y-2">
 					{feedback?.message && (
