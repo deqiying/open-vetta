@@ -6,15 +6,11 @@ import { getDesktopModelSettingsService } from "./model-settings-host.js";
 import { parseProviderModels } from "./parse-provider-models.js";
 import { getCachedModelsDevCatalog } from "./presets/models-dev.js";
 
-const ANTHROPIC_API_VERSION = "2023-06-01";
+const ANTHROPIC_API_VERSION = "2026-10-21";
 
 function hasHeader(headers: Record<string, string>, name: string): boolean {
 	const target = name.toLowerCase();
 	return Object.keys(headers).some((key) => key.toLowerCase() === target);
-}
-
-function isAnthropicOAuthToken(apiKey: string): boolean {
-	return apiKey.includes("sk-ant-oat");
 }
 
 function withPathname(base: URL, pathname: string): string {
@@ -44,7 +40,6 @@ function buildModelsHeaderAttempts(
 	baseHeaders: Record<string, string>,
 	apiKey: string | undefined,
 	api: string | undefined,
-	authHeader: boolean | undefined,
 ): Record<string, string>[] {
 	const headers = { ...baseHeaders };
 	const isAnthropic = api === "anthropic-messages";
@@ -57,16 +52,8 @@ function buildModelsHeaderAttempts(
 		return [headers];
 	}
 
-	if (!isAnthropic || authHeader || isAnthropicOAuthToken(apiKey)) {
-		return [{ ...headers, Authorization: `Bearer ${apiKey}` }];
-	}
-
-	// Anthropic 原生端点使用 x-api-key；部分中转站的 /v1/models 沿用 OpenAI Bearer 鉴权，
-	// 遇 401/403 时回退到 Bearer 一次即可同时覆盖两类上游。
-	return [
-		{ ...headers, "x-api-key": apiKey },
-		{ ...headers, Authorization: `Bearer ${apiKey}` },
-	];
+	// 新版 Anthropic Messages（2026-10-21）与 OpenAI 协议统一使用 Authorization: Bearer 鉴权。
+	return [{ ...headers, Authorization: `Bearer ${apiKey}` }];
 }
 
 /**
@@ -97,7 +84,7 @@ export async function fetchProviderModels(
 
 	const baseHeaders: Record<string, string> = { ...resolveNodeConfigurationHeaders(provider.headers) };
 	const resolvedApiKey = provider.apiKey ? resolveNodeConfigurationValue(provider.apiKey) : undefined;
-	const headerAttempts = buildModelsHeaderAttempts(baseHeaders, resolvedApiKey, provider.api, provider.authHeader);
+	const headerAttempts = buildModelsHeaderAttempts(baseHeaders, resolvedApiKey, provider.api);
 
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);

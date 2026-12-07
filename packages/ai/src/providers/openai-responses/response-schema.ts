@@ -19,14 +19,15 @@ const outputItemEventSchema = (type: "response.output_item.added" | "response.ou
 
 const deltaEventSchema = (type: string) => indexedEvent(type, { delta: Type.String() });
 
-const contentPartEventSchema = Type.Object(
-	{
-		type: Type.Literal("response.content_part.added"),
-		output_index: Type.Optional(Type.Number()),
-		part: typedObject,
-	},
-	{ additionalProperties: true },
-);
+const contentPartEventSchema = (type: "response.content_part.added" | "response.content_part.done") =>
+	Type.Object(
+		{
+			type: Type.Literal(type),
+			output_index: Type.Optional(Type.Number()),
+			part: typedObject,
+		},
+		{ additionalProperties: true },
+	);
 
 const functionArgumentsDoneSchema = indexedEvent("response.function_call_arguments.done", {
 	arguments: Type.String(),
@@ -90,6 +91,7 @@ const reasoningItemSchema = Type.Object(
 	{
 		type: Type.Literal("reasoning"),
 		summary: Type.Optional(Type.Array(Type.Object({ text: Type.String() }, { additionalProperties: true }))),
+		content: Type.Optional(Type.Array(Type.Object({ text: Type.String() }, { additionalProperties: true }))),
 	},
 	{ additionalProperties: true },
 );
@@ -122,6 +124,10 @@ const refusalPartSchema = Type.Object(
 	{ type: Type.Literal("refusal"), refusal: Type.String() },
 	{ additionalProperties: true },
 );
+const reasoningTextPartSchema = Type.Object(
+	{ type: Type.Literal("reasoning_text"), text: Type.String() },
+	{ additionalProperties: true },
+);
 
 export function validateResponsesStreamEvent(value: unknown, provider: Provider): ResponseStreamEvent {
 	const event = validateWirePayload(typedObject, value, {
@@ -147,13 +153,21 @@ export function validateResponsesStreamEvent(value: unknown, provider: Provider)
 			});
 			break;
 		case "response.reasoning_summary_text.delta":
+		case "response.reasoning_text.delta":
 		case "response.output_text.delta":
 		case "response.refusal.delta":
 		case "response.function_call_arguments.delta":
 			validateWirePayload(deltaEventSchema(event.type), value, { provider, payloadType: event.type });
 			break;
-		case "response.content_part.added": {
-			const validated = validateWirePayload(contentPartEventSchema, value, {
+		case "response.reasoning_text.done":
+			validateWirePayload(indexedEvent(event.type, { text: Type.String() }), value, {
+				provider,
+				payloadType: event.type,
+			});
+			break;
+		case "response.content_part.added":
+		case "response.content_part.done": {
+			const validated = validateWirePayload(contentPartEventSchema(event.type), value, {
 				provider,
 				payloadType: event.type,
 			});
@@ -209,5 +223,7 @@ function validateContentPart(value: unknown, provider: Provider, payloadType: st
 		validateWirePayload(outputTextPartSchema, value, { provider, payloadType });
 	} else if (part.type === "refusal") {
 		validateWirePayload(refusalPartSchema, value, { provider, payloadType });
+	} else if (part.type === "reasoning_text") {
+		validateWirePayload(reasoningTextPartSchema, value, { provider, payloadType });
 	}
 }

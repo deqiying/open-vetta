@@ -72,10 +72,10 @@ describe("fetchProviderModels", () => {
 		expect(seen).toHaveLength(1);
 		expect(seen[0]?.url).toBe(expectedUrl);
 		expect(seen[0]?.headers).toMatchObject({
-			"x-api-key": "sk-ant-api-test",
-			"anthropic-version": "2023-06-01",
+			Authorization: "Bearer sk-ant-api-test",
+			"anthropic-version": "2026-10-21",
 		});
-		expect(seen[0]?.headers.Authorization).toBeUndefined();
+		expect(seen[0]?.headers["x-api-key"]).toBeUndefined();
 	});
 
 	it("anthropic-messages 的 /v1/models 返回 404 时回退到 /models", async () => {
@@ -104,24 +104,21 @@ describe("fetchProviderModels", () => {
 		expect(result.models.map((m) => m.id)).toEqual(["claude-sonnet-5-5"]);
 	});
 
-	it("anthropic-messages 上游拒绝 x-api-key 返回 401 时回退使用 Bearer 鉴权", async () => {
+	it("anthropic-messages 显式配置 x-api-key 自定义头时保留自定义头且不注入 Bearer", async () => {
 		mocks.config = {
 			providers: {
 				cc: {
 					api: "anthropic-messages",
 					baseUrl: "https://cc.example.com",
-					apiKey: "sk-relay-token",
+					apiKey: "sk-ignored-when-header-set",
+					headers: { "x-api-key": "sk-custom-header-key" },
 				},
 			},
 		};
 		const seenHeaders: Array<Record<string, string>> = [];
 		mocks.fetch.mockImplementation(async (_url: string, init?: { headers?: Record<string, string> }) => {
-			const headers = { ...init?.headers };
-			seenHeaders.push(headers);
-			if (headers.Authorization === "Bearer sk-relay-token") {
-				return jsonResponse({ data: [{ id: "claude-sonnet-5-5" }] });
-			}
-			return jsonResponse({ error: "unauthorized" }, { status: 401, statusText: "Unauthorized" });
+			seenHeaders.push({ ...init?.headers });
+			return jsonResponse({ data: [{ id: "claude-sonnet-5-5" }] });
 		});
 
 		const { fetchProviderModels } = await import("./fetch-models.js");
@@ -129,13 +126,12 @@ describe("fetchProviderModels", () => {
 
 		expect(result.error).toBeUndefined();
 		expect(result.models.map((m) => m.id)).toEqual(["claude-sonnet-5-5"]);
-		expect(seenHeaders).toHaveLength(2);
-		expect(seenHeaders[0]).toMatchObject({ "x-api-key": "sk-relay-token", "anthropic-version": "2023-06-01" });
-		expect(seenHeaders[1]).toMatchObject({
-			Authorization: "Bearer sk-relay-token",
-			"anthropic-version": "2023-06-01",
-		});
-		expect(seenHeaders[1]?.["x-api-key"]).toBeUndefined();
+		expect(seenHeaders).toEqual([
+			{
+				"x-api-key": "sk-custom-header-key",
+				"anthropic-version": "2026-10-21",
+			},
+		]);
 	});
 
 	it("anthropic-messages 使用 OAuth token 或 authHeader 时直接走 Bearer 鉴权且保留自定义请求头", async () => {

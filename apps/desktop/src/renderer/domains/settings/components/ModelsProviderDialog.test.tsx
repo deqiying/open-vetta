@@ -190,4 +190,29 @@ describe("ModelsProviderDialog key-value headers editor", () => {
 			"X-Title": "Vetta",
 		});
 	});
+
+	it("omits the legacy authHeader checkbox and saves an environment variable key directly", async () => {
+		const { savedConfigs } = renderEditDialog(
+			{
+				providers: {
+					CC: {
+						api: "anthropic-messages",
+						baseUrl: "https://cc.example.com/v1",
+						models: [],
+					},
+				},
+			},
+			"CC",
+		);
+
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).queryByText("useAuthHeader")).toBeNull();
+
+		const apiKeyInput = within(dialog).getByPlaceholderText("apiKeyPlaceholder");
+		fireEvent.change(apiKeyInput, { target: { value: "CC_CUSTOM_API_KEY" } });
+		fireEvent.click(within(dialog).getByRole("button", { name: "save" }));
+
+		await waitFor(() => expect(savedConfigs).toHaveLength(1));
+		expect(savedConfigs[0]?.providers.CC?.apiKey).toBe("CC_CUSTOM_API_KEY");
+	});
 });

@@ -29,6 +29,10 @@ export function createAzureOpenAIResponsesClient(
 
 	return new AzureOpenAI({
 		apiKey,
+		adminAPIKey: null,
+		organization: null,
+		project: null,
+		webhookSecret: null,
 		apiVersion,
 		dangerouslyAllowBrowser: true,
 		defaultHeaders: headers,
@@ -88,10 +92,17 @@ function resolveAzureConfig(
 	model: Model<"azure-openai-responses">,
 	options?: AzureOpenAIResponsesOptions,
 ): { baseUrl: string; apiVersion: string } {
-	const apiVersion = options?.azureApiVersion || process.env.AZURE_OPENAI_API_VERSION || DEFAULT_AZURE_API_VERSION;
-	const configuredBaseUrl = options?.azureBaseUrl?.trim() || process.env.AZURE_OPENAI_BASE_URL?.trim();
-	const resourceName = options?.azureResourceName || process.env.AZURE_OPENAI_RESOURCE_NAME;
-	const baseUrl = configuredBaseUrl || (resourceName ? buildDefaultBaseUrl(resourceName) : model.baseUrl);
+	const modelBaseUrl = model.baseUrl?.trim();
+	const hasCustomEndpoint = Boolean(modelBaseUrl && options?.apiKey);
+	const apiVersion =
+		options?.azureApiVersion ||
+		(hasCustomEndpoint ? undefined : process.env.AZURE_OPENAI_API_VERSION) ||
+		DEFAULT_AZURE_API_VERSION;
+	const configuredBaseUrl =
+		options?.azureBaseUrl?.trim() || (hasCustomEndpoint ? modelBaseUrl : process.env.AZURE_OPENAI_BASE_URL?.trim());
+	const resourceName =
+		options?.azureResourceName || (hasCustomEndpoint ? undefined : process.env.AZURE_OPENAI_RESOURCE_NAME);
+	const baseUrl = configuredBaseUrl || (resourceName ? buildDefaultBaseUrl(resourceName) : modelBaseUrl);
 	if (!baseUrl) {
 		throw new Error(
 			"Azure OpenAI base URL is required. Set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE_NAME, or pass azureBaseUrl, azureResourceName, or model.baseUrl.",

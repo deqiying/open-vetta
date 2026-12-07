@@ -248,7 +248,10 @@ function normalizeExternalApiKeySource(value: string): string | undefined {
 	const trimmed = value.trim();
 	if (/^![\s\S]+/.test(trimmed)) return trimmed;
 	const envMatch = /^env:([A-Z_][A-Z0-9_]*)$/i.exec(trimmed);
-	if (envMatch?.[1]) return envMatch[1];
+	if (envMatch?.[1]) return `env:${envMatch[1]}`;
+	const shellEnvMatch = /^\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))$/.exec(trimmed);
+	const shellEnvName = shellEnvMatch?.[1] ?? shellEnvMatch?.[2];
+	if (shellEnvName) return `env:${shellEnvName}`;
 	const commandMatch = /^cmd:([\s\S]+)$/i.exec(trimmed);
 	if (commandMatch?.[1]) return `!${commandMatch[1]}`;
 	if (/^[A-Z_][A-Z0-9_]*$/.test(trimmed)) return trimmed;

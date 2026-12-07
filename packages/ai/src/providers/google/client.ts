@@ -21,6 +21,8 @@ export function createGoogleClient(request: ModelCallRequest<"google-generative-
 	}
 	if (model.headers || options?.headers) httpOptions.headers = { ...model.headers, ...options?.headers };
 	return new GoogleGenAI({
+		// 显式关闭 Vertex 模式，避免宿主机 GOOGLE_GENAI_USE_VERTEXAI=true 劫持自定义 Gemini 端点。
+		vertexai: false,
 		apiKey: requireProviderCredential(model, options?.apiKey ?? getEnvApiKey(model.provider)),
 		httpOptions,
 	});

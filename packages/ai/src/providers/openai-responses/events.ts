@@ -107,7 +107,10 @@ export async function processResponsesStream<TApi extends Api>(
 				});
 				stream.push({ type: "toolcall_start", contentIndex: output.content.length - 1, partial: output });
 			}
-		} else if (event.type === "response.reasoning_summary_text.delta") {
+		} else if (
+			event.type === "response.reasoning_summary_text.delta" ||
+			event.type === "response.reasoning_text.delta"
+		) {
 			const state = itemTracker.require(event, "reasoning");
 			const block = output.content[state.blockIndex];
 			if (block?.type !== "thinking") throw protocolError(model, "Reasoning block state is inconsistent");
@@ -118,6 +121,8 @@ export async function processResponsesStream<TApi extends Api>(
 				delta: event.delta,
 				partial: output,
 			});
+		} else if (event.type === "response.reasoning_text.done") {
+			itemTracker.require(event, "reasoning");
 		} else if (event.type === "response.reasoning_summary_part.done") {
 			const state = itemTracker.require(event, "reasoning");
 			const block = output.content[state.blockIndex];
@@ -130,7 +135,13 @@ export async function processResponsesStream<TApi extends Api>(
 				partial: output,
 			});
 		} else if (event.type === "response.content_part.added") {
-			itemTracker.require(event, "message");
+			if (event.part.type === "reasoning_text") {
+				itemTracker.require(event, "reasoning");
+			} else if (event.part.type === "output_text" || event.part.type === "refusal") {
+				itemTracker.require(event, "message");
+			} else {
+				itemTracker.requireAny(event);
+			}
 		} else if (event.type === "response.output_text.delta" || event.type === "response.refusal.delta") {
 			const state = itemTracker.require(event, "message");
 			const block = output.content[state.blockIndex];
@@ -198,7 +209,15 @@ function finalizeOutputItem<TApi extends Api>(
 	if (item.type === "reasoning" && state.kind === "reasoning") {
 		const block = output.content[state.blockIndex];
 		if (block?.type !== "thinking") throw protocolError(model, "Reasoning block state is inconsistent");
-		block.thinking = item.summary?.map((summary) => summary.text).join("\n\n") || block.thinking;
+		const summaryText = item.summary
+			?.map((summary) => summary.text)
+			.filter(Boolean)
+			.join("\n\n");
+		const contentText = item.content
+			?.map((part) => part.text)
+			.filter(Boolean)
+			.join("\n\n");
+		block.thinking = summaryText || contentText || block.thinking;
 		block.thinkingSignature = JSON.stringify(item);
 		stream.push({ type: "thinking_end", contentIndex: state.blockIndex, content: block.thinking, partial: output });
 		return;
@@ -311,6 +330,10 @@ class ResponsesItemTracker<TApi extends Api> {
 			});
 		}
 		return state as Extract<ItemState, { kind: TKind }>;
+	}
+
+	requireAny(event: ResponsesItemEvent): ItemState {
+		return this.resolve(event);
 	}
 
 	take(event: ResponsesItemEvent): ItemState {
