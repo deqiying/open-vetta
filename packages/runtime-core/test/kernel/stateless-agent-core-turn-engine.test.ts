@@ -3,14 +3,17 @@ import {
 	AIError,
 	type AssistantMessage,
 	AssistantMessageEventStream,
+	type Context,
 	getAIErrorDetails,
 	type Message,
 	type Model,
+	type SimpleStreamOptions,
 	type UserMessage,
 } from "@vetta/ai";
 import { describe, expect, it } from "vitest";
 import {
 	AgentCoreTurnEngine,
+	type ModelCallSideRequest,
 	type RuntimeSnapshot,
 	type RuntimeToolDefinition,
 	type SessionContextRecord,
@@ -264,6 +267,123 @@ describe("StatelessAgentCoreTurnEngine", () => {
 				],
 			},
 		});
+	});
+
+	it("prepares side requests on the triggering model call frame that outlive the Turn", async () => {
+		const requests: { context: Context; options: SimpleStreamOptions | undefined }[] = [];
+		const engine = new StatelessAgentCoreTurnEngine({
+			model: model(),
+			streamOptions: { reasoning: "medium" },
+			streamFn: (_model, context, streamOptions) => {
+				requests.push({ context: structuredClone(context), options: streamOptions });
+				return recordedStream(assistant([{ type: "text", text: requests.length === 1 ? "done" : "summary" }]));
+			},
+		});
+		const tool: RuntimeToolDefinition = {
+			name: "echo",
+			label: "Echo",
+			description: "Echo",
+			inputSchema: { type: "object" },
+			async execute() {
+				return { content: [{ type: "text", text: "echoed" }] };
+			},
+		};
+		let sideRequest: ModelCallSideRequest | undefined;
+		const observations: string[] = [];
+
+		for await (const event of engine.execute({
+			sessionId: "session-1",
+			turnId: "turn-1",
+			snapshot: snapshot([tool]),
+			messages: [user("initial")],
+			signal: new AbortController().signal,
+			reportObservation: async (observation) => {
+				observations.push(observation.type);
+			},
+			checkpoint: async ({ reason, messages, prepareSideRequest }) => {
+				if (reason !== "model_call") return undefined;
+				sideRequest = await prepareSideRequest?.([...messages, user("summarize")], new AbortController().signal);
+				return { messages };
+			},
+		})) {
+			void event;
+		}
+		const startedBeforeSideRequest = observations.filter((type) => type === "model.request.started").length;
+		const stream = await sideRequest?.stream({ maxTokens: 64, signal: new AbortController().signal });
+		const summary = await stream?.result();
+
+		expect(summary?.content).toEqual([{ type: "text", text: "summary" }]);
+		const [main, side] = requests;
+		expect(side?.context.systemPrompt).toBe(main?.context.systemPrompt);
+		expect(side?.context.tools).toEqual(main?.context.tools);
+		expect(side?.context.messages).toEqual([...(main?.context.messages ?? []), user("summarize")]);
+		expect(side?.options).toMatchObject({ sessionId: "session-1", reasoning: "medium", maxTokens: 64 });
+		expect(observations.filter((type) => type === "model.request.started")).toHaveLength(startedBeforeSideRequest);
+	});
+
+	it("runs an unlisted tool the model calls by name without ever sending it to the provider", async () => {
+		const requests: Context[] = [];
+		const responses = [
+			assistant([{ type: "toolCall", id: "call-1", name: "hidden", arguments: { value: "x" } }], "toolUse"),
+			assistant([{ type: "text", text: "done" }]),
+			assistant([{ type: "text", text: "side" }]),
+		];
+		const engine = new StatelessAgentCoreTurnEngine({
+			model: model(),
+			streamFn: (_model, context) => {
+				requests.push(structuredClone(context));
+				const response = responses[requests.length - 1];
+				if (!response) throw new Error("Missing response");
+				return recordedStream(response);
+			},
+		});
+		const executed: unknown[] = [];
+		const listed = namedTool("listed", () => "listed");
+		const hidden = namedTool("hidden", (input) => {
+			executed.push(input);
+			return "hidden ran";
+		});
+		let sideRequest: ModelCallSideRequest | undefined;
+
+		const events: TurnEngineEvent[] = [];
+		for await (const event of engine.execute({
+			sessionId: "session-1",
+			turnId: "turn-1",
+			snapshot: withComposer(snapshot([listed]), { tools: [listed], unlistedTools: [hidden] }),
+			messages: [user("initial")],
+			signal: new AbortController().signal,
+			checkpoint: async ({ reason, messages, prepareSideRequest }) => {
+				if (reason !== "model_call") return undefined;
+				sideRequest ??= await prepareSideRequest?.(messages, new AbortController().signal);
+				return { messages };
+			},
+		})) {
+			events.push(event);
+		}
+		const sideStream = await sideRequest?.stream({ signal: new AbortController().signal });
+		await sideStream?.result();
+
+		expect(executed).toEqual([{ value: "x" }]);
+		expect(requests).toHaveLength(3);
+		for (const request of requests) expect(request.tools?.map(({ name }) => name)).toEqual(["listed"]);
+		expect(requests[1]?.messages.at(-1)).toMatchObject({
+			role: "toolResult",
+			toolName: "hidden",
+			content: [{ type: "text", text: "hidden ran" }],
+		});
+		expect(events.at(-1)).toMatchObject({ type: "completed", stopReason: "stop" });
+	});
+
+	it("rejects a frame that both lists and holds back the same tool name", async () => {
+		const listed = namedTool("shared", () => "listed");
+		const engine = new StatelessAgentCoreTurnEngine(options([assistant([{ type: "text", text: "unused" }])]));
+
+		await expect(
+			run(
+				engine,
+				withComposer(snapshot([listed]), { tools: [listed], unlistedTools: [namedTool("shared", () => "")] }),
+			),
+		).rejects.toThrow("Duplicate tool id: shared");
 	});
 
 	it("delivers queued context via appendQueuedContext without duplicating it as a message event", async () => {
@@ -553,6 +673,39 @@ function snapshot(tools: readonly RuntimeToolDefinition[] = []): RuntimeSnapshot
 		tokenBudget: 8_000,
 		reservedOutputTokens: 1_000,
 		observers: [],
+	};
+}
+
+function namedTool(name: string, run: (input: Record<string, unknown>) => string): RuntimeToolDefinition {
+	return {
+		name,
+		label: name,
+		description: `Tool ${name}`,
+		inputSchema: { type: "object" },
+		async execute({ input }) {
+			return { content: [{ type: "text", text: run(input) }] };
+		},
+	};
+}
+
+function withComposer(
+	base: RuntimeSnapshot,
+	frame: {
+		readonly tools: readonly RuntimeToolDefinition[];
+		readonly unlistedTools: readonly RuntimeToolDefinition[];
+	},
+): RuntimeSnapshot {
+	return {
+		...base,
+		modelCallFrameComposer: {
+			async compose({ frame: candidate }) {
+				return {
+					instructions: candidate.instructions,
+					tools: new Map(frame.tools.map((tool) => [tool.name, tool])),
+					unlistedTools: new Map(frame.unlistedTools.map((tool) => [tool.name, tool])),
+				};
+			},
+		},
 	};
 }
 

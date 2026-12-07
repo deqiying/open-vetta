@@ -85,6 +85,9 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 		"scripts/release/resolve-desktop-release-scope.mjs",
 		[DESKTOP_RELEASE_WORKFLOW_TEST, "scripts/release/resolve-desktop-release-scope.test.mjs"],
 	],
+	// 插件工作台下线（ADR-0173）后重命名的文档静态图与示例外置插件，无独立包级 Vitest 入口，走清单/门禁契约验证。
+	["apps/docs-site/public/images/product/plugin-workbench.webp", [QUALITY_GATES_TEST]],
+	["packages/plugins/externals/global-slot-demo/src/index.tsx", [PLUGIN_MANIFESTS_TEST]],
 ]);
 
 /**
@@ -184,9 +187,6 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 	["packages/ui/src/dropdown-menu.tsx", desktopTests(MODEL_SELECTOR_VIEW_TEST)],
 	["packages/theme-ui/src/chat/ModelSelectorView.tsx", desktopTests(MODEL_SELECTOR_VIEW_TEST)],
 	["packages/theme-ui/src/chat/index.ts", desktopTests(MODEL_SELECTOR_VIEW_TEST)],
-	["packages/theme-ui/src/chat/ModelConfiguration.tsx", desktopTests(TEAM_MODEL_SELECTOR_TEST)],
-	["packages/theme-ui/src/chat/InlineModelPicker.tsx", desktopTests(TEAM_MODEL_SELECTOR_TEST)],
-	["packages/theme-ui/src/chat/ReasoningStepSlider.tsx", desktopTests(TEAM_MODEL_SELECTOR_TEST)],
 	[
 		"packages/theme-ui/src/overlays/UpdateCheckerView.tsx",
 		desktopTests("src/renderer/shared/components/UpdateChecker.test.tsx"),
@@ -365,6 +365,79 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/shared/components/UpdateChecker.test.tsx",
 		),
 	],
+	// 自动压缩改由后台控制器统一管理（ADR-0169），旧预触发缓存及其测试已删除。
+	...[
+		"packages/coding-agent/src/compaction/runtime/compaction-prefire-cache.ts",
+		"packages/coding-agent/test/runtime-core/context-runtime/compaction-prefire-cache.test.ts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "coding-agent",
+			tests: ["test/runtime-core/context-runtime/background-compaction.test.ts"],
+		},
+	]),
+	// MCP 渐进披露已并入通用工具按需披露阶段（ADR-0172），旧 MCP 专用延迟控制器与测试已删除。
+	...[
+		"packages/runtime-mcp/src/deferred-tool-controller.ts",
+		"packages/runtime-mcp/src/deferred-tool-search.ts",
+		"packages/runtime-mcp/test/deferred-tool-contract.test.ts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "coding-agent",
+			tests: [
+				"test/features/tool-disclosure/tool-disclosure-partition.test.ts",
+				"test/features/tool-disclosure/tool-search.test.ts",
+			],
+		},
+	]),
+	// 四个旧文档工具已由 read 原生读 PDF 与模型输入 OCR 投影取代（ADR-0171），旧源码与测试已删除。
+	...[
+		"packages/runtime-node/src/coding/host/doc-to-pdf-operations.ts",
+		"packages/runtime-node/src/coding/host/specialized-tool-registrations.ts",
+		"packages/runtime-node/src/coding/tools/doc-to-pdf/description.ts",
+		"packages/runtime-node/src/coding/tools/doc-to-pdf/doc-to-pdf-tool.ts",
+		"packages/runtime-node/src/coding/tools/doc-to-pdf/index.ts",
+		"packages/runtime-node/src/coding/tools/doc-to-pdf/registration.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-image/description.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-image/extract-text-from-image-tool.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-image/index.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-image/registration.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-pdf/description.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-pdf/extract-text-from-pdf-tool.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-pdf/index.ts",
+		"packages/runtime-node/src/coding/tools/extract-text-from-pdf/registration.ts",
+		"packages/runtime-node/src/coding/tools/render-pdf-page/description.ts",
+		"packages/runtime-node/src/coding/tools/render-pdf-page/index.ts",
+		"packages/runtime-node/src/coding/tools/render-pdf-page/registration.ts",
+		"packages/runtime-node/src/coding/tools/render-pdf-page/render-pdf-page-tool.ts",
+		"packages/runtime-node/test/coding-suite/doc-to-pdf-operations.test.ts",
+		"packages/runtime-node/test/coding-suite/specialized-tools-runtime-contract.test.ts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "runtime-node",
+			tests: ["test/coding-suite/read/read-pdf.test.ts", "test/coding-suite/node-tool-environment.test.ts"],
+		},
+	]),
+	// 远程专用文档工具桥接随四个旧文档工具一并移除，远端 PDF 读取改由 read 复用 SSH 读流覆盖。
+	...[
+		"packages/runtime-ssh/src/remote-file-tool-bridge.ts",
+		"packages/runtime-ssh/src/remote-file-tool-bridge.test.ts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "runtime-ssh",
+			tests: ["src/ssh-tool-environment.test.ts"],
+		},
+	]),
+	// 团队模型选择器已复用单智能体 ModelSelectorView，旧独立面板组件与测试已删除。
+	...[
+		"packages/theme-ui/src/chat/InlineModelPicker.tsx",
+		"packages/theme-ui/src/chat/InlineModelPicker.test.tsx",
+		"packages/theme-ui/src/chat/ModelConfiguration.tsx",
+		"packages/theme-ui/src/chat/ReasoningStepSlider.tsx",
+	].map((source) => [source, desktopTests(TEAM_MODEL_SELECTOR_TEST, MODEL_SELECTOR_VIEW_TEST)]),
 ]);
 
 function workspaceForFile(file) {

@@ -1,5 +1,8 @@
 import { type ContextUsageData, contextUsageAtom, isCompactingAtom } from "@shared/store/atoms";
-import { CIRCUMFERENCE as CONTEXT_RING_CIRCUMFERENCE } from "@vetta-org/theme-ui/chat/ContextRingView";
+import {
+	CIRCUMFERENCE as CONTEXT_RING_CIRCUMFERENCE,
+	type ContextRingHint,
+} from "@vetta-org/theme-ui/chat/ContextRingView";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +18,8 @@ export interface ContextRingModel {
 	color: string;
 	isCompacting: boolean;
 	tooltip: string;
+	/** 悬停卡片的内容。 */
+	hint: ContextRingHint;
 	details: ContextRingDetailsModel | null;
 }
 
@@ -151,18 +156,37 @@ function buildContextRingModel(
 	const offset = CONTEXT_RING_CIRCUMFERENCE - (clamped / 100) * CONTEXT_RING_CIRCUMFERENCE;
 
 	const color = percent > 90 ? "var(--destructive)" : "var(--primary)";
-	const hasUsage = hasActualTokens || ctx.percent !== null;
-	const percentLabel = !isCompacting && hasUsage ? `${Math.round(clamped)}%` : null;
+	const known = hasActualTokens || ctx.percent !== null;
+	const percentLabel = !isCompacting && known ? `${Math.round(clamped)}%` : null;
 
 	const tooltip = isCompacting
 		? t("contextRing.tooltip.compacting")
-		: hasUsage
+		: known
 			? t("contextRing.tooltip.usage", {
 					percent: percent.toFixed(1),
 					window: formatTokens(ctx.contextWindow),
 					tokens: formatTokens(contextTokens),
 				})
 			: t("contextRing.tooltip.unknown", { window: formatTokens(ctx.contextWindow) });
+
+	const window = formatTokens(ctx.contextWindow);
+	const hint: ContextRingHint = isCompacting
+		? { title: t("contextRing.hint.title"), detail: t("contextRing.hint.compacting") }
+		: known
+			? {
+					title: t("contextRing.hint.title"),
+					// 个位数时留一位小数，免得刚开始的对话一直显示 0%。
+					value: `${clamped < 10 ? clamped.toFixed(1) : Math.round(clamped)}%`,
+					detail: t("contextRing.hint.used", { tokens: formatTokens(contextTokens), window }),
+					action: t("contextRing.hint.openDetails"),
+					percent: clamped,
+					critical: percent > 90,
+				}
+			: {
+					title: t("contextRing.hint.title"),
+					detail: t("contextRing.hint.unknown", { window }),
+					action: t("contextRing.hint.openDetails"),
+				};
 
 	return {
 		percent,
@@ -171,6 +195,7 @@ function buildContextRingModel(
 		color,
 		isCompacting,
 		tooltip,
+		hint,
 		details,
 	};
 }

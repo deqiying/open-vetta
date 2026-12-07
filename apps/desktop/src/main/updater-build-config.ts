@@ -5,15 +5,17 @@ export function resolveUpdaterMode({
 	platform,
 	macSigningMode,
 	isUpdaterActive,
+	hasUpdateSource = true,
 }: {
 	isPackaged: boolean;
 	platform: NodeJS.Platform;
 	macSigningMode: string | undefined;
 	isUpdaterActive: () => boolean;
+	hasUpdateSource?: boolean;
 }): UpdaterMode {
 	if (!isPackaged) return "development";
 	if (platform === "darwin" && macSigningMode === "adhoc") return "manual";
-	return isUpdaterActive() ? "in-app" : "external";
+	return isUpdaterActive() && hasUpdateSource ? "in-app" : "external";
 }
 
 function releasePageSegment(value: string | undefined, fallback: string): string {

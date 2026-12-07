@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -31,33 +31,29 @@ export function getAppVersion(): string {
 // electron-updater 是 CommonJS 包；主进程产物为 ESM 且将它 externalize，
 // 因此必须从默认导出解构，不能保留 ESM 命名导入。
 const { autoUpdater } = electronUpdater;
-const updateMode = resolveUpdaterMode({
-	isPackaged: app.isPackaged,
-	platform: process.platform,
-	macSigningMode: process.env.VETTA_MAC_SIGNING_MODE,
-	isUpdaterActive: () => autoUpdater.isUpdaterActive(),
-});
+const isManualAdhocMac =
+	app.isPackaged && process.platform === "darwin" && process.env.VETTA_MAC_SIGNING_MODE === "adhoc";
 
 /**
  * Packaged E2E runs against an explicitly supplied test feed. Keeping this
  * override behind the E2E marker prevents runtime environment variables from
  * changing the update source in production builds.
  */
-function configureE2eUpdateFeed(): void {
-	if (!app.isPackaged || updateMode === "manual" || process.env.VETTA_E2E !== "1") return;
+function configureE2eUpdateFeed(): boolean {
+	if (!app.isPackaged || isManualAdhocMac || process.env.VETTA_E2E !== "1") return false;
 	const feedUrl = process.env.VETTA_E2E_UPDATE_URL?.trim();
-	if (!feedUrl) return;
+	if (!feedUrl) return false;
 	try {
 		const parsedUrl = new URL(feedUrl);
 		const isLocalHttp =
 			parsedUrl.protocol === "http:" && ["127.0.0.1", "localhost", "::1"].includes(parsedUrl.hostname);
 		if (parsedUrl.protocol !== "https:" && !isLocalHttp) {
 			console.warn("[updater] ignored insecure or unsupported E2E update feed");
-			return;
+			return false;
 		}
 		if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
 			console.warn("[updater] ignored E2E update feed with credentials or URL decorations");
-			return;
+			return false;
 		}
 		autoUpdater.setFeedURL({
 			provider: "generic",
@@ -65,12 +61,26 @@ function configureE2eUpdateFeed(): void {
 			useMultipleRangeRequest: true,
 		});
 		console.info(`[updater] E2E update feed configured: ${feedUrl}`);
+		return true;
 	} catch (error) {
 		console.error("[updater] failed to configure E2E update feed", error);
+		return false;
 	}
 }
 
-configureE2eUpdateFeed();
+const e2eUpdateFeedConfigured = configureE2eUpdateFeed();
+const updateMode = resolveUpdaterMode({
+	isPackaged: app.isPackaged,
+	platform: process.platform,
+	macSigningMode: process.env.VETTA_MAC_SIGNING_MODE,
+	isUpdaterActive: () => autoUpdater.isUpdaterActive(),
+	// electron-updater 打包后从 resourcesPath 读 app-update.yml；E2E 显式设置 feed 时不需要它。
+	hasUpdateSource:
+		e2eUpdateFeedConfigured || (app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml"))),
+});
+if (updateMode === "external" && app.isPackaged) {
+	console.warn("[updater] no app-update.yml in this package; in-app updates are disabled");
+}
 const currentVersion = getAppVersion();
 const innoWindowsUpdate =
 	process.platform === "win32" && app.isPackaged && isVersionedWindowsExecutable(process.execPath, currentVersion)

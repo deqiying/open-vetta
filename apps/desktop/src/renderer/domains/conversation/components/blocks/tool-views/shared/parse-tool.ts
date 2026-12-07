@@ -6,7 +6,13 @@ import { getDefaultStore } from "jotai";
 import { formatFileName, resolveToolAbsolutePath, shortenPath } from "./format";
 
 /** Collapsed-row icon color: success and error keep a status, pending stays quiet. */
-export function toolCallIconColorClass(status: ToolCallBlock["status"], isError?: boolean): string {
+export function toolCallIconColorClass(
+	status: ToolCallBlock["status"],
+	isError?: boolean,
+	uiDetails?: ToolCallBlock["uiDetails"],
+): string {
+	// A deferred tool called before it was loaded is a normal step, not a failure: it is loaded now.
+	if (uiDetails?.toolSearch?.kind === "not_loaded") return "text-muted-foreground/60";
 	if (status === "error" || isError === true) return "text-destructive/70";
 	if (status === "success") return "text-emerald-400";
 	if (status === "cancelled") return "text-muted-foreground/60";
@@ -155,11 +161,6 @@ export function toolIcon(name: string): string {
 			return "icon-[solar--gallery-add-linear]";
 		case "edit_image":
 			return "icon-[solar--gallery-edit-linear]";
-		case "extract_text_from_img":
-			return "icon-[solar--eye-scan-linear]";
-		case "extract_text_from_pdf":
-		case "render_pdf_page":
-		case "doc_to_pdf":
 		case "html_to_pdf":
 			return "icon-[solar--file-text-linear]";
 		case "spawn_agent":
@@ -220,8 +221,15 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 	let displayName = aliased ? toolAlias(name) : name;
 	let detail = "";
 	let detailTitle: string | undefined;
+	const toolSearch = block.uiDetails?.toolSearch;
 
-	if (name === "invoke_skill") {
+	if (toolSearch?.kind === "not_loaded") {
+		detail = i18n.t("chat:toolLabel.notLoaded");
+	} else if (name === "tool_search") {
+		const loaded = toolSearch?.kind === "loaded" ? toolSearch.activated.map((tool) => tool.name) : [];
+		const query = getStringArg(args, "query");
+		detail = loaded.length > 0 ? loaded.join(", ") : (query ?? "");
+	} else if (name === "invoke_skill") {
 		const skillName = getToolSkillName(block);
 		const skillArgs = getStringArg(args, "args");
 		detail = [skillName, skillArgs].filter(Boolean).join(" · ");
@@ -266,20 +274,13 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 			detail = ".";
 			if (cwd) detailTitle = resolveToolAbsolutePath(".", cwd);
 		}
-	} else if (name === "extract_text_from_img" || name === "extract_text_from_pdf" || name === "html_to_pdf") {
+	} else if (name === "html_to_pdf") {
 		const input = args.input;
 		if (typeof input === "string" && input.trim().length > 0) {
 			detail = formatFileName(input);
 			detailTitle = resolveToolAbsolutePath(input, cwd);
 		}
-	} else if (name === "render_pdf_page") {
-		const input = args.input;
-		if (typeof input === "string" && input.trim().length > 0) {
-			detail = formatFileName(input);
-			detailTitle = resolveToolAbsolutePath(input, cwd);
-			if (typeof args.page === "number") detail += `:p${args.page}`;
-		}
-	} else if (name === "doc_to_pdf" || name === "im_send_attachment") {
+	} else if (name === "im_send_attachment") {
 		const path = args.path;
 		if (typeof path === "string" && path.trim().length > 0) {
 			detail = formatFileName(path);
