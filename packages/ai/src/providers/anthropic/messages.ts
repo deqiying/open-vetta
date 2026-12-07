@@ -27,15 +27,20 @@ export function convertMessages(
 				if (block.type === "text") {
 					if (block.text.trim().length > 0) blocks.push({ type: "text", text: sanitizeSurrogates(block.text) });
 				} else if (block.type === "thinking") {
-					if (block.thinking.trim().length === 0) continue;
-					if (!block.thinkingSignature || block.thinkingSignature.trim().length === 0) {
-						blocks.push({ type: "text", text: sanitizeSurrogates(block.thinking) });
-					} else {
+					const signature =
+						block.thinkingSignature && block.thinkingSignature.trim().length > 0
+							? block.thinkingSignature
+							: undefined;
+					const hasThinking = block.thinking.trim().length > 0;
+					if (signature) {
+						// display="omitted" 时 thinking 为空串但附带有效签名，多轮回传需保留原块以维持推理连续性。
 						blocks.push({
 							type: "thinking",
-							thinking: sanitizeSurrogates(block.thinking),
-							signature: block.thinkingSignature,
+							thinking: hasThinking ? sanitizeSurrogates(block.thinking) : "",
+							signature,
 						});
+					} else if (hasThinking) {
+						blocks.push({ type: "text", text: sanitizeSurrogates(block.thinking) });
 					}
 				} else {
 					blocks.push({

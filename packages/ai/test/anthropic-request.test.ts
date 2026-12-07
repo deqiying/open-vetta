@@ -58,23 +58,23 @@ describe("Anthropic request parameters", () => {
 		expect(params.messages[0]?.content).toBe("Hello");
 	});
 
-	it("uses adaptive thinking and effort for supported models", () => {
+	it("uses adaptive thinking with summarized display and effort for supported models", () => {
 		const params = buildAnthropicParams(model, context, false, {
 			thinkingEnabled: true,
 			effort: "medium",
 		});
 
-		expect(params.thinking).toEqual({ type: "adaptive" });
+		expect(params.thinking).toEqual({ type: "adaptive", display: "summarized" });
 		expect(params.output_config).toEqual({ effort: "medium" });
 	});
 
-	it("uses adaptive thinking for Claude models newer than 4.6", () => {
-		const params = buildAnthropicParams({ ...model, id: "claude-fable-5-1" }, context, false, {
+	it("uses adaptive thinking with summarized display for Claude models newer than 4.6", () => {
+		const params = buildAnthropicParams({ ...model, id: "claude-opus-5-5" }, context, false, {
 			thinkingEnabled: true,
 			effort: "high",
 		});
 
-		expect(params.thinking).toEqual({ type: "adaptive" });
+		expect(params.thinking).toEqual({ type: "adaptive", display: "summarized" });
 		expect(params.output_config).toEqual({ effort: "high" });
 	});
 

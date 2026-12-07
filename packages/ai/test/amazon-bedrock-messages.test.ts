@@ -120,6 +120,38 @@ describe("Amazon Bedrock message conversion", () => {
 		expect(other.at(0)?.content?.at(0)).toEqual({ text: "reason" });
 	});
 
+	it("preserves empty signed thinking blocks on Claude Bedrock models for multi-turn replay", () => {
+		const messages: Message[] = [
+			{
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "", thinkingSignature: "sig-omitted-bedrock" },
+					{ type: "text", text: "Done" },
+				],
+				api: "bedrock-converse-stream",
+				provider: "amazon-bedrock",
+				model: anthropicModel.id,
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 1,
+			},
+		];
+
+		const converted = convertBedrockMessages({ messages }, anthropicModel, "none");
+
+		expect(converted.at(0)?.content).toEqual([
+			{ reasoningContent: { reasoningText: { text: "", signature: "sig-omitted-bedrock" } } },
+			{ text: "Done" },
+		]);
+	});
+
 	it("converts nested tool arguments to a Bedrock document", () => {
 		const messages: Message[] = [
 			{

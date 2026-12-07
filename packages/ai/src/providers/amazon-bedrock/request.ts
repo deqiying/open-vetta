@@ -57,7 +57,7 @@ function buildAdditionalModelRequestFields(
 
 	if (supportsAdaptiveThinking(model.id)) {
 		return {
-			thinking: { type: "adaptive" },
+			thinking: { type: "adaptive", display: "summarized" },
 			output_config: { effort: mapThinkingLevelToEffort(options.reasoning, model.id) },
 		};
 	}
