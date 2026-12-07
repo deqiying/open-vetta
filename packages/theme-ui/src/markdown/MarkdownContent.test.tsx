@@ -46,4 +46,42 @@ describe("MarkdownContent", () => {
 		act(() => root.render(<MarkdownContent text="**fine**" definition={failingDefinition} {...hostProps} />));
 		expect(container.querySelector("strong")?.textContent).toBe("fine");
 	});
+
+	it("drains a large unrevealed burst smoothly when streaming finishes instead of dumping it in one frame, while flushing small tails immediately", () => {
+		vi.useFakeTimers();
+		try {
+			const container = document.createElement("div");
+			const root = createRoot(container);
+			mounted.push(root);
+
+			const burst = "这是一段在执行过程结束后集中到达的长正文内容，用来验证流式结束时不会一帧全部砸出来。".repeat(8);
+			act(() => root.render(<MarkdownContent text="" isStreamingTail {...hostProps} />));
+			act(() => root.render(<MarkdownContent text={burst} isStreamingTail {...hostProps} />));
+			const shownBeforeEnd = container.textContent?.length ?? 0;
+			expect(shownBeforeEnd).toBeGreaterThan(0);
+			expect(shownBeforeEnd).toBeLessThan(burst.length);
+
+			// Stream ends immediately while most of the burst is still buffered.
+			act(() => root.render(<MarkdownContent text={burst} isStreamingTail={false} {...hostProps} />));
+			const shownOnEnd = container.textContent?.length ?? 0;
+			expect(shownOnEnd).toBeLessThan(burst.length);
+
+			// Bounded drain finishes smoothly within ~500ms without dragging on.
+			act(() => {
+				vi.advanceTimersByTime(600);
+			});
+			expect(container.textContent).toBe(burst);
+
+			// Short remaining tail still flushes immediately when streaming ends.
+			const shortContainer = document.createElement("div");
+			const shortRoot = createRoot(shortContainer);
+			mounted.push(shortRoot);
+			const shortText = "简短结尾提示。";
+			act(() => shortRoot.render(<MarkdownContent text="" isStreamingTail {...hostProps} />));
+			act(() => shortRoot.render(<MarkdownContent text={shortText} isStreamingTail={false} {...hostProps} />));
+			expect(shortContainer.textContent).toBe(shortText);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

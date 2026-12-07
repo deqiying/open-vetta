@@ -225,4 +225,60 @@ describe("AgentMessage parts", () => {
 		const foldButton = screen.getByRole("button", { name: /运行完成/ });
 		expect(foldButton.getAttribute("aria-expanded")).toBe("true");
 	});
+
+	it("执行过程结束并自动折叠时，尾段正文保持原位挂载不重挂，避免平滑流式状态被清零", () => {
+		const store = createStore();
+		const blocks = [
+			{
+				type: "tool_call" as const,
+				toolCallId: "tc-stream-1",
+				toolName: "read",
+				args: { path: "README.md" },
+				status: "success" as const,
+			},
+			{ type: "text" as const, id: "txt-stream-final", text: "最终流式正文内容" },
+		];
+		const streamingMessage = createConversationAgentMessage({
+			id: "a-stream-handoff",
+			phase: "streaming",
+			text: "最终流式正文内容",
+			blocks,
+		});
+		const completedMessage = createConversationAgentMessage({
+			id: "a-stream-handoff",
+			phase: "completed",
+			text: "最终流式正文内容",
+			durationSeconds: 3,
+			blocks,
+		});
+
+		const { container, rerender } = render(
+			<Provider store={store}>
+				<Row streaming message={streamingMessage}>
+					<AgentMessage.Root>
+						<AgentMessage.Fold />
+						<AgentMessage.Content />
+					</AgentMessage.Root>
+				</Row>
+			</Provider>,
+		);
+
+		const markdownBefore = container.querySelector(".markdown-body");
+		expect(markdownBefore).not.toBeNull();
+
+		rerender(
+			<Provider store={store}>
+				<Row streaming={false} message={completedMessage}>
+					<AgentMessage.Root>
+						<AgentMessage.Fold />
+						<AgentMessage.Content />
+					</AgentMessage.Root>
+				</Row>
+			</Provider>,
+		);
+
+		const markdownAfter = container.querySelector(".markdown-body");
+		expect(markdownAfter).toBe(markdownBefore);
+		expect(screen.getByRole("button", { name: /运行完成/ }).getAttribute("aria-expanded")).toBe("false");
+	});
 });

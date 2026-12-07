@@ -1,6 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pruneReveals, STREAMING_FADE_MS, type StreamingReveal } from "./streaming-fade";
-import { DEFAULT_RATE_PER_MS, planReveal, REVEAL_TICK_MS, STREAMING_STALL_FLUSH_MS } from "./streaming-reveal";
+import {
+	DEFAULT_RATE_PER_MS,
+	planReveal,
+	REVEAL_TICK_MS,
+	SNAP_BACKLOG_CHARS,
+	STREAMING_STALL_FLUSH_MS,
+} from "./streaming-reveal";
+
+/** 流结束时积压不超过该字数直接一次放完，避免短尾巴拖慢收尾。 */
+const FINAL_INSTANT_FLUSH_CHARS = 80;
+/** 流结束时若仍有中等规模未放出积压（如末尾突发到达），在有界时间内快速平滑排空。 */
+const FINAL_DRAIN_TARGET_MS = 380;
+const FINAL_DRAIN_MAX_MS = 450;
+const FINAL_DRAIN_TICK_MS = 50;
+
+function prefersReducedMotion(): boolean {
+	return (
+		typeof window !== "undefined" &&
+		typeof window.matchMedia === "function" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	);
+}
 
 function clearTimeoutRef(ref: { current: number | null }): void {
 	if (ref.current !== null) {
@@ -53,6 +74,9 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 	const lastArrivalAtRef = useRef(0);
 	/** 扣留开始的时间；null 表示当前没有扣留。 */
 	const heldSinceRef = useRef<number | null>(null);
+	/** 流结束后的有界排空截止时间与速率；仅当收尾瞬间仍有较大未放出积压时启用。 */
+	const drainDeadlineRef = useRef<number | null>(null);
+	const drainRateRef = useRef<number | null>(null);
 	const tickTimerRef = useRef<number | null>(null);
 	/** 最后一段淡入结束后撤掉包裹，让尾块回到纯文本节点。 */
 	const fadeClearTimerRef = useRef<number | null>(null);
@@ -62,14 +86,33 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 		const now = Date.now();
 		const target = targetRef.current;
 		const shown = displayRef.current.length;
-		const final = !activeRef.current;
-		const stalled = !final && now - lastArrivalAtRef.current >= STREAMING_STALL_FLUSH_MS;
+		const backlog = target.length - shown;
+		const ended = !activeRef.current;
+		if (ended && backlog > 0 && drainDeadlineRef.current === null) {
+			if (backlog > FINAL_INSTANT_FLUSH_CHARS && backlog < SNAP_BACKLOG_CHARS && !prefersReducedMotion()) {
+				drainDeadlineRef.current = now + FINAL_DRAIN_MAX_MS;
+				drainRateRef.current = Math.max(estimateRate(samplesRef.current, now), backlog / FINAL_DRAIN_TARGET_MS);
+			}
+		}
+		const draining = ended && drainDeadlineRef.current !== null;
+		const drainExpired = draining && (now >= drainDeadlineRef.current! || backlog <= FINAL_INSTANT_FLUSH_CHARS);
+		const final = ended && (!draining || drainExpired);
+		const stalled = !final && (draining || now - lastArrivalAtRef.current >= STREAMING_STALL_FLUSH_MS);
 		const step = planReveal({
 			text: target,
 			revealed: shown,
 			final,
-			ratePerMs: estimateRate(samplesRef.current, now),
-			elapsedMs: lastAdvanceAtRef.current ? now - lastAdvanceAtRef.current : REVEAL_TICK_MS,
+			ratePerMs:
+				draining && !final ? (drainRateRef.current ?? DEFAULT_RATE_PER_MS) : estimateRate(samplesRef.current, now),
+			elapsedMs:
+				draining && !final
+					? Math.max(
+							FINAL_DRAIN_TICK_MS,
+							lastAdvanceAtRef.current ? now - lastAdvanceAtRef.current : FINAL_DRAIN_TICK_MS,
+						)
+					: lastAdvanceAtRef.current
+						? now - lastAdvanceAtRef.current
+						: REVEAL_TICK_MS,
 			stalled,
 			heldMs: heldSinceRef.current === null ? 0 : now - heldSinceRef.current,
 		});
@@ -95,9 +138,11 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 		}
 		if (displayRef.current.length >= target.length) lastAdvanceAtRef.current = now;
 		if (displayRef.current.length < target.length) {
-			tickTimerRef.current = window.setTimeout(reveal, REVEAL_TICK_MS);
-		} else if (final) {
+			tickTimerRef.current = window.setTimeout(reveal, draining && !final ? FINAL_DRAIN_TICK_MS : REVEAL_TICK_MS);
+		} else if (ended) {
 			// 流已结束且已放完：之后的文本变化直接镜像。
+			drainDeadlineRef.current = null;
+			drainRateRef.current = null;
 			streamedRef.current = false;
 		}
 	}, []);
@@ -115,7 +160,11 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 		const textChanged = targetRef.current !== text;
 		targetRef.current = text;
 		activeRef.current = active;
-		if (active) streamedRef.current = true;
+		if (active) {
+			streamedRef.current = true;
+			drainDeadlineRef.current = null;
+			drainRateRef.current = null;
+		}
 
 		const shown = displayRef.current;
 		if (!streamedRef.current || !text.startsWith(shown)) {
@@ -124,6 +173,8 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 			clearTimeoutRef(fadeClearTimerRef);
 			samplesRef.current = [];
 			heldSinceRef.current = null;
+			drainDeadlineRef.current = null;
+			drainRateRef.current = null;
 			displayRef.current = text;
 			setDisplay({ text, reveals: NO_REVEALS });
 			streamedRef.current = active;

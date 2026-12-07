@@ -48,7 +48,7 @@ export function createAnthropicClient(
 				dangerouslyAllowBrowser: true,
 				defaultHeaders: buildAnthropicDefaultHeaders(
 					{
-						accept: "application/json",
+						accept: "text/event-stream",
 						"anthropic-dangerous-direct-browser-access": "true",
 						...(betaFeatures.length > 0 ? { "anthropic-beta": betaFeatures.join(",") } : {}),
 					},
@@ -74,7 +74,7 @@ export function createAnthropicClient(
 				dangerouslyAllowBrowser: true,
 				defaultHeaders: buildAnthropicDefaultHeaders(
 					{
-						accept: "application/json",
+						accept: "text/event-stream",
 						"anthropic-dangerous-direct-browser-access": "true",
 						"anthropic-beta": oauthBetas.join(","),
 						"user-agent": `claude-cli/${claudeCodeVersion} (external, cli)`,
@@ -102,7 +102,7 @@ export function createAnthropicClient(
 			dangerouslyAllowBrowser: true,
 			defaultHeaders: buildAnthropicDefaultHeaders(
 				{
-					accept: "application/json",
+					accept: "text/event-stream",
 					"anthropic-dangerous-direct-browser-access": "true",
 					...(betaFeatures.length > 0 ? { "anthropic-beta": betaFeatures.join(",") } : {}),
 				},
@@ -134,6 +134,10 @@ function buildAnthropicDefaultHeaders(
 		if (headers) Object.assign(customHeaders, headers);
 	}
 	const merged: AnthropicDefaultHeaders = { ...baseHeaders, ...customHeaders };
+	// 用户显式指定大写或混合大小写 Accept 时移除默认小写 accept，避免重复键覆盖顺序不确定。
+	if (hasHeaderCaseInsensitive(customHeaders, "accept") && !("accept" in customHeaders)) {
+		delete merged.accept;
+	}
 	// 用户显式指定 x-api-key 且未提供 Authorization 时，移除 SDK 默认注入的 Bearer 头，避免双鉴权头冲突。
 	if (
 		hasHeaderCaseInsensitive(customHeaders, "x-api-key") &&

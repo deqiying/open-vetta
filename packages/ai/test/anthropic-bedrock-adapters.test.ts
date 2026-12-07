@@ -318,6 +318,102 @@ describe("Anthropic native adapter", () => {
 		expect(result.content).toEqual([{ type: "text", text: "partial" }]);
 		expect(result.stopReason).toBe("length");
 	});
+
+	it("requests text/event-stream by default and honors an explicit Accept header override", async () => {
+		const transport = createProviderTestTransport([
+			anthropicSse(anthropicSuccessfulRecords()),
+			anthropicSse(anthropicSuccessfulRecords()),
+			anthropicSse(anthropicSuccessfulRecords()),
+		]);
+
+		await collectNative(
+			await anthropicAdapter.stream({
+				model: anthropicModel,
+				context,
+				options: { apiKey: "test", fetch: transport.fetch },
+			}),
+		);
+		await collectNative(
+			await anthropicAdapter.stream({
+				model: anthropicModel,
+				context,
+				options: { apiKey: "sk-ant-oat-test-token", fetch: transport.fetch },
+			}),
+		);
+		await collectNative(
+			await anthropicAdapter.stream({
+				model: { ...anthropicModel, headers: { Accept: "application/json" } },
+				context,
+				options: { apiKey: "test", fetch: transport.fetch },
+			}),
+		);
+
+		expect(new Headers(transport.requests[0]?.headers).get("accept")).toBe("text/event-stream");
+		expect(new Headers(transport.requests[1]?.headers).get("accept")).toBe("text/event-stream");
+		expect(new Headers(transport.requests[2]?.headers).get("accept")).toBe("application/json");
+	});
+
+	it("emits text_delta and thinking_delta when content_block_start already carries initial content", async () => {
+		const transport = createProviderTestTransport([
+			anthropicSse([
+				anthropicMessageStart(),
+				{
+					event: "content_block_start",
+					data: {
+						type: "content_block_start",
+						index: 0,
+						content_block: { type: "thinking", thinking: "initial thought", signature: "" },
+					},
+				},
+				{ event: "content_block_stop", data: { type: "content_block_stop", index: 0 } },
+				{
+					event: "content_block_start",
+					data: {
+						type: "content_block_start",
+						index: 1,
+						content_block: { type: "text", text: "initial body" },
+					},
+				},
+				{
+					event: "content_block_delta",
+					data: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: " tail" } },
+				},
+				{ event: "content_block_stop", data: { type: "content_block_stop", index: 1 } },
+				anthropicMessageDelta("end_turn"),
+				{ event: "message_stop", data: { type: "message_stop" } },
+			]),
+		]);
+
+		const response = await anthropicAdapter.stream({
+			model: anthropicModel,
+			context,
+			options: { apiKey: "test", fetch: transport.fetch },
+		});
+		const { events, result } = await collectNative(response);
+
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"thinking_start",
+			"thinking_delta",
+			"thinking_end",
+			"text_start",
+			"text_delta",
+			"text_delta",
+			"text_end",
+			"done",
+		]);
+		expect(events.filter((event) => event.type === "thinking_delta").map((event) => event.delta)).toEqual([
+			"initial thought",
+		]);
+		expect(events.filter((event) => event.type === "text_delta").map((event) => event.delta)).toEqual([
+			"initial body",
+			" tail",
+		]);
+		expect(result.content).toEqual([
+			{ type: "thinking", thinking: "initial thought", thinkingSignature: "" },
+			{ type: "text", text: "initial body tail" },
+		]);
+	});
 });
 
 describe("Amazon Bedrock native adapter", () => {

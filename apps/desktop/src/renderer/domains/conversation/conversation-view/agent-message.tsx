@@ -383,6 +383,49 @@ function AgentMessageContent() {
 	const hasFoldedProcess =
 		!exportMode && !isCurrentlyStreaming && Boolean(foldData) && (processSegments?.length ?? 0) > 0;
 
+	// 流式期间把过程区与尾段答案区放进与折叠态一致的槽位，避免 isCurrentlyStreaming 从 true 切到 false 时
+	// JSX 分支形态变化导致尾段正文 WorkSegmentRenderer / MarkdownContent 被 React 卸载重挂。
+	const liveAnswerSplitIndex = (() => {
+		if (hasFoldedProcess || exportMode) return 0;
+		if (foldData) {
+			const answerBlockSet = new Set(foldData.answerBlocks);
+			let index = segments.length;
+			while (index > 0) {
+				const candidate = segments[index - 1];
+				const inAnswer =
+					candidate.type === "single"
+						? answerBlockSet.has(candidate.block)
+						: candidate.type === "progress_divider"
+							? false
+							: candidate.blocks.length > 0 && candidate.blocks.every((block) => answerBlockSet.has(block));
+				if (!inAnswer) break;
+				index -= 1;
+			}
+			return index;
+		}
+		if (isCurrentlyStreaming) {
+			const hasProcessSegment = segments.some(
+				(segment) =>
+					segment.type === "progress_group" ||
+					segment.type === "tool_group" ||
+					(segment.type === "single" &&
+						(segment.block.type === "tool_call" ||
+							segment.block.type === "thinking" ||
+							segment.block.type === "compaction")),
+			);
+			if (hasProcessSegment) return segments.length;
+		}
+		return 0;
+	})();
+
+	const liveProcessSegments = !hasFoldedProcess && liveAnswerSplitIndex > 0 ? segments.slice(0, liveAnswerSplitIndex) : null;
+	const trailingSegments = hasFoldedProcess
+		? (answerSegments ?? segments)
+		: liveAnswerSplitIndex > 0
+			? segments.slice(liveAnswerSplitIndex)
+			: segments;
+	const trailingOffset = hasFoldedProcess ? 0 : liveAnswerSplitIndex;
+
 	return (
 		<div className="flex flex-col gap-0.5">
 			{exportProcessSegments.length > 0 && (
@@ -397,62 +440,67 @@ function AgentMessageContent() {
 					))}
 				</div>
 			)}
-			{hasFoldedProcess ? (
-				<>
-					{expanded && (
-						<AssistantMessagePrimitive.ProcessContainer completedLabel={labels.doneFold}>
-							{processSegments?.map((segment) => (
-								<WorkSegmentRenderer
-									key={workSegmentKey(segment)}
-									segment={segment}
-									isStreamingTail={false}
-									isLiveActivity={false}
-									isStreamingMessage={false}
-									isProcessSegment
-									liveThinkingId={null}
-									liveToolCallId={null}
-									presentation={presentationFor(segment as BlockSegment)}
-									onTeamMemberOpen={input.openTeamMember}
-									animateIn={false}
-									exportMode={exportMode}
-								/>
-							))}
-						</AssistantMessagePrimitive.ProcessContainer>
-					)}
-					{(answerSegments ?? segments).map((segment, index) => (
+			{hasFoldedProcess && expanded ? (
+				<AssistantMessagePrimitive.ProcessContainer completedLabel={labels.doneFold}>
+					{processSegments?.map((segment) => (
+						<WorkSegmentRenderer
+							key={workSegmentKey(segment)}
+							segment={segment}
+							isStreamingTail={false}
+							isLiveActivity={false}
+							isStreamingMessage={false}
+							isProcessSegment
+							liveThinkingId={null}
+							liveToolCallId={null}
+							presentation={presentationFor(segment as BlockSegment)}
+							onTeamMemberOpen={input.openTeamMember}
+							animateIn={false}
+							exportMode={exportMode}
+						/>
+					))}
+				</AssistantMessagePrimitive.ProcessContainer>
+			) : null}
+			{liveProcessSegments
+				? liveProcessSegments.map((segment, index) => (
 						<WorkSegmentRenderer
 							key={workSegmentKey(segment)}
 							segment={segment}
 							isStreamingTail={index === streamingTailIndex}
-							isLiveActivity={isCurrentlyStreaming && index === (answerSegments ?? segments).length - 1}
+							isLiveActivity={isCurrentlyStreaming && index === segments.length - 1}
 							isStreamingMessage={isCurrentlyStreaming}
+							isProcessSegment={isCurrentlyStreaming && index < streamingTailIndex}
 							liveThinkingId={liveThinkingId}
 							liveToolCallId={liveToolCallId}
 							presentation={presentationFor(segment as BlockSegment)}
 							onTeamMemberOpen={input.openTeamMember}
-							animateIn={isCurrentlyStreaming && index === (answerSegments ?? segments).length - 1}
+							animateIn={isCurrentlyStreaming && index === segments.length - 1}
 							exportMode={exportMode}
 						/>
-					))}
-				</>
-			) : (
-				segments.map((segment, index) => (
+					))
+				: null}
+			{trailingSegments.map((segment, index) => {
+				const segmentIndex = trailingOffset + index;
+				const isTailSegment = hasFoldedProcess ? index === streamingTailIndex : segmentIndex === streamingTailIndex;
+				const isLastSegment = hasFoldedProcess
+					? index === trailingSegments.length - 1
+					: segmentIndex === segments.length - 1;
+				return (
 					<WorkSegmentRenderer
 						key={workSegmentKey(segment)}
 						segment={segment}
-						isStreamingTail={index === streamingTailIndex}
-						isLiveActivity={isCurrentlyStreaming && index === segments.length - 1}
+						isStreamingTail={isTailSegment}
+						isLiveActivity={isCurrentlyStreaming && isLastSegment}
 						isStreamingMessage={isCurrentlyStreaming}
-						isProcessSegment={isCurrentlyStreaming && index < streamingTailIndex}
+						isProcessSegment={!hasFoldedProcess && isCurrentlyStreaming && segmentIndex < streamingTailIndex}
 						liveThinkingId={liveThinkingId}
 						liveToolCallId={liveToolCallId}
 						presentation={presentationFor(segment as BlockSegment)}
 						onTeamMemberOpen={input.openTeamMember}
-						animateIn={isCurrentlyStreaming && index === segments.length - 1}
+						animateIn={isCurrentlyStreaming && isLastSegment}
 						exportMode={exportMode}
 					/>
-				))
-			)}
+				);
+			})}
 		</div>
 	);
 }
