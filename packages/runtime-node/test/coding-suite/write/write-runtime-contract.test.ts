@@ -63,7 +63,7 @@ describe("runtime write tool", () => {
 		});
 	});
 
-	it("preserves local parent creation, verbatim UTF-8 content, result text, and undefined details", async () => {
+	it("preserves local parent creation, verbatim UTF-8 content, result text, and line diff stats details", async () => {
 		const runtimeDirectory = createTemporaryDirectory("local");
 		const relativePath = "nested/deep/output.txt";
 		const content = 'héllo🙂\nconst path = "招标文件 - 发布稿.docx";\n';
@@ -72,7 +72,31 @@ describe("runtime write tool", () => {
 		const runtimeResult = await runtime.execute(runtimeRequest({ path: relativePath, content }));
 		expect(runtimeResult.content[0]).toMatchObject({ text: expect.stringContaining("Successfully wrote 40 bytes") });
 		expect(readFileSync(join(runtimeDirectory, relativePath), "utf-8")).toBe(content);
-		expect(runtimeResult.details).toBeUndefined();
+		expect(runtimeResult.details).toEqual({ additions: 2, deletions: 0 });
+	});
+
+	it("computes accurate additions and deletions when overwriting an existing file and omits details for binary or custom operations without tryReadFile", async () => {
+		const runtimeDirectory = createTemporaryDirectory("overwrite-stats");
+		const filePath = join(runtimeDirectory, "config.txt");
+		writeFileSync(filePath, "alpha\nbeta\ngamma\n", "utf-8");
+		const runtime = createWriteTool(runtimeDirectory, { pathPolicy: permissivePathPolicy });
+
+		const overwriteResult = await runtime.execute(
+			runtimeRequest({ path: "config.txt", content: "alpha\nbeta-2\ndelta\ngamma\n" }),
+		);
+		expect(overwriteResult.details).toEqual({ additions: 2, deletions: 1 });
+
+		const binaryPath = join(runtimeDirectory, "blob.bin");
+		writeFileSync(binaryPath, Buffer.from([0, 1, 2, 3]));
+		const binaryOverwrite = await runtime.execute(runtimeRequest({ path: "blob.bin", content: "text\n" }));
+		expect(binaryOverwrite.details).toBeUndefined();
+
+		const noProbeRuntime = createWriteTool(runtimeDirectory, {
+			operations: recordingOperations([]),
+			pathPolicy: permissivePathPolicy,
+		});
+		const noProbeResult = await noProbeRuntime.execute(runtimeRequest({ path: "plain.txt", content: "one\ntwo\n" }));
+		expect(noProbeResult.details).toBeUndefined();
 	});
 
 	it("preserves custom operation order and content.length success accounting", async () => {

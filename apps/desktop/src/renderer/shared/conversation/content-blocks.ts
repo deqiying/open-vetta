@@ -39,8 +39,14 @@ export interface ToolAudioPreview {
 	mimeType: string;
 }
 
+export interface ToolCallDiffStats {
+	readonly additions: number;
+	readonly deletions: number;
+}
+
 export interface ToolCallUiDetails {
 	diff?: string;
+	diffStats?: ToolCallDiffStats;
 	firstChangedLine?: number;
 	askUserQuestion?: AskUserQuestionResolution;
 	planReview?: PlanReviewResolution;

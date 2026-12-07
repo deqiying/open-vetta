@@ -3,9 +3,51 @@ import {
 	type CodingToolFileMutationListener,
 	MAX_FILE_MUTATION_SNAPSHOT_BYTES,
 } from "@vetta/runtime-tools";
+import * as Diff from "diff";
 import { localToolPathHost, type ToolPathHost } from "./path-resolution.js";
 
 const BINARY_PROBE_BYTES = 8192;
+const textDecoder = new TextDecoder("utf-8", { fatal: false });
+
+function countTextLines(text: string): number {
+	if (text.length === 0) return 0;
+	const lines = text.split("\n");
+	if (lines.at(-1) === "") lines.pop();
+	return lines.length;
+}
+
+/**
+ * 计算单次 `write` 的增删行数，复用与回合变更汇总一致的 `Diff.diffLines` 及大文件/二进制边界。
+ * 遇到二进制或超限文件时返回 `undefined`，避免在大文件写入路径做昂贵 diff。
+ */
+export function computeWriteLineStats(
+	beforeBytes: Uint8Array | null,
+	afterContent: string,
+	afterBytes: Uint8Array,
+): { readonly additions: number; readonly deletions: number } | undefined {
+	const beforeSize = beforeBytes?.byteLength ?? 0;
+	const afterSize = afterBytes.byteLength;
+	if (beforeSize > MAX_FILE_MUTATION_SNAPSHOT_BYTES || afterSize > MAX_FILE_MUTATION_SNAPSHOT_BYTES) {
+		return undefined;
+	}
+	if ((beforeBytes !== null && hasNullByte(beforeBytes)) || hasNullByte(afterBytes)) {
+		return undefined;
+	}
+	if (beforeBytes === null) {
+		return { additions: countTextLines(afterContent), deletions: 0 };
+	}
+	const beforeText = textDecoder.decode(beforeBytes);
+	const parts = Diff.diffLines(beforeText, afterContent);
+	let additions = 0;
+	let deletions = 0;
+	for (const part of parts) {
+		if (!part.added && !part.removed) continue;
+		const count = countTextLines(part.value);
+		if (part.added) additions += count;
+		else deletions += count;
+	}
+	return { additions, deletions };
+}
 
 function hasNullByte(bytes: Uint8Array): boolean {
 	const limit = Math.min(bytes.byteLength, BINARY_PROBE_BYTES);

@@ -23,6 +23,7 @@ import {
 	toolIcon,
 	toolLabel,
 } from "../components/blocks/tool-views/shared/parse-tool";
+import { getToolCallDiffStats } from "../components/blocks/tool-views/shared/tool-diff-stats";
 import { useElapsedWhilePending } from "../components/blocks/tool-views/shared/use-elapsed";
 import { ConversationFeedContext } from "../conversation-view/feed";
 
@@ -59,6 +60,7 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 		imagePreviews,
 		showImagePreview: imagePreviews.length > 0 && (block.toolName === "read" || mcp !== null),
 		audioPreviews: block.audioPreviews ?? [],
+		diffStats: getToolCallDiffStats(block),
 		mdIntro: typeof block.args.md_intro === "string" ? block.args.md_intro.trim() : "",
 	};
 }

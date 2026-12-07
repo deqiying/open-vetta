@@ -236,18 +236,28 @@ export function extractToolMcpApp(result: unknown, details: unknown) {
 	return readMcpAppAttachment(details ?? resultRecord?.details);
 }
 
+function extractDiffStats(details: Record<string, unknown>): ToolCallUiDetails["diffStats"] {
+	const additions = asFiniteNumber(details.additions);
+	const deletions = asFiniteNumber(details.deletions);
+	if (additions === undefined || deletions === undefined) return undefined;
+	if (!Number.isInteger(additions) || !Number.isInteger(deletions) || additions < 0 || deletions < 0) return undefined;
+	return { additions, deletions };
+}
+
 export function extractToolUiDetails(result: unknown, details: unknown): ToolCallUiDetails | undefined {
 	const resultRecord = asRecord(result);
 	const detailsRecord = asRecord(details) ?? asRecord(resultRecord?.details);
 	if (!detailsRecord) return undefined;
 
 	const diff = typeof detailsRecord.diff === "string" ? detailsRecord.diff : undefined;
+	const diffStats = extractDiffStats(detailsRecord);
 	const firstChangedLine = asFiniteNumber(detailsRecord.firstChangedLine);
 	const askUserQuestion = extractAskUserQuestion(detailsRecord);
 	const knowledge = extractKnowledge(detailsRecord);
 	const planReview = extractPlanReview(detailsRecord);
 	if (
 		diff === undefined &&
+		diffStats === undefined &&
 		firstChangedLine === undefined &&
 		askUserQuestion === undefined &&
 		knowledge === undefined &&
@@ -257,6 +267,7 @@ export function extractToolUiDetails(result: unknown, details: unknown): ToolCal
 
 	return {
 		...(diff !== undefined ? { diff } : {}),
+		...(diffStats !== undefined ? { diffStats } : {}),
 		...(firstChangedLine !== undefined ? { firstChangedLine } : {}),
 		...(askUserQuestion !== undefined ? { askUserQuestion } : {}),
 		...(planReview !== undefined ? { planReview } : {}),

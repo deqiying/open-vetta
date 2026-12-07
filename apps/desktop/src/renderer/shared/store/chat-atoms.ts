@@ -69,6 +69,7 @@ export type {
 	ThinkingBlock,
 	ToolAudioPreview,
 	ToolCallBlock,
+	ToolCallDiffStats,
 	ToolCallUiDetails,
 	ToolImagePreview,
 	ToolPhaseInfo,

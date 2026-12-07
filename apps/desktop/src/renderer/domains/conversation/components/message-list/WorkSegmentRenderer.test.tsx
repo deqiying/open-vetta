@@ -484,6 +484,44 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
 		expect(screen.queryByLabelText("含思考")).toBeNull();
 	});
+
+	it("工作组内成功完成的 write 与 edit 子行在文件名旁展示绿增红减行数，进行中或失败不展示", () => {
+		const store = createStore();
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={stage(
+						[
+							tool("write", {
+								toolCallId: "w1",
+								status: "success",
+								args: { path: "mise.toml", content: "a\nb\n" },
+								uiDetails: { diffStats: { additions: 20, deletions: 0 } },
+							}),
+							tool("edit", {
+								toolCallId: "e1",
+								status: "success",
+								args: { path: "scripts/test.mjs" },
+								uiDetails: { diff: ["-1 old", "+1 newA", "+2 newB", "+3 newC"].join("\n") },
+							}),
+							tool("write", {
+								toolCallId: "w2",
+								status: "pending",
+								args: { path: "pending.toml", content: "line\n" },
+							}),
+						],
+						{ closed: true, summary: "编写配置与测试" },
+					)}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.getByText("+20").className).toContain("text-emerald-400");
+		expect(screen.getByText("+3").className).toContain("text-emerald-400");
+		expect(screen.getByText("−1").className).toContain("text-destructive");
+		expect(screen.queryByText("+1")).toBeNull();
+	});
 });
 
 vi.mock("@vetta-org/theme-ui/chat/LiveThinkingView", () => import("@vetta-org/theme-ui/chat/ProgressGroupView"));

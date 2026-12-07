@@ -106,4 +106,50 @@ describe("ToolCallBlockView file path display and absolute path tooltip", () => 
 			"E:/Projects/TypeScript/open-vetta/packages/ai/src/providers/openai-responses/events.ts",
 		);
 	});
+
+	it("renders +x and −y diff stats beside successful edit/write rows and hides them on error or pending", () => {
+		const { rerender } = renderInWorkspace({
+			type: "tool_call",
+			toolCallId: "edit-stats-1",
+			toolName: "edit",
+			args: { file_path: "src/app.ts" },
+			status: "success",
+			uiDetails: {
+				firstChangedLine: 10,
+				diff: ["-10 old()", "+10 nextA()", "+11 nextB()"].join("\n"),
+			},
+		});
+
+		const added = screen.getByText("+2");
+		const removed = screen.getByText("−1");
+		expect(added.className).toContain("text-emerald-400");
+		expect(removed.className).toContain("text-destructive");
+
+		const cwd = "E:\\Projects\\TypeScript\\open-vetta";
+		const feed = createConversationFeed({
+			key: "session-1",
+			items: atom([]),
+			workspace: { id: cwd, cwd, runtimeIds: [] },
+		});
+		rerender(
+			<Provider store={createStore()}>
+				<ConversationFeedContext.Provider value={feed}>
+					<ToolCallBlockView
+						block={{
+							type: "tool_call",
+							toolCallId: "write-stats-err",
+							toolName: "write",
+							args: { path: "mise.toml", content: "a\nb\n" },
+							status: "error",
+							isError: true,
+							uiDetails: { diffStats: { additions: 2, deletions: 0 } },
+						}}
+						aliased
+					/>
+				</ConversationFeedContext.Provider>
+			</Provider>,
+		);
+
+		expect(screen.queryByText("+2")).toBeNull();
+	});
 });

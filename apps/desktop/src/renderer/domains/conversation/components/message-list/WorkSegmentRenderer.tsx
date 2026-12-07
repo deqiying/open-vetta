@@ -8,6 +8,7 @@ import {
 import { ProcessSummaryChips, ProcessSummaryMetrics } from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { SegmentShell } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
+import { ToolCallDiffStats } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
 import { useAtomValue } from "jotai";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +30,7 @@ import {
 	truncateFirstLine,
 } from "../blocks/tool-views/shared/parse-tool";
 import { ToolPathTooltip } from "../blocks/tool-views/shared/ToolPathTooltip";
+import { getToolCallDiffStats } from "../blocks/tool-views/shared/tool-diff-stats";
 import { ContentRenderer } from "./ContentRendering";
 import { useExpansion } from "./expansionStore";
 import { buildProcessSummaryView, buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
@@ -129,6 +131,7 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 	const mcp = parseMcpTool(block.toolName);
 	const skillName = getToolSkillName(block);
 	const semantic = getRowSemanticIcon(block);
+	const diffStats = getToolCallDiffStats(block);
 	const durationLabel = block.durationMs !== undefined ? formatDurationCompact(block.durationMs) : null;
 
 	return (
@@ -173,6 +176,9 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 								{secondary}
 							</span>
 						)
+					) : null}
+					{diffStats ? (
+						<ToolCallDiffStats additions={diffStats.additions} deletions={diffStats.deletions} />
 					) : null}
 					<span className="ml-auto flex shrink-0 items-center gap-1.5">
 						{durationLabel ? (

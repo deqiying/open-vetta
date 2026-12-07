@@ -396,6 +396,12 @@ export function ToolCallBlockViewHost({
 							</span>
 						)
 					) : null}
+					{projection.diffStats ? (
+						<ToolCall.DiffStats
+							additions={projection.diffStats.additions}
+							deletions={projection.diffStats.deletions}
+						/>
+					) : null}
 					{projection.isPending && projection.currentPhase ? (
 						<ToolCall.Phase>{projection.currentPhase}</ToolCall.Phase>
 					) : null}
