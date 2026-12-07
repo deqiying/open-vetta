@@ -285,8 +285,6 @@ describe("runtime command registration", () => {
 			const promise = executor.execute({
 				toolName: "bash",
 				cwd: process.cwd(),
-				sessionId: "session-throttle",
-				turnId: "turn-throttle",
 				toolCallId: "call-throttle",
 				input: { command: "burst" },
 				signal: new AbortController().signal,
