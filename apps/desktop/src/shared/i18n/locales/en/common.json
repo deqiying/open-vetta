@@ -1089,6 +1089,7 @@
 		"earlierTitle": "Earlier versions",
 		"versionHeading": "Vetta {{version}}",
 		"viewAll": "View all release notes",
+		"openReleases": "Download from GitHub",
 		"updateNow": "Update Now"
 	},
 	"magpieHandover": {

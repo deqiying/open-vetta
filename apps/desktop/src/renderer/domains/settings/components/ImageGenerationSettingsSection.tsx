@@ -1,7 +1,18 @@
 import { Button } from "@vetta-org/ui";
-import { CheckboxField, InputField, MotionSelect, SettingRow, SettingSection } from "@vetta-org/theme-ui/settings";
+import {
+	CheckboxField,
+	InputField,
+	MotionSelect,
+	SelectField,
+	SettingRow,
+	SettingSection,
+} from "@vetta-org/theme-ui/settings";
+import type { ImageGenerationProtocol } from "../../../../preload/api-types/models";
 import { SETTINGS_SECTION } from "../registry";
-import type { ImageGenerationSettingsModel } from "./useImageGenerationSettingsModel";
+import {
+	IMAGE_GENERATION_PROTOCOL_OPTIONS,
+	type ImageGenerationSettingsModel,
+} from "./useImageGenerationSettingsModel";
 
 function CustomProviderForm({ model }: { model: ImageGenerationSettingsModel["custom"] }): JSX.Element | null {
 	const { draft, labels } = model;
@@ -30,11 +41,23 @@ function CustomProviderForm({ model }: { model: ImageGenerationSettingsModel["cu
 				/>,
 			)}
 			{field(
+				labels.protocol,
+				<SelectField
+					value={draft.protocol}
+					onChange={(protocol) => model.updateDraft({ protocol: protocol as ImageGenerationProtocol })}
+					options={[...IMAGE_GENERATION_PROTOCOL_OPTIONS]}
+				/>,
+			)}
+			{field(
 				labels.baseUrl,
 				<InputField
 					value={draft.baseUrl}
 					onChange={(baseUrl) => model.updateDraft({ baseUrl })}
-					placeholder="https://api.example.com/v1"
+					placeholder={
+						draft.protocol === "google-gemini"
+							? "https://generativelanguage.googleapis.com/v1beta"
+							: "https://api.example.com/v1"
+					}
 					aria-label={labels.baseUrl}
 				/>,
 			)}
@@ -44,7 +67,7 @@ function CustomProviderForm({ model }: { model: ImageGenerationSettingsModel["cu
 					type="password"
 					value={draft.apiKey}
 					onChange={(apiKey) => model.updateDraft({ apiKey })}
-					placeholder={draft.hasStoredApiKey ? labels.apiKeyKeepHint : "sk-…"}
+					placeholder={draft.hasStoredApiKey ? labels.apiKeyKeepHint : labels.apiKeyPlaceholder}
 					aria-label={labels.apiKey}
 				/>,
 			)}
@@ -53,7 +76,7 @@ function CustomProviderForm({ model }: { model: ImageGenerationSettingsModel["cu
 				<InputField
 					value={draft.model}
 					onChange={(modelName) => model.updateDraft({ model: modelName })}
-					placeholder="gpt-image-1"
+					placeholder={draft.protocol === "google-gemini" ? "gemini-2.5-flash-image" : "gpt-image-2"}
 					aria-label={labels.model}
 				/>,
 			)}
@@ -114,7 +137,7 @@ function CustomProviderList({ model }: { model: ImageGenerationSettingsModel["cu
 							{provider.name} · {provider.model}
 						</div>
 						<div className="truncate text-[12px] text-muted-foreground" title={provider.baseUrl}>
-							{provider.baseUrl}
+							{provider.protocol ?? "openai-images"} · {provider.baseUrl}
 						</div>
 					</div>
 					<div className="flex shrink-0 gap-2">

@@ -159,6 +159,28 @@ describe("UpdateCheckerAction", () => {
 		expect(openedPages).toEqual([releasePageUrl]);
 	});
 
+	it("shows the failure reason and lets the user open GitHub releases or retry when update check fails", async () => {
+		const initialState = { currentVersion: "0.6.47", phase: "idle", releasePageUrl } as const;
+		const errorText = "The update manifest for the latest release isn't ready yet.";
+		const { check, openedPages, user } = await openSettings(initialState, {
+			...initialState,
+			phase: "error",
+			error: errorText,
+		});
+		const checkButton = await screen.findByRole("button", { name: settings.updaterCheck });
+
+		await user.click(checkButton);
+		const openReleasesButton = await screen.findByRole("button", { name: common.updateDialog.openReleases });
+		expect(screen.getByRole("dialog").textContent).toContain(errorText);
+
+		await user.click(openReleasesButton);
+		expect(openedPages).toEqual([releasePageUrl]);
+
+		const retryButton = screen.getByRole("button", { name: common.updateDialog.retry });
+		await user.click(retryButton);
+		expect(check.mock.calls).toEqual([[], []]);
+	});
+
 	it("空闲时可点击检查", () => {
 		render(<UpdateCheckerAction checking={false} labels={labels} onCheck={() => {}} phase="idle" />);
 		const button = screen.getByTestId("updater-check") as HTMLButtonElement;

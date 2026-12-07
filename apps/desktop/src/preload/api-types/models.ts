@@ -1,6 +1,9 @@
+export type ImageGenerationProtocol = "openai-images" | "google-gemini" | "openai-responses";
+
 export interface ModelImageGenerationCapabilities {
 	textToImage?: boolean;
 	imageToImage?: boolean;
+	protocol?: ImageGenerationProtocol;
 }
 
 export interface ModelsConfigData {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { publishGithubInstallers } from "./publish-github-installers.mjs";
+import { parsePublishGithubInstallersArgs, publishGithubInstallers } from "./publish-github-installers.mjs";
 
 const directories = [];
 afterEach(() => {
@@ -63,6 +63,23 @@ describe("publish GitHub installers", () => {
 		expect(() =>
 			publishGithubInstallers({ ...fixture, platform: "android", github: ([, operation]) => operation === "view" }),
 		).toThrow("Could not upload");
+	});
+	it("creates a pre-release when staging GitHub-hosted installers before metadata is ready", () => {
+		const fixture = releaseFixture(["Vetta-0.5.62.exe", "latest.yml"]);
+		const createCalls = [];
+		const github = (args) => {
+			if (args[1] === "view") return false;
+			if (args[1] === "create") createCalls.push(args);
+			return true;
+		};
+		publishGithubInstallers({ ...fixture, platform: "desktop", prerelease: true, github });
+		expect(createCalls).toHaveLength(1);
+		expect(createCalls[0]).toContain("--prerelease");
+		expect(parsePublishGithubInstallersArgs(["--platform", "desktop", "--directory", "dist", "--prerelease"])).toEqual({
+			platform: "desktop",
+			directory: "dist",
+			prerelease: true,
+		});
 	});
 	it("refuses an empty installer set before creating a release", () => {
 		const fixture = releaseFixture(["latest.yml"]);

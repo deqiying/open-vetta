@@ -21,6 +21,8 @@ const atoms = await vi.hoisted(async () => {
 });
 
 vi.mock("@shared/store/atoms", () => atoms);
+vi.mock("@shared/app-shell/sidebar-state", () => ({ useSidebarState: () => ({}) }));
+vi.mock("./PluginModelPicker", () => ({ PluginModelPicker: () => null }));
 
 beforeEach(() => {
 	vi.resetModules();

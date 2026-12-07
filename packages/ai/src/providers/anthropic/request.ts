@@ -37,7 +37,7 @@ export function buildAnthropicParams(
 		if (systemBlocks.length > 0) params.system = systemBlocks;
 	}
 
-	if (options?.temperature !== undefined) params.temperature = options.temperature;
+	// Anthropic API 2026-10-21 已移除 temperature 等采样参数，继续发送会返回 HTTP 400。
 	if (context.tools) params.tools = convertTools(context.tools, isOAuthToken);
 	applyThinkingOptions(params, model, options);
 

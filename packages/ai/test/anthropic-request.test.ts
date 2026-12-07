@@ -78,6 +78,12 @@ describe("Anthropic request parameters", () => {
 		expect(params.output_config).toEqual({ effort: "high" });
 	});
 
+	it("omits temperature because Anthropic API 2026-10-21 removed sampling parameters", () => {
+		const params = buildAnthropicParams(model, context, false, { temperature: 0.4 });
+
+		expect("temperature" in params).toBe(false);
+	});
+
 	it("uses a token budget for older reasoning models", () => {
 		const params = buildAnthropicParams({ ...model, id: "claude-sonnet-4-5" }, context, false, {
 			thinkingEnabled: true,

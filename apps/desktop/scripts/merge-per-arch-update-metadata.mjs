@@ -6,13 +6,44 @@ export function isArm64UpdateFile(file) {
 	return typeof file?.url === "string" && file.url.includes("arm64");
 }
 
+function comparePlatformTags(a, b) {
+	const aArm64 = a.endsWith("-arm64") ? 1 : 0;
+	const bArm64 = b.endsWith("-arm64") ? 1 : 0;
+	if (aArm64 !== bArm64) return aArm64 - bArm64;
+	return a.localeCompare(b);
+}
+
+function collectPlatforms(documents, perArchPattern, platformFamily) {
+	const platforms = new Set();
+	for (const { fileName, document } of documents) {
+		if (Array.isArray(document.platforms) && document.platforms.length > 0) {
+			for (const platform of document.platforms) {
+				if (typeof platform === "string" && platform.trim()) platforms.add(platform.trim().toLowerCase());
+			}
+			continue;
+		}
+		if (!platformFamily) continue;
+		const match = perArchPattern.exec(fileName);
+		const arch = match?.[1]?.toLowerCase();
+		if (arch) platforms.add(`${platformFamily}-${arch}`);
+	}
+	return [...platforms].sort(comparePlatformTags);
+}
+
 /**
  * 每个架构单独构建时各写一份同名更新清单，后上传的会覆盖先上传的。构建产物因此按
  * `<清单名>-<arch>.yml` 上传，发布前在这里合并回客户端读取的单一清单。
  *
  * 合并后顶层 path/sha512 指向排序后的第一个文件：只认顶层字段的旧客户端拿到的就是它。
  */
-export async function mergePerArchUpdateMetadata({ releaseDir, perArchPattern, mergedFileName, compareFiles, label }) {
+export async function mergePerArchUpdateMetadata({
+	releaseDir,
+	perArchPattern,
+	mergedFileName,
+	compareFiles,
+	label,
+	platformFamily,
+}) {
 	const entries = await readdir(releaseDir).catch(() => []);
 	const perArchFiles = entries.filter((entry) => perArchPattern.test(entry)).sort();
 	if (perArchFiles.length === 0) return null;
@@ -43,8 +74,10 @@ export async function mergePerArchUpdateMetadata({ releaseDir, perArchPattern, m
 	}
 	const files = [...filesByUrl.values()].sort(compareFiles);
 	const primary = files[0];
+	const platforms = collectPlatforms(documents, perArchPattern, platformFamily);
 	const merged = {
 		...documents[0].document,
+		...(platforms.length > 0 ? { platforms } : {}),
 		files,
 		path: primary.url,
 		sha512: primary.sha512,

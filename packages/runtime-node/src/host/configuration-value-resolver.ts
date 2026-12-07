@@ -11,7 +11,11 @@ export interface NodeConfigurationValueResolver {
 	clearCache(): void;
 }
 
-/** Resolves literal, environment-backed, and `!command` configuration values for Node hosts. */
+const EXPLICIT_ENV_PATTERN = /^env:([A-Z_][A-Z0-9_]*)$/i;
+const SHELL_ENV_PATTERN = /^\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))$/;
+const COMMAND_PREFIX_PATTERN = /^cmd:([\s\S]+)$/i;
+
+/** Resolves literal, environment-backed, and `!command` / `cmd:...` configuration values for Node hosts. */
 export function createNodeConfigurationValueResolver(
 	options: NodeConfigurationValueResolverOptions = {},
 ): NodeConfigurationValueResolver {
@@ -19,13 +23,13 @@ export function createNodeConfigurationValueResolver(
 	const commandTimeoutMs = options.commandTimeoutMs ?? 10_000;
 	const commandResultCache = new Map<string, string | undefined>();
 
-	const resolve = (value: string): string | undefined => {
-		if (!value.startsWith("!")) return environment[value] || value;
-		if (commandResultCache.has(value)) return commandResultCache.get(value);
+	const resolveCommand = (command: string): string | undefined => {
+		const cacheKey = `!${command}`;
+		if (commandResultCache.has(cacheKey)) return commandResultCache.get(cacheKey);
 
 		let result: string | undefined;
 		try {
-			const output = execSync(value.slice(1), {
+			const output = execSync(command, {
 				encoding: "utf-8",
 				timeout: commandTimeoutMs,
 				stdio: ["ignore", "pipe", "ignore"],
@@ -34,8 +38,27 @@ export function createNodeConfigurationValueResolver(
 		} catch {
 			result = undefined;
 		}
-		commandResultCache.set(value, result);
+		commandResultCache.set(cacheKey, result);
 		return result;
+	};
+
+	const resolve = (value: string): string | undefined => {
+		const trimmed = value.trim();
+		if (!trimmed) return undefined;
+
+		if (trimmed.startsWith("!")) return resolveCommand(trimmed.slice(1));
+		const commandMatch = COMMAND_PREFIX_PATTERN.exec(trimmed);
+		if (commandMatch?.[1]) return resolveCommand(commandMatch[1]);
+
+		// 显式环境变量引用（env:VAR / $VAR / ${VAR}）未设置时必须返回 undefined，绝不把占位文本当作密钥发出。
+		const explicitEnvMatch = EXPLICIT_ENV_PATTERN.exec(trimmed);
+		if (explicitEnvMatch?.[1]) return environment[explicitEnvMatch[1]] || undefined;
+
+		const shellEnvMatch = SHELL_ENV_PATTERN.exec(trimmed);
+		const shellEnvName = shellEnvMatch?.[1] ?? shellEnvMatch?.[2];
+		if (shellEnvName) return environment[shellEnvName] || undefined;
+
+		return environment[trimmed] || value;
 	};
 
 	return {

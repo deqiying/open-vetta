@@ -9,6 +9,8 @@ import {
 	createManagedCodingToolExecutableResolver,
 	downloadCodingToolArchiveWithRetry,
 	fetchLatestCodingToolVersion,
+	findFallbackShimCodingToolPath,
+	findPreferredManagedCodingToolPath,
 	installCodingToolArchive,
 	type ManagedCodingToolExecutableDependencies,
 	parseLatestReleaseVersion,
@@ -71,6 +73,83 @@ describe("managed coding-tool executables", () => {
 				createDependencies({ download: async () => Promise.reject(new Error("offline")) }),
 			),
 		).resolves.toBeUndefined();
+	});
+
+	it("downloads a standalone binary instead of using a shim when online, and falls back to a verified shim when offline or download fails", async () => {
+		const shimFd = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims\\fd.exe";
+		const realFd = "C:\\mise\\fd\\latest\\fd.exe";
+
+		// 仅有 shim 时首选查找返回 null，驱动在线下载独立托管版本，避免每次工具调用走 mise shim。
+		expect(
+			findPreferredManagedCodingToolPath("fd", {
+				toolsDirectory: "C:\\vetta\\bin",
+				platform: "win32",
+				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+				fileExists: (path) => path === shimFd,
+				probeExecutable: () => true,
+			}),
+		).toBeNull();
+		// 存在非 shim 真实二进制且探针返回成功时直接复用。
+		expect(
+			findPreferredManagedCodingToolPath("fd", {
+				toolsDirectory: "C:\\vetta\\bin",
+				platform: "win32",
+				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims;C:\\mise\\fd\\latest" },
+				fileExists: (path) => path === shimFd || path === realFd,
+				probeExecutable: (cmd) => cmd === realFd,
+			}),
+		).toBe(realFd);
+		// shim 探针失败（退出码非 0）时兜底也不得误判可用。
+		expect(
+			findFallbackShimCodingToolPath("fd", {
+				platform: "win32",
+				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+				fileExists: (path) => path === shimFd,
+				probeExecutable: () => false,
+			}),
+		).toBeNull();
+		expect(
+			findFallbackShimCodingToolPath("fd", {
+				platform: "win32",
+				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+				fileExists: (path) => path === shimFd,
+				probeExecutable: (cmd) => cmd === shimFd,
+			}),
+		).toBe(shimFd);
+
+		await expect(
+			resolveManagedCodingToolExecutable(
+				"fd",
+				true,
+				createDependencies({
+					getPath: () => null,
+					getFallbackPath: () => shimFd,
+					download: async () => "C:\\vetta\\bin\\fd.exe",
+				}),
+			),
+		).resolves.toBe("C:\\vetta\\bin\\fd.exe");
+		await expect(
+			resolveManagedCodingToolExecutable(
+				"fd",
+				true,
+				createDependencies({
+					getPath: () => null,
+					getFallbackPath: () => shimFd,
+					isOffline: () => true,
+				}),
+			),
+		).resolves.toBe(shimFd);
+		await expect(
+			resolveManagedCodingToolExecutable(
+				"fd",
+				true,
+				createDependencies({
+					getPath: () => null,
+					getFallbackPath: () => shimFd,
+					download: async () => Promise.reject(new Error("network down")),
+				}),
+			),
+		).resolves.toBe(shimFd);
 	});
 
 	it.each([

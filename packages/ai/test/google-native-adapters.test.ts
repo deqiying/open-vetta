@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, Context, LanguageModelStreamEvent, Model, ModelStreamResponse } from "../src/index.js";
 import { AI_ERROR_CODES, type AIError, createAssistantMessage } from "../src/protocol/index.js";
+import { createGoogleClient } from "../src/providers/google/client.js";
 import { createGoogleAdapter, type GoogleContentSender } from "../src/providers/google.js";
 import { googleGeminiCliAdapter } from "../src/providers/google-gemini-cli.js";
 import { createGoogleVertexAdapter, type GoogleVertexContentSender } from "../src/providers/google-vertex.js";
@@ -62,6 +63,26 @@ describe.each([
 });
 
 describe("Google Generative AI native adapter", () => {
+	it("disables implicit Vertex AI env takeover when constructing a custom Gemini client", () => {
+		const previousUseVertex = process.env.GOOGLE_GENAI_USE_VERTEXAI;
+		const previousGeminiKey = process.env.GEMINI_API_KEY;
+		process.env.GOOGLE_GENAI_USE_VERTEXAI = "true";
+		process.env.GEMINI_API_KEY = "leaked-gemini-key";
+		try {
+			const client = createGoogleClient({
+				model: googleModel,
+				context,
+				options: { apiKey: "custom-gemini-key" },
+			});
+			expect(client.vertexai).toBe(false);
+		} finally {
+			if (previousUseVertex === undefined) delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
+			else process.env.GOOGLE_GENAI_USE_VERTEXAI = previousUseVertex;
+			if (previousGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+			else process.env.GEMINI_API_KEY = previousGeminiKey;
+		}
+	});
+
 	it("uses the normalized provider message in the terminal error event", async () => {
 		const payload = {
 			error: {

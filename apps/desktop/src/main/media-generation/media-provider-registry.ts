@@ -444,6 +444,10 @@ export class MediaProviderRegistry {
 								: {}),
 							...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
 							...(input.resolution ? { resolution: input.resolution } : {}),
+							...(input.quality ? { quality: input.quality } : {}),
+							...(input.background ? { background: input.background } : {}),
+							...(input.outputFormat ? { outputFormat: input.outputFormat } : {}),
+							...(input.inputFidelity ? { inputFidelity: input.inputFidelity } : {}),
 							...(input.durationSeconds !== undefined ? { durationSeconds: input.durationSeconds } : {}),
 						}
 					: { outputKind: input.output.kind, outputMimeType: input.output.mimeType }),

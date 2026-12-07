@@ -93,3 +93,18 @@ describe("ModelsModelForm reasoning level drag", () => {
 		expect(levelInputs()).toEqual(["medium", "high", "max"]);
 	});
 });
+
+describe("ModelsModelForm image generation protocol", () => {
+	it("shows the image generation protocol selector when image generation is checked", () => {
+		render(<Harness initial={{ ...emptyModel, id: "gemini-2.5-flash-image" }} />);
+		expect(screen.queryByText("imageGenerationProtocol")).toBeNull();
+
+		fireEvent.click(screen.getByText("supportsTextToImage"));
+		expect(screen.getByText("imageGenerationProtocol")).toBeTruthy();
+
+		const trigger = screen.getByRole("button", { name: "imageGenerationProtocolAuto" });
+		fireEvent.click(trigger);
+		fireEvent.click(screen.getByRole("button", { name: "Google Gemini (:generateContent)" }));
+		expect(screen.getByRole("button", { name: "Google Gemini (:generateContent)" })).toBeTruthy();
+	});
+});

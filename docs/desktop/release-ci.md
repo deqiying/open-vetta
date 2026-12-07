@@ -42,8 +42,7 @@ R2 目标在**所选桌面平台全部构建成功后**由 `promote` 任务自�
 - 任一平台失败时 `promote` 跳过，线上清单保持旧版本；修好后在原运行里 **Re-run failed jobs**，
   失败的平台和 `promote` 会一起重跑。也可以先手动运行 desktop-promote，只上线已经成功的平台。
 - 手动发版（`workflow_dispatch`）可取消勾选 `auto_promote`，构建完只暂存清单，之后再手动上线。
-- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：所选桌面平台都成功后由 `publish-github-metadata` 合并并上传清单到 `v<版本>` 的 Release。
-  `desktop-only` 只上传双架构 Windows 的 `latest.yml`，`full` 继续上传全平台清单。清单在安装包之后上传，客户端读不到半成品。
+- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：各平台构建完成后先以 Pre-release 创建并追加安装包到 `v<版本>` Release（此时 `/releases/latest` 仍指向旧版，避免存量客户端 404）；随后 `publish-github-metadata` 合并已成功架构的清单并写入 `platforms` 字段，上传 `latest*.yml` 后再将 Release 转为正式 Latest。单一架构失败时，已成功的架构（如 Windows x64）可立即收到更新，未构建成功的架构客户端会依据 `platforms` 字段安全跳过；同时该任务会以失败状态收尾，修好失败平台后在原运行中 **Re-run failed jobs** 会一并重跑缺失平台与元数据合并，自动补齐完整清单。
 
 ### 从商业版（R2）迁移到开源版（GitHub）
 
@@ -135,7 +134,7 @@ Mac Pre-release 若已创建专用 tag，按本文首节的说明处理。修复
 
 发版流水线不恢复也不保存任何 Actions 缓存，每次直接从源头下载：
 
-- Bun 包由共享安装 action 执行 `bun install --frozen-lockfile`；首次失败先保留本次已下载的内容重试，连续失败才清理 Bun 缓存兜底。
+- Bun 包由共享安装 action 执行 `bun install --frozen-lockfile`；失败重试前会先清理残留的 `node_modules/.bun` 虚拟存储避免半成品包被静默跳过，首次失败保留本次已下载的缓存重新物化，连续失败再清理 Bun 下载缓存兜底。
 - Electron 与 electron-builder 的工具由打包器按需下载。
 - 内置 Node/Python 归档、OCR 与语音模型由 `prepare:desktop-pack` 在打包时下载；运行时归档下载后检查可读性，语音模型保留 SHA-256 校验。
 - Go 工具链由 `actions/setup-go` 安装，关闭其内置的模块缓存。

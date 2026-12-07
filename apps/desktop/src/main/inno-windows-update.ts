@@ -112,16 +112,27 @@ function fileNameFromUrl(url: string): string {
 	}
 }
 
-// x64 与 arm64 的安装包写在同一份 latest.yml 里。下载由 electron-updater 的 findFile
-// 完成，它优先取 URL 含本机架构名的 .exe、找不到再退回第一个；这里必须用同一规则，
-// 否则 arm64 机器上记下的文件名与大小会是 x64 安装包的。
+const EXPLICIT_ARCH_PATTERN = /(?:^|[-_.])(x64|arm64|ia32)(?=[-_.])/i;
+
+function extractFileArch(name: string): string | undefined {
+	return EXPLICIT_ARCH_PATTERN.exec(name)?.[1]?.toLowerCase();
+}
+
+// x64 与 arm64 的安装包写在同一份 latest.yml 里。选包时优先匹配本机架构，
+// 若清单里的 .exe 全部明确标了其他架构（例如单架构放行只含 x64），绝不回退到
+// installers[0] 以免把 x64 安装包错装到 arm64 机器上；仅允许回退到未标架构名的通用测试包。
 function pickInstallerForArch(
 	resolvedFiles: readonly ResolvedUpdateFileInfo[],
 	arch: string,
 ): ResolvedUpdateFileInfo | undefined {
+	const normalizedArch = arch.toLowerCase();
 	const installers = resolvedFiles.filter((file) => file.url.pathname.toLowerCase().endsWith(".exe"));
-	return (
-		installers.find((file) => [file.url.pathname, file.info.url].some((name) => name.includes(arch))) ?? installers[0]
+	const exactMatch = installers.find((file) =>
+		[file.url.pathname, file.info.url].some((name) => extractFileArch(name) === normalizedArch),
+	);
+	if (exactMatch) return exactMatch;
+	return installers.find((file) =>
+		[file.url.pathname, file.info.url].every((name) => extractFileArch(name) === undefined),
 	);
 }
 

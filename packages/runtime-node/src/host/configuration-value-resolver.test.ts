@@ -8,10 +8,24 @@ describe("Node configuration value resolver", () => {
 		});
 
 		expect(resolver.resolve("TOKEN")).toBe("secret");
+		expect(resolver.resolve("env:TOKEN")).toBe("secret");
+		expect(resolver.resolve("$TOKEN")).toBe("secret");
+		expect(resolver.resolve(`\${TOKEN}`)).toBe("secret");
+		expect(resolver.resolve("env:MISSING")).toBeUndefined();
+		expect(resolver.resolve("$MISSING")).toBeUndefined();
+		expect(resolver.resolve(`\${MISSING}`)).toBeUndefined();
+		expect(resolver.resolve("env:EMPTY")).toBeUndefined();
 		expect(resolver.resolve("literal")).toBe("literal");
 		expect(resolver.resolveHeaders({ Authorization: "TOKEN", Empty: "!exit 1" })).toEqual({
 			Authorization: "secret",
 		});
+	});
+
+	it("supports cmd: prefix identically to ! command execution", () => {
+		const resolver = createNodeConfigurationValueResolver();
+		const command = `cmd:"${process.execPath}" -e "process.stdout.write('from-cmd')"`;
+
+		expect(resolver.resolve(command)).toBe("from-cmd");
 	});
 
 	it("caches command results until explicitly cleared", () => {

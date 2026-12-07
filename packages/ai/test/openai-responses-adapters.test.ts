@@ -315,6 +315,182 @@ describe("Responses family streaming laws", () => {
 		]);
 	});
 
+	it("streams reasoning_text content parts under reasoning output items", async () => {
+		const reasoningItem = {
+			type: "reasoning",
+			id: "rs-1",
+			status: "completed",
+			summary: [],
+			content: [{ type: "reasoning_text", text: "first step. second step." }],
+		};
+		const transport = createProviderTestTransport([
+			responsesSse([
+				{
+					type: "response.output_item.added",
+					output_index: 0,
+					item: { type: "reasoning", id: "rs-1", status: "in_progress", summary: [], content: [] },
+				},
+				{
+					type: "response.content_part.added",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					part: { type: "reasoning_text", text: "" },
+				},
+				{
+					type: "response.reasoning_text.delta",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					delta: "first step. ",
+				},
+				{
+					type: "response.reasoning_text.delta",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					delta: "second step.",
+				},
+				{
+					type: "response.reasoning_text.done",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					text: "first step. second step.",
+				},
+				{
+					type: "response.content_part.done",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					part: { type: "reasoning_text", text: "first step. second step." },
+				},
+				{
+					type: "response.output_item.done",
+					output_index: 0,
+					item: reasoningItem,
+				},
+				messageAdded(1, "msg-1"),
+				{
+					type: "response.content_part.added",
+					item_id: "msg-1",
+					output_index: 1,
+					content_index: 0,
+					part: { type: "output_text", text: "", annotations: [] },
+				},
+				{ type: "response.output_text.delta", item_id: "msg-1", output_index: 1, content_index: 0, delta: "v1.2" },
+				messageDone(1, "msg-1", "v1.2"),
+				completedEvent(),
+			]),
+		]);
+		const response = await openAIResponsesAdapter.stream({
+			model: { ...openAIModel, reasoning: true },
+			context,
+			options: { apiKey: "test", fetch: transport.fetch },
+		});
+		const events = await collectEvents(response.events);
+		const result = await response.result;
+
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"thinking_start",
+			"thinking_delta",
+			"thinking_delta",
+			"thinking_end",
+			"text_start",
+			"text_delta",
+			"text_end",
+			"done",
+		]);
+		expect(result.content).toEqual([
+			{
+				type: "thinking",
+				thinking: "first step. second step.",
+				thinkingSignature: JSON.stringify(reasoningItem),
+			},
+			{ type: "text", text: "v1.2", textSignature: "msg-1" },
+		]);
+		expect(result.stopReason).toBe("stop");
+	});
+
+	it("still rejects content_part.added when part type mismatches target output item", async () => {
+		const transport = createProviderTestTransport([
+			responsesSse([
+				{
+					type: "response.output_item.added",
+					output_index: 0,
+					item: { type: "reasoning", id: "rs-1", status: "in_progress", summary: [] },
+				},
+				{
+					type: "response.content_part.added",
+					item_id: "rs-1",
+					output_index: 0,
+					content_index: 0,
+					part: { type: "output_text", text: "" },
+				},
+				completedEvent(),
+			]),
+		]);
+		const response = await openAIResponsesAdapter.stream({
+			model: { ...openAIModel, reasoning: true },
+			context,
+			options: { apiKey: "test", fetch: transport.fetch },
+		});
+		const settled = await settleResponse(response);
+
+		expect(settled.resultError).toMatchObject({
+			code: "AI_STREAM_PROTOCOL_FAILED",
+			message: "response.content_part.added targeted the wrong output item",
+		});
+	});
+
+	it("does not leak host OpenAI org/project env vars or Azure baseUrl env vars to custom endpoints", async () => {
+		const previousOrg = process.env.OPENAI_ORG_ID;
+		const previousProject = process.env.OPENAI_PROJECT_ID;
+		const previousAzureBaseUrl = process.env.AZURE_OPENAI_BASE_URL;
+		const previousAzureResource = process.env.AZURE_OPENAI_RESOURCE_NAME;
+		process.env.OPENAI_ORG_ID = "org-leaked";
+		process.env.OPENAI_PROJECT_ID = "proj-leaked";
+		process.env.AZURE_OPENAI_BASE_URL = "https://leaked-env.openai.azure.com/openai/v1";
+		process.env.AZURE_OPENAI_RESOURCE_NAME = "leaked-resource";
+		try {
+			const openAITransport = createProviderTestTransport([responsesSse(textEvents())]);
+			const openAIResponse = await openAIResponsesAdapter.stream({
+				model: { ...openAIModel, provider: "ds", baseUrl: "https://ds.example.com/v1" },
+				context,
+				options: { apiKey: "custom-ds-key", fetch: openAITransport.fetch },
+			});
+			await openAIResponse.result;
+			const openAIHeaders = new Headers(openAITransport.requests[0]?.headers);
+			expect(openAIHeaders.get("authorization")).toBe("Bearer custom-ds-key");
+			expect(openAIHeaders.get("openai-organization")).toBeNull();
+			expect(openAIHeaders.get("openai-project")).toBeNull();
+
+			const azureTransport = createProviderTestTransport([responsesSse(textEvents())]);
+			const azureResponse = await azureOpenAIResponsesAdapter.stream({
+				model: { ...azureModel, baseUrl: "https://custom-azure.example.com/openai/v1" },
+				context,
+				options: { apiKey: "custom-azure-key", fetch: azureTransport.fetch },
+			});
+			await azureResponse.result;
+			expect(azureTransport.requests[0]?.url).toBe(
+				"https://custom-azure.example.com/openai/v1/responses?api-version=v1",
+			);
+			const azureHeaders = new Headers(azureTransport.requests[0]?.headers);
+			expect(azureHeaders.get("openai-organization")).toBeNull();
+			expect(azureHeaders.get("openai-project")).toBeNull();
+		} finally {
+			if (previousOrg === undefined) delete process.env.OPENAI_ORG_ID;
+			else process.env.OPENAI_ORG_ID = previousOrg;
+			if (previousProject === undefined) delete process.env.OPENAI_PROJECT_ID;
+			else process.env.OPENAI_PROJECT_ID = previousProject;
+			if (previousAzureBaseUrl === undefined) delete process.env.AZURE_OPENAI_BASE_URL;
+			else process.env.AZURE_OPENAI_BASE_URL = previousAzureBaseUrl;
+			if (previousAzureResource === undefined) delete process.env.AZURE_OPENAI_RESOURCE_NAME;
+			else process.env.AZURE_OPENAI_RESOURCE_NAME = previousAzureResource;
+		}
+	});
+
 	it("still rejects a genuine output item type change", async () => {
 		const transport = createProviderTestTransport([
 			responsesSse([messageAdded(0, "msg-1"), toolDone(0), completedEvent()]),

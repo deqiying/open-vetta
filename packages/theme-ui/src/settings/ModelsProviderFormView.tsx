@@ -7,7 +7,7 @@ import {
 	DropdownMenuTrigger,
 	cn,
 } from "@vetta-org/ui";
-import { CheckboxField, InputField, SelectField } from "./SettingsFormFields";
+import { InputField, SelectField } from "./SettingsFormFields";
 
 export interface ProviderHeaderRowView {
 	readonly id: string;
@@ -27,7 +27,7 @@ export interface ModelsProviderFormStateView {
 	readonly baseUrl: string;
 	readonly apiKey: string;
 	readonly headers: readonly ProviderHeaderRowView[];
-	readonly authHeader: boolean;
+	readonly authHeader?: boolean;
 }
 
 export interface ModelsProviderFormViewLabels {
@@ -45,7 +45,7 @@ export interface ModelsProviderFormViewLabels {
 	readonly importHeadersJsonPlaceholder: string;
 	readonly applyImportJson: string;
 	readonly noHeadersHint: string;
-	readonly useAuthHeader: string;
+	readonly useAuthHeader?: string;
 	readonly cancel: string;
 	readonly namePlaceholder: string;
 	readonly baseUrlPlaceholder: string;
@@ -180,13 +180,6 @@ export function ModelsProviderFormView({
 								<span className="icon-[solar--copy-linear] h-3.5 w-3.5" />
 							</Button>
 						)}
-					</div>
-					<div className="mt-2.5">
-						<CheckboxField
-							checked={form.authHeader}
-							onChange={(value) => onChange({ authHeader: value })}
-							label={labels.useAuthHeader}
-						/>
 					</div>
 				</div>
 			</div>

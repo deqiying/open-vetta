@@ -234,6 +234,90 @@ describe("Anthropic native adapter", () => {
 		await collectNative(response);
 		expect(transport.requests[0]?.url).toBe("https://relay.example.com/v1/messages");
 	});
+
+	it("uses Bearer authentication and API version 2026-10-21 while ignoring host Anthropic env vars", async () => {
+		const previousAuthToken = process.env.ANTHROPIC_AUTH_TOKEN;
+		const previousApiKey = process.env.ANTHROPIC_API_KEY;
+		process.env.ANTHROPIC_AUTH_TOKEN = "leaked-env-bearer";
+		process.env.ANTHROPIC_API_KEY = "leaked-env-api-key";
+		try {
+			const transport = createProviderTestTransport([anthropicSse(anthropicSuccessfulRecords())]);
+			const response = await anthropicAdapter.stream({
+				model: {
+					...anthropicModel,
+					provider: "cc",
+					baseUrl: "https://cc.example.com/v1",
+				},
+				context,
+				options: { apiKey: "custom-endpoint-key", fetch: transport.fetch },
+			});
+
+			await collectNative(response);
+			const headers = new Headers(transport.requests[0]?.headers);
+			expect(headers.get("authorization")).toBe("Bearer custom-endpoint-key");
+			expect(headers.get("x-api-key")).toBeNull();
+			expect(headers.get("anthropic-version")).toBe("2026-10-21");
+		} finally {
+			if (previousAuthToken === undefined) delete process.env.ANTHROPIC_AUTH_TOKEN;
+			else process.env.ANTHROPIC_AUTH_TOKEN = previousAuthToken;
+			if (previousApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+			else process.env.ANTHROPIC_API_KEY = previousApiKey;
+		}
+	});
+
+	it("honors an explicit custom x-api-key header without sending a conflicting Authorization header", async () => {
+		const transport = createProviderTestTransport([anthropicSse(anthropicSuccessfulRecords())]);
+		const response = await anthropicAdapter.stream({
+			model: {
+				...anthropicModel,
+				provider: "cc",
+				baseUrl: "https://cc.example.com/v1",
+				headers: { "x-api-key": "explicit-header-key" },
+			},
+			context,
+			options: { apiKey: "unused-key", fetch: transport.fetch },
+		});
+
+		await collectNative(response);
+		const headers = new Headers(transport.requests[0]?.headers);
+		expect(headers.get("x-api-key")).toBe("explicit-header-key");
+		expect(headers.get("authorization")).toBeNull();
+	});
+
+	it("maps model_context_window_exceeded to length and tolerates compaction content blocks", async () => {
+		const transport = createProviderTestTransport([
+			anthropicSse([
+				anthropicMessageStart(),
+				{
+					event: "content_block_start",
+					data: {
+						type: "content_block_start",
+						index: 0,
+						content_block: { type: "compaction", content: "summary" },
+					},
+				},
+				{ event: "content_block_stop", data: { type: "content_block_stop", index: 0 } },
+				anthropicTextStart(1),
+				{
+					event: "content_block_delta",
+					data: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "partial" } },
+				},
+				{ event: "content_block_stop", data: { type: "content_block_stop", index: 1 } },
+				anthropicMessageDelta("model_context_window_exceeded"),
+				{ event: "message_stop", data: { type: "message_stop" } },
+			]),
+		]);
+
+		const response = await anthropicAdapter.stream({
+			model: anthropicModel,
+			context,
+			options: { apiKey: "test", fetch: transport.fetch },
+		});
+		const { result } = await collectNative(response);
+
+		expect(result.content).toEqual([{ type: "text", text: "partial" }]);
+		expect(result.stopReason).toBe("length");
+	});
 });
 
 describe("Amazon Bedrock native adapter", () => {
@@ -493,7 +577,7 @@ function anthropicTextStart(index: number): SseRecord {
 	};
 }
 
-function anthropicMessageDelta(stopReason: "end_turn" | "tool_use"): SseRecord {
+function anthropicMessageDelta(stopReason: "end_turn" | "tool_use" | "model_context_window_exceeded"): SseRecord {
 	return {
 		event: "message_delta",
 		data: {

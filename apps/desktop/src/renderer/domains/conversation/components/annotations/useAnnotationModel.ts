@@ -18,6 +18,7 @@ export function useAnnotationModel(session: ActiveSession) {
 	const [error, setError] = useState(false);
 	const [sending, setSending] = useState<string | null>(null);
 	const alive = useRef(true);
+	const unmountController = useRef<AbortController | null>(null);
 	const inFlight = useRef(new Map<string, { started: boolean; cancelled: boolean }>());
 	const revision = useRef(0);
 	const upsert = useCallback((note: MessageAnnotation) => {
@@ -30,7 +31,7 @@ export function useAnnotationModel(session: ActiveSession) {
 		setError(false);
 		const startRevision = revision.current;
 		try {
-			await waitForCommittedPaint();
+			await waitForCommittedPaint({ signal: unmountController.current?.signal });
 			if (!alive.current) return;
 			const loaded = await window.vetta.messageAnnotations.list(session.runtimeId);
 			if (alive.current)
@@ -47,12 +48,16 @@ export function useAnnotationModel(session: ActiveSession) {
 	}, [session.runtimeId]);
 	useEffect(() => {
 		alive.current = true;
+		const controller = new AbortController();
+		unmountController.current = controller;
 		const unsubscribe = window.vetta.messageAnnotations.onChanged((event) => {
 			if (event.sessionPath === session.sessionPath) upsert(event.annotation);
 		});
 		void reload();
 		return () => {
 			alive.current = false;
+			controller.abort();
+			if (unmountController.current === controller) unmountController.current = null;
 			unsubscribe();
 		};
 	}, [reload, session.sessionPath, upsert]);
@@ -71,7 +76,7 @@ export function useAnnotationModel(session: ActiveSession) {
 		setSending(captured.id);
 		setError(false);
 		try {
-			await waitForCommittedPaint();
+			await waitForCommittedPaint({ signal: unmountController.current?.signal });
 			if (!alive.current || operation.cancelled) return;
 			operation.started = true;
 			const result = await window.vetta.messageAnnotations.ask(session.runtimeId, {

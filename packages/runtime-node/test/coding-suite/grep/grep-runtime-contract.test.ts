@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	createGrepTool,
 	createGrepToolRegistration,
 	GREP_TOOL_DESCRIPTION,
 	GrepToolInputSchema,
+	type ToolProcessSpawner,
 } from "../../../src/coding/index.js";
 
 describe("runtime grep tool", () => {
@@ -182,5 +184,61 @@ describe("runtime grep tool", () => {
 				signal: controller.signal,
 			}),
 		).rejects.toThrow("Operation aborted");
+	});
+
+	it("surfaces shim failures that exit with code 1 and stderr instead of reporting no matches", async () => {
+		const fakeSpawner = (stderrText: string): ToolProcessSpawner => {
+			return () => {
+				const stdout = new PassThrough();
+				const stderr = new PassThrough();
+				let closeListener: ((code: number | null) => void) | undefined;
+				queueMicrotask(() => {
+					if (stderrText) stderr.write(stderrText);
+					stdout.end();
+					stderr.end();
+					closeListener?.(1);
+				});
+				return {
+					stdout,
+					stderr,
+					kill: () => {},
+					onClose: (listener) => {
+						closeListener = listener;
+					},
+					onError: () => {},
+				};
+			};
+		};
+
+		const shimError = "Shim: Could not create process with command 'mise.exe x -- rg'.";
+		const brokenRuntime = createGrepTool(process.cwd(), {
+			operations: { isDirectory: () => true },
+			rgPath: "rg",
+			spawnProcess: fakeSpawner(shimError),
+		});
+		await expect(
+			brokenRuntime.execute({
+				sessionId: "session-1",
+				turnId: "turn-1",
+				toolCallId: "runtime-grep-shim-error",
+				input: { pattern: "robot" },
+				signal: new AbortController().signal,
+			}),
+		).rejects.toThrow(shimError);
+
+		const emptyRuntime = createGrepTool(process.cwd(), {
+			operations: { isDirectory: () => true },
+			rgPath: "rg",
+			spawnProcess: fakeSpawner(""),
+		});
+		await expect(
+			emptyRuntime.execute({
+				sessionId: "session-1",
+				turnId: "turn-2",
+				toolCallId: "runtime-grep-no-match",
+				input: { pattern: "robot" },
+				signal: new AbortController().signal,
+			}),
+		).resolves.toEqual({ content: [{ type: "text", text: "No matches found" }] });
 	});
 });

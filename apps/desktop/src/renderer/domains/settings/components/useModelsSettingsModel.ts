@@ -1,4 +1,4 @@
-import type { FetchedProviderModel, ModelsConfigData } from "@preload/api.js";
+import type { FetchedProviderModel, ImageGenerationProtocol, ModelsConfigData } from "@preload/api.js";
 import { waitForCommittedPaint } from "@shared/lib/committed-paint";
 import { localModelsConfigAtom, modelCatalog } from "@shared/store/model-catalog";
 import { showToast } from "@shared/store/toast-atoms";
@@ -32,6 +32,7 @@ export interface ModelFormState {
 	input: string[];
 	imageGenerationTextToImage: boolean;
 	imageGenerationImageToImage: boolean;
+	imageGenerationProtocol: "" | ImageGenerationProtocol;
 	contextWindow: string;
 	maxTokens: string;
 }
@@ -175,6 +176,7 @@ export const emptyModel: ModelFormState = {
 	input: ["text"],
 	imageGenerationTextToImage: false,
 	imageGenerationImageToImage: false,
+	imageGenerationProtocol: "",
 	contextWindow: "",
 	maxTokens: "",
 };
@@ -725,6 +727,7 @@ function modelToForm(model: ModelEntry): ModelFormState {
 		input: model.input ?? ["text"],
 		imageGenerationTextToImage: model.imageGeneration?.textToImage ?? false,
 		imageGenerationImageToImage: model.imageGeneration?.imageToImage ?? false,
+		imageGenerationProtocol: model.imageGeneration?.protocol ?? "",
 		contextWindow: model.contextWindow != null ? String(model.contextWindow) : "",
 		maxTokens: model.maxTokens != null ? String(model.maxTokens) : "",
 	};
@@ -748,6 +751,7 @@ function formToModelDef(form: ModelFormState): ModelEntry {
 		model.imageGeneration = {
 			...(form.imageGenerationTextToImage ? { textToImage: true } : {}),
 			...(form.imageGenerationImageToImage ? { imageToImage: true } : {}),
+			...(form.imageGenerationProtocol ? { protocol: form.imageGenerationProtocol } : {}),
 		};
 	}
 	const contextWindow = Number(form.contextWindow.trim());
@@ -776,6 +780,7 @@ function fetchedModelToDefinition(model: FetchedProviderModel): ModelEntry {
 		definition.imageGeneration = {
 			...(model.imageGeneration.textToImage ? { textToImage: true } : {}),
 			...(model.imageGeneration.imageToImage ? { imageToImage: true } : {}),
+			...(model.imageGeneration.protocol ? { protocol: model.imageGeneration.protocol } : {}),
 		};
 	}
 	return definition;

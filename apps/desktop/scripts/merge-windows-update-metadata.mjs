@@ -20,6 +20,7 @@ export async function mergeWindowsUpdateMetadata({ releaseDir = defaultReleaseDi
 		mergedFileName: "latest.yml",
 		compareFiles,
 		label: "merge-windows-update",
+		platformFamily: "win32",
 	});
 }
 

@@ -4,6 +4,8 @@ import { resolveProviderMaxRetries } from "../retry-policy.js";
 
 const claudeCodeVersion = "2.1.2";
 
+type AnthropicDefaultHeaders = Record<string, string | null>;
+
 export function normalizeAnthropicBaseUrl(baseUrl: string | undefined): string | undefined {
 	if (!baseUrl) return undefined;
 	const trimmed = baseUrl.trim();
@@ -34,15 +36,17 @@ export function createAnthropicClient(
 ): { client: Anthropic; isOAuthToken: boolean } {
 	const resolvedMaxRetries = resolveProviderMaxRetries(maxRetries);
 	const baseURL = normalizeAnthropicBaseUrl(model.gatewayUrl || model.baseUrl);
+	const betaFeatures = interleavedThinking ? ["interleaved-thinking-2025-05-14"] : [];
+
 	if (model.provider === "github-copilot") {
-		const betaFeatures = interleavedThinking ? ["interleaved-thinking-2025-05-14"] : [];
 		return {
 			client: new Anthropic({
 				apiKey: null,
 				authToken: apiKey,
+				webhookKey: null,
 				baseURL,
 				dangerouslyAllowBrowser: true,
-				defaultHeaders: mergeHeaders(
+				defaultHeaders: buildAnthropicDefaultHeaders(
 					{
 						accept: "application/json",
 						"anthropic-dangerous-direct-browser-access": "true",
@@ -59,21 +63,20 @@ export function createAnthropicClient(
 		};
 	}
 
-	const betaFeatures = ["fine-grained-tool-streaming-2025-05-14"];
-	if (interleavedThinking) betaFeatures.push("interleaved-thinking-2025-05-14");
-
 	if (isOAuthToken(apiKey)) {
+		const oauthBetas = ["claude-code-20250219", "oauth-2025-04-20", ...betaFeatures];
 		return {
 			client: new Anthropic({
 				apiKey: null,
 				authToken: apiKey,
+				webhookKey: null,
 				baseURL,
 				dangerouslyAllowBrowser: true,
-				defaultHeaders: mergeHeaders(
+				defaultHeaders: buildAnthropicDefaultHeaders(
 					{
 						accept: "application/json",
 						"anthropic-dangerous-direct-browser-access": "true",
-						"anthropic-beta": `claude-code-20250219,oauth-2025-04-20,${betaFeatures.join(",")}`,
+						"anthropic-beta": oauthBetas.join(","),
 						"user-agent": `claude-cli/${claudeCodeVersion} (external, cli)`,
 						"x-app": "cli",
 					},
@@ -87,16 +90,21 @@ export function createAnthropicClient(
 		};
 	}
 
+	// 新版 @anthropic-ai/sdk@1.x（API 2026-10-21）统一采用 Authorization: Bearer 鉴权。
+	// 始终显式传入 authToken 与 apiKey: null / webhookKey: null，阻断 SDK 隐式读取
+	// ANTHROPIC_AUTH_TOKEN、ANTHROPIC_API_KEY 或本地默认 credential chain。
 	return {
 		client: new Anthropic({
-			apiKey,
+			apiKey: null,
+			authToken: apiKey,
+			webhookKey: null,
 			baseURL,
 			dangerouslyAllowBrowser: true,
-			defaultHeaders: mergeHeaders(
+			defaultHeaders: buildAnthropicDefaultHeaders(
 				{
 					accept: "application/json",
 					"anthropic-dangerous-direct-browser-access": "true",
-					"anthropic-beta": betaFeatures.join(","),
+					...(betaFeatures.length > 0 ? { "anthropic-beta": betaFeatures.join(",") } : {}),
 				},
 				model.headers,
 				optionsHeaders,
@@ -112,10 +120,26 @@ function isOAuthToken(apiKey: string): boolean {
 	return apiKey.includes("sk-ant-oat");
 }
 
-function mergeHeaders(...headerSources: (Record<string, string> | undefined)[]): Record<string, string> {
-	const merged: Record<string, string> = {};
-	for (const headers of headerSources) {
-		if (headers) Object.assign(merged, headers);
+function hasHeaderCaseInsensitive(headers: Record<string, string>, target: string): boolean {
+	const lowered = target.toLowerCase();
+	return Object.keys(headers).some((key) => key.toLowerCase() === lowered);
+}
+
+function buildAnthropicDefaultHeaders(
+	baseHeaders: Record<string, string>,
+	...customHeaderSources: (Record<string, string> | undefined)[]
+): AnthropicDefaultHeaders {
+	const customHeaders: Record<string, string> = {};
+	for (const headers of customHeaderSources) {
+		if (headers) Object.assign(customHeaders, headers);
+	}
+	const merged: AnthropicDefaultHeaders = { ...baseHeaders, ...customHeaders };
+	// 用户显式指定 x-api-key 且未提供 Authorization 时，移除 SDK 默认注入的 Bearer 头，避免双鉴权头冲突。
+	if (
+		hasHeaderCaseInsensitive(customHeaders, "x-api-key") &&
+		!hasHeaderCaseInsensitive(customHeaders, "authorization")
+	) {
+		merged.authorization = null;
 	}
 	return merged;
 }

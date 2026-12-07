@@ -21,6 +21,7 @@ export type ModelCredential =
 
 export interface ModelCredentialStore {
 	setFallbackResolver(resolver: (provider: string) => string | undefined): void;
+	hasRuntimeApiKey?(provider: string): boolean;
 	get(provider: string): ModelCredential | undefined;
 	hasAuth(provider: string): boolean;
 	getApiKey(provider: string): Promise<string | undefined>;

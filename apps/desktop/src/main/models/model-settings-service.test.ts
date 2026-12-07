@@ -434,3 +434,39 @@ describe("Magpie 写入的服务商", () => {
 		expect(current().providers.magpie?.credentialRef).toBeUndefined();
 	});
 });
+
+describe("自定义端点环境变量形式 API Key", () => {
+	it.each([
+		["MY_CUSTOM_API_KEY", "MY_CUSTOM_API_KEY"],
+		["env:MY_CUSTOM_API_KEY", "env:MY_CUSTOM_API_KEY"],
+		["$MY_CUSTOM_API_KEY", "env:MY_CUSTOM_API_KEY"],
+		[`\${MY_CUSTOM_API_KEY}`, "env:MY_CUSTOM_API_KEY"],
+	] as const)("输入 %s 识别为外部环境变量引用并保存为 %s，不写入加密钥匙串", async (input, expected) => {
+		let config: ModelsConfig = { providers: {} };
+		const credentials = createCredentialStore();
+		const service = new ModelSettingsService({
+			readConfig: async () => config,
+			writeConfig: async (next) => {
+				config = next;
+			},
+			refreshRegistry: async () => {},
+			credentials,
+		});
+
+		await service.replaceConfig({
+			providers: {
+				cc: {
+					api: "anthropic-messages",
+					baseUrl: "https://cc.example.com/v1",
+					apiKey: input,
+					models: [{ id: "claude-sonnet-5-5" }],
+				},
+			},
+		});
+
+		expect(config.providers.cc?.apiKey).toBe(expected);
+		expect(config.providers.cc?.credentialRef).toBeUndefined();
+		expect(credentials.values.size).toBe(0);
+		expect((await service.getRendererConfig()).providers.cc?.apiKey).toBe(expected);
+	});
+});

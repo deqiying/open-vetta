@@ -19,7 +19,8 @@ interface TaskStatus {
 }
 
 /** 真的把 helper 编出来、经回环 SSH 上传并运行：协议两端一起测，不是对着一份假的应答。 */
-describe.skipIf(!hasGo)("远端 helper（真实二进制，经回环 SSH）", () => {
+// apps/ssh-helper 仅面向 POSIX 远端（使用 syscall.SysProcAttr.Setsid / syscall.Kill），Windows 上无法编成本机回环二进制。
+describe.skipIf(!hasGo || process.platform === "win32")("远端 helper（真实二进制，经回环 SSH）", () => {
 	beforeAll(() => {
 		helperBinary = join(mkdtempSync(join(tmpdir(), "vetta-helper-build-")), "vetta-ssh-helper");
 		execFileSync("go", ["build", "-o", helperBinary, "./cmd/vetta-ssh-helper"], {

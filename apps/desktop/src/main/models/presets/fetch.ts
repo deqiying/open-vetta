@@ -148,8 +148,8 @@ async function fetchAnthropicModels(
 			signal,
 			headers: {
 				Accept: "application/json",
-				"x-api-key": apiKey,
-				"anthropic-version": "2023-06-01",
+				Authorization: `Bearer ${apiKey}`,
+				"anthropic-version": "2026-10-21",
 			},
 		});
 		const body = (await readJson(response, url, AUTH_STATUSES)) as {

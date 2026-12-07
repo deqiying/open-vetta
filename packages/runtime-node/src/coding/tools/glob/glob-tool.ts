@@ -213,8 +213,10 @@ function runRipgrepFiles(input: RipgrepFilesInput): Promise<RipgrepFilesResult> 
 			}
 			if (!killedDueToLimit) {
 				if (pending.length > 0) accept(pending);
-				// 0 = matches, 1 = no matches; anything else is a real failure.
-				if (code !== 0 && code !== 1) {
+				// 0 = matches, 1 = no matches (with empty stderr); exit 1 with stderr and zero paths
+				// indicates a shim/wrapper failure rather than an empty search result.
+				const hasWrapperFailure = code === 1 && paths.length === 0 && stderr.trim().length > 0;
+				if ((code !== 0 && code !== 1) || hasWrapperFailure) {
 					settle(() => reject(new Error(stderr.trim() || `ripgrep exited with code ${code}`)));
 					return;
 				}

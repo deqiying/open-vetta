@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,11 +49,12 @@ describe("CustomImageProviderManager", () => {
 	let fetchMock: ReturnType<typeof vi.fn>;
 	let vaultDirectory: string;
 
-	function createManager(): CustomImageProviderManager {
+	function createManager(env?: Readonly<Record<string, string | undefined>>): CustomImageProviderManager {
 		return new CustomImageProviderManager(registry, artifacts, {
 			storePath: join(directory, "custom-image-providers.json"),
 			vault: new CredentialVault(vaultDirectory, new TestCryptography()),
 			fetch: fetchMock as unknown as (url: string, init: RequestInit) => Promise<Response>,
+			env,
 		});
 	}
 
@@ -283,6 +284,75 @@ describe("CustomImageProviderManager", () => {
 		);
 		expect(() => manager.save({ ...input, apiKey: "" })).toThrow(/API key/);
 		expect(() => manager.save({ ...input, model: " " })).toThrow(/Model/);
+		expect(() => manager.save({ ...input, protocol: "unknown-protocol" as unknown as "openai-images" })).toThrow(
+			/protocol/i,
+		);
 		expect(registry.listProviders()).toEqual([]);
+	});
+
+	it("persists protocol across restarts, defaults legacy entries to openai-images, and resolves env var keys", async () => {
+		const storePath = join(directory, "custom-image-providers.json");
+		writeFileSync(
+			storePath,
+			JSON.stringify({
+				schemaVersion: 1,
+				providers: [
+					{
+						id: "legacy-1",
+						name: "Legacy OpenAI",
+						baseUrl: "https://legacy.example.com/v1",
+						model: "dall-e-3",
+						supportsTextToImage: true,
+						supportsImageToImage: false,
+					},
+				],
+			}),
+			"utf8",
+		);
+
+		const env = { CUSTOM_GEMINI_KEY: "gem-env-secret-42" };
+		const manager = createManager(env);
+		expect(manager.list()).toEqual([expect.objectContaining({ id: "legacy-1", protocol: "openai-images" })]);
+
+		const saved = manager.save({
+			name: "Gemini Custom",
+			protocol: "google-gemini",
+			baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+			model: "gemini-2.5-flash-image",
+			supportsTextToImage: true,
+			supportsImageToImage: true,
+			apiKey: "env:CUSTOM_GEMINI_KEY",
+		});
+		expect(saved.protocol).toBe("google-gemini");
+
+		// 模拟重启后从磁盘与 Vault 恢复，并以环境变量引用发出 Gemini 请求。
+		registry = new MediaProviderRegistry(new JobManager());
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG_BASE64 } }] } }],
+			}),
+		);
+		const restored = createManager(env);
+		expect(restored.list().find((item) => item.id === saved.id)?.protocol).toBe("google-gemini");
+
+		const job = await registry.submit(
+			{
+				operation: "generate",
+				ownerId,
+				providerId: `custom-openai:${saved.id}`,
+				kind: "image",
+				mode: "text-to-image",
+				prompt: "starry night",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(job.status).toBe("succeeded");
+		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(url).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+		);
+		expect(init.headers).toMatchObject({ "x-goog-api-key": "gem-env-secret-42" });
+		restored.dispose();
 	});
 });

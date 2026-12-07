@@ -35,9 +35,15 @@ export function createOpenAIResponsesClient(
 	apiKey: string,
 	options?: OpenAIResponsesOptions,
 ): OpenAI {
+	const baseURL = model.gatewayUrl || model.baseUrl;
+	const isOfficialOpenAI = baseURL.includes("api.openai.com");
 	return new OpenAI({
 		apiKey,
-		baseURL: model.gatewayUrl || model.baseUrl,
+		adminAPIKey: null,
+		webhookSecret: null,
+		// 自定义端点显式屏蔽宿主机 OPENAI_ORG_ID / OPENAI_PROJECT_ID，避免把官方组织头透传到第三方网关。
+		...(isOfficialOpenAI ? {} : { organization: null, project: null }),
+		baseURL,
 		dangerouslyAllowBrowser: true,
 		defaultHeaders: resolveOpenAIResponsesHeaders(model, context, options),
 		fetch: options?.fetch,

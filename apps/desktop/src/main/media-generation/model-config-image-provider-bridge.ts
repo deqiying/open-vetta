@@ -1,3 +1,4 @@
+import { createNodeConfigurationValueResolver, type NodeConfigurationValueResolver } from "@vetta/runtime-node/host";
 import type { Disposable } from "@vetta-org/capability-sdk";
 import { getAppLogger } from "../logger.js";
 import type { ModelCredentialStore } from "../models/model-credential-store.js";
@@ -7,6 +8,11 @@ import {
 	type ProviderConfig,
 	readModelsConfigSync,
 } from "../models/model-settings-service.js";
+import {
+	DEFAULT_IMAGE_GENERATION_PROTOCOL,
+	type ImageGenerationProtocol,
+	isImageGenerationProtocol,
+} from "./image-protocol-types.js";
 import type { MediaArtifactStore } from "./media-artifact-store.js";
 import type { MediaProviderRegistry } from "./media-provider-registry.js";
 import {
@@ -51,31 +57,30 @@ function normalizeSafeHttpBaseUrl(value: string | undefined): string | undefined
 	return url.toString().replace(/\/+$/, "");
 }
 
-function resolveEnvApiKeyName(value: string): string | undefined {
-	const trimmed = value.trim();
-	const envMatch = /^env:([A-Z_][A-Z0-9_]*)$/i.exec(trimmed);
-	if (envMatch?.[1]) return envMatch[1];
-	if (/^[A-Z_][A-Z0-9_]*$/.test(trimmed)) return trimmed;
-	return undefined;
-}
-
 function resolveProviderApiKey(
 	provider: ProviderConfig,
 	credentials: Pick<ModelCredentialStore, "get">,
-	env: Readonly<Record<string, string | undefined>>,
+	valueResolver: NodeConfigurationValueResolver,
 ): string | undefined {
 	if (provider.credentialRef) {
 		return credentials.get(provider.credentialRef);
 	}
 	const raw = provider.apiKey?.trim();
-	if (!raw || raw === MASKED_MODEL_API_KEY || raw.startsWith("!") || raw.startsWith("cmd:")) {
+	if (!raw || raw === MASKED_MODEL_API_KEY) {
 		return undefined;
 	}
-	const envName = resolveEnvApiKeyName(raw);
-	if (envName) {
-		return env[envName]?.trim() || undefined;
-	}
-	return raw;
+	return valueResolver.resolve(raw)?.trim() || undefined;
+}
+
+function resolveModelImageProtocol(
+	providerApi: string | undefined,
+	modelApi: string | undefined,
+	explicitProtocol: unknown,
+): ImageGenerationProtocol {
+	if (isImageGenerationProtocol(explicitProtocol)) return explicitProtocol;
+	const effectiveApi = (modelApi ?? providerApi)?.trim().toLowerCase();
+	if (effectiveApi === "google-generative-ai") return "google-gemini";
+	return DEFAULT_IMAGE_GENERATION_PROTOCOL;
 }
 
 function extractImageModels(provider: ProviderConfig): OpenAiCompatibleImageModelConfig[] {
@@ -84,10 +89,12 @@ function extractImageModels(provider: ProviderConfig): OpenAiCompatibleImageMode
 		const supportsTextToImage = model.imageGeneration?.textToImage === true;
 		const supportsImageToImage = model.imageGeneration?.imageToImage === true;
 		if (!supportsTextToImage && !supportsImageToImage) continue;
+		const protocol = resolveModelImageProtocol(provider.api, model.api, model.imageGeneration?.protocol);
 		models.push({
 			id: model.id,
 			...(model.modelId ? { upstreamModelId: model.modelId } : {}),
 			displayName: model.name?.trim() || model.id,
+			protocol,
 			supportsTextToImage,
 			supportsImageToImage,
 		});
@@ -95,9 +102,12 @@ function extractImageModels(provider: ProviderConfig): OpenAiCompatibleImageMode
 	return models;
 }
 
-function hasExplicitAuthorizationHeader(headers: Record<string, string> | undefined): boolean {
+function hasExplicitAuthHeader(headers: Record<string, string> | undefined): boolean {
 	if (!headers) return false;
-	return Object.keys(headers).some((key) => key.toLowerCase() === "authorization");
+	return Object.keys(headers).some((key) => {
+		const lower = key.toLowerCase();
+		return lower === "authorization" || lower === "x-goog-api-key" || lower === "x-api-key";
+	});
 }
 
 interface ActiveRegistration {
@@ -107,7 +117,7 @@ interface ActiveRegistration {
 
 export class ModelConfigImageProviderBridge {
 	private readonly readConfig: () => ModelsConfig;
-	private readonly env: Readonly<Record<string, string | undefined>>;
+	private readonly valueResolver: NodeConfigurationValueResolver;
 	private readonly registrations = new Map<string, ActiveRegistration>();
 
 	constructor(
@@ -116,7 +126,7 @@ export class ModelConfigImageProviderBridge {
 		private readonly options: ModelConfigImageProviderBridgeOptions,
 	) {
 		this.readConfig = options.readConfig ?? readModelsConfigSync;
-		this.env = options.env ?? process.env;
+		this.valueResolver = createNodeConfigurationValueResolver({ environment: options.env ?? process.env });
 	}
 
 	sync(config?: ModelsConfig): void {
@@ -138,7 +148,7 @@ export class ModelConfigImageProviderBridge {
 			const displayName = provider.displayName?.trim() || providerId;
 			const headers = provider.headers ? { ...provider.headers } : undefined;
 			const requireApiKey =
-				!hasExplicitAuthorizationHeader(headers) && Boolean(provider.credentialRef || provider.apiKey?.trim());
+				!hasExplicitAuthHeader(headers) && Boolean(provider.credentialRef || provider.apiKey?.trim());
 
 			const fingerprint = JSON.stringify({
 				displayName,
@@ -169,7 +179,7 @@ export class ModelConfigImageProviderBridge {
 						},
 						() => {
 							const latest = this.readConfig().providers[providerId] ?? provider;
-							return resolveProviderApiKey(latest, this.options.credentials, this.env);
+							return resolveProviderApiKey(latest, this.options.credentials, this.valueResolver);
 						},
 						this.options.fetch,
 					),

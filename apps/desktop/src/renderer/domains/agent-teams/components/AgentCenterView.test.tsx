@@ -22,6 +22,7 @@ vi.mock("@vetta-org/ui", () => ({
 		</button>
 	),
 	Input: (props: Record<string, unknown>) => <input {...props} />,
+	SELECT_TRIGGER_CLASS: "",
 	cn: (...values: readonly unknown[]) => values.filter(Boolean).join(" "),
 }));
 vi.mock("./AgentProfileSheet", () => ({ AgentProfileSheet: () => <div>sheet</div> }));

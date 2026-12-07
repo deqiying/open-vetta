@@ -62,4 +62,67 @@ describe("waitForCommittedPaint", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("settles cleanly without throwing if fallback timeout fires after window teardown", async () => {
+		vi.useFakeTimers();
+		const originalWindow = globalThis.window;
+		try {
+			vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+			vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+
+			const barrier = waitForCommittedPaint({ timeoutMs: 50 });
+			vi.stubGlobal("window", undefined);
+
+			await vi.advanceTimersByTimeAsync(50);
+			await expect(barrier).resolves.toBe("timeout");
+		} finally {
+			vi.stubGlobal("window", originalWindow);
+			vi.useRealTimers();
+		}
+	});
+
+	it("settles cleanly without throwing if first animation frame fires after window teardown", async () => {
+		vi.useFakeTimers();
+		const originalWindow = globalThis.window;
+		try {
+			vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+			const frames: FrameRequestCallback[] = [];
+			vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+				frames.push(callback);
+				return frames.length;
+			});
+
+			const barrier = waitForCommittedPaint({ timeoutMs: 50 });
+			vi.stubGlobal("window", undefined);
+
+			frames.shift()?.(0);
+			await expect(barrier).resolves.toBe("timeout");
+		} finally {
+			vi.stubGlobal("window", originalWindow);
+			vi.useRealTimers();
+		}
+	});
+
+	it("cancels pending timeout and animation frame when aborted", async () => {
+		vi.useFakeTimers();
+		try {
+			vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+			const cancelledFrames: number[] = [];
+			vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+				cancelledFrames.push(id);
+			});
+			vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 42);
+			const controller = new AbortController();
+
+			const barrier = waitForCommittedPaint({ timeoutMs: 100, signal: controller.signal });
+			expect(vi.getTimerCount()).toBe(1);
+			controller.abort();
+
+			await expect(barrier).resolves.toBe("timeout");
+			expect(vi.getTimerCount()).toBe(0);
+			expect(cancelledFrames).toEqual([42]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

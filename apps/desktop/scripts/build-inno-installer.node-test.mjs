@@ -3,7 +3,12 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { unpackedDirectory, writeAppUpdateConfig, writeInnoVerificationManifest } from "./build-inno-installer.mjs";
+import {
+	buildWindowsUpdateMetadata,
+	unpackedDirectory,
+	writeAppUpdateConfig,
+	writeInnoVerificationManifest,
+} from "./build-inno-installer.mjs";
 import { windowsSupplementalArtifactNames } from "./windows-packaging-contract.mjs";
 import { resolveUpdatePublishConfig } from "./resolve-update-publish-config.mjs";
 
@@ -67,4 +72,18 @@ test("names supplemental Windows packages per architecture", () => {
 		"Vetta-1.2.3-win-arm64.msi",
 		"Vetta-1.2.3-win-arm64.zip",
 	]);
+});
+
+test("records the built Windows platform tag in latest.yml metadata", () => {
+	const metadata = buildWindowsUpdateMetadata({
+		version: "1.2.3",
+		arch: "x64",
+		fileName: "Vetta-1.2.3-win-x64.exe",
+		sha512: "abc",
+		size: 123,
+		releaseDate: "2026-12-07T00:00:00.000Z",
+	});
+	assert.deepEqual(metadata.platforms, ["win32-x64"]);
+	assert.equal(metadata.path, "Vetta-1.2.3-win-x64.exe");
+	assert.deepEqual(metadata.files, [{ url: "Vetta-1.2.3-win-x64.exe", sha512: "abc", size: 123 }]);
 });

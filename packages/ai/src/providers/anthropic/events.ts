@@ -245,6 +245,7 @@ function mapStopReason(reason: Anthropic.Messages.StopReason): StopReason {
 		case "stop_sequence":
 			return "stop";
 		case "max_tokens":
+		case "model_context_window_exceeded":
 			return "length";
 		case "tool_use":
 			return "toolUse";

@@ -19,6 +19,7 @@ vi.mock("@vetta-org/ui", () => ({
 	),
 	cn: (...values: readonly unknown[]) => values.filter(Boolean).join(" "),
 	Input: (props: Record<string, unknown>) => <input {...props} />,
+	SELECT_TRIGGER_CLASS: "",
 	Switch: ({
 		checked,
 		onCheckedChange,

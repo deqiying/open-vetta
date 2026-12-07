@@ -46,9 +46,21 @@ function windowsLoopbackShell(): string {
 	throw new Error("Git for Windows sh.exe is required for loopback SSH tests");
 }
 
+function createSanitizedLoopbackEnv(home: string, loginShell: string): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		// 剥离宿主 shell 注入钩子（BASH_ENV / ENV），避免回环测试的每条 /bin/sh -c 命令重复执行开发者本机 .bashrc / mise activate。
+		if (/^(bash_env|env)$/i.test(key)) continue;
+		env[key] = value;
+	}
+	env.HOME = home;
+	env.SHELL = loginShell;
+	return env;
+}
+
 function createWindowsLoopbackRunner(home: string): SshProcessRunner {
 	const shell = windowsLoopbackShell();
-	const baseEnv = { ...process.env, HOME: toLoopbackRemotePath(home), SHELL: "/bin/sh" };
+	const baseEnv = createSanitizedLoopbackEnv(toLoopbackRemotePath(home), "/bin/sh");
 	const wrapper = [
 		'const { spawn } = require("node:child_process");',
 		'const child = spawn(process.argv[1], ["-c", process.argv[2]], { stdio: ["pipe", "pipe", "pipe"] });',
@@ -171,7 +183,7 @@ export function createLoopbackSshConnection(
 					? createWindowsLoopbackRunner(home)
 					: createNodeSshProcessRunner({
 							sshBinary: fakeSsh,
-							baseEnv: { ...process.env, SHELL: loginShell, HOME: home },
+							baseEnv: createSanitizedLoopbackEnv(home, loginShell),
 						}),
 			controlPath: join(directory, "cp"),
 			...connectionOptions,

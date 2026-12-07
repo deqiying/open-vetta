@@ -68,3 +68,18 @@
    - 已有 `custom-image-providers.json` 与独立添加入口保持不变，方便为生图单独配置独立网关、密钥或专门的模型集合；两者注册到同一 `MediaProviderRegistry`，均可在「Agent 配置 → 图片」的下拉中选用。
 3. **机密边界不变**：
    - 桥接服务商的 API Key 仅在 `submit()` 时从 `ModelCredentialStore` / 环境变量按需读取，不进描述符与日志；若服务商未配置任何密钥（如本机免鉴权网关），允许不附带 `Authorization` 头请求；同源下载策略与错误脱敏保持一致。
+
+## 修订（2026）：多协议适配与 2025–2026 生图能力升级
+
+随着主流生图模型（OpenAI `gpt-image-1.5` / `gpt-image-1`、Google `gemini-2.5-flash-image` / `gemini-3-pro-image-preview` 及 OpenAI Responses 原生 `image_generation` 工具）成为常规端点，仅支持单一 `/images/*` 协议与单图编辑已无法覆盖用户自带的官方/聚合服务。本次修订按以下边界扩展，不改变机密存储与插件无凭据原则：
+
+1. **三套显式生图协议（`ImageGenerationProtocol`）**：
+   - `openai-images`（默认，向后兼容旧配置）：`POST {baseUrl}/images/generations`（JSON）与 `POST {baseUrl}/images/edits`（`multipart/form-data`，单图用 `image`，多图 2–16 张用 `image[]`，可选 `mask`、`quality`、`background`、`output_format`、`input_fidelity`）。
+   - `google-gemini`：`POST {baseUrl}/models/{model}:generateContent`（JSON，`responseModalities: ["IMAGE"]`，支持 1–16 张 `inlineData` 参考图、`imageConfig.aspectRatio` 与 `imageConfig.imageSize`），默认使用 `x-goog-api-key` 认证头（若配置了自定义认证头则尊重用户头），不支持 `mask` 时返回明确 `invalid-request`。
+   - `openai-responses`：`POST {baseUrl}/responses`（JSON，携带 `tools: [{ type: "image_generation", ... }]`、`tool_choice: { type: "image_generation" }`、`store: false`，支持 1–16 张 `input_image`），从 `output` 中提取 `image_generation_call.result`，不支持 `mask` 时返回明确 `invalid-request`。
+   - 「自定义图片服务」显式保存 `protocol`（旧配置缺省回退 `openai-images`）；`models.json` 的 `imageGeneration.protocol` 可按模型显式覆写，未填写时按 `api` 推断（`google-generative-ai` → `google-gemini`，其余 → `openai-images`）。
+2. **公共媒体契约与 `image-gen` 工具增强**：
+   - `MediaGenerateInput` / `PluginMediaGenerateRequest` 增加可选的 `quality`、`background`、`outputFormat`、`inputFidelity`（仅在调用方显式指定时透传给上游，保持对严格校验旧网关的最小载荷兼容）。
+   - `edit_image` 支持最多 16 张参考图（`sourceImageIds` / `sourceImagePaths`）及可选 `maskImagePath`（以 `role: "mask"` 传给宿主），并完整兼容原有单图 `sourceImageId` / `sourceImagePath`。
+3. **统一环境变量 API Key 解析**：
+   - `ModelConfigImageProviderBridge` 与 `CustomImageProviderManager` 统一复用 `@vetta-org/runtime-node` 的 `createNodeConfigurationValueResolver`，在配置值为环境变量名（如 `OPENAI_API_KEY`）、`env:VAR`、`$VAR`、`${VAR}` 或 `!cmd` / `cmd:` 时按需解析；仍不隐式回退读取未配置的宿主环境变量。

@@ -2,11 +2,17 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getVettaHomePath } from "@vetta/action-rpc";
+import { createNodeConfigurationValueResolver, type NodeConfigurationValueResolver } from "@vetta/runtime-node/host";
 import { atomicWriteJSON } from "@vetta/toolkit/atomic-write";
 import type { Disposable } from "@vetta-org/capability-sdk";
 import type { CredentialVault } from "../credentials/credential-vault.js";
 import { getDesktopCredentialVault } from "../credentials/desktop-credential-vault.js";
 import { getAppLogger } from "../logger.js";
+import {
+	DEFAULT_IMAGE_GENERATION_PROTOCOL,
+	type ImageGenerationProtocol,
+	isImageGenerationProtocol,
+} from "./image-protocol-types.js";
 import type { MediaArtifactStore } from "./media-artifact-store.js";
 import type { MediaProviderRegistry } from "./media-provider-registry.js";
 import {
@@ -31,7 +37,9 @@ const NAME_MAX_LENGTH = 64;
 const MODEL_MAX_LENGTH = 128;
 const log = getAppLogger("custom-image-providers");
 
-export type CustomImageProviderEntry = CustomImageProviderConfig;
+export interface CustomImageProviderEntry extends CustomImageProviderConfig {
+	readonly protocol: ImageGenerationProtocol;
+}
 
 export interface CustomImageProviderSummary extends CustomImageProviderEntry {
 	readonly hasApiKey: boolean;
@@ -41,11 +49,12 @@ export interface CustomImageProviderInput {
 	/** 缺省表示新增。 */
 	readonly id?: string;
 	readonly name: string;
+	readonly protocol?: ImageGenerationProtocol;
 	readonly baseUrl: string;
 	readonly model: string;
 	readonly supportsTextToImage: boolean;
 	readonly supportsImageToImage: boolean;
-	/** 编辑时留空表示沿用已存的 key；新增时必填。 */
+	/** 编辑时留空表示沿用已存的 key；新增时必填。支持明文或环境变量引用。 */
 	readonly apiKey?: string;
 }
 
@@ -53,6 +62,7 @@ export class CustomImageProviderError extends Error {
 	constructor(
 		readonly code:
 			| "invalid-name"
+			| "invalid-protocol"
 			| "invalid-base-url"
 			| "invalid-model"
 			| "no-capability"
@@ -76,6 +86,7 @@ export interface CustomImageProviderManagerOptions {
 	readonly storePath?: string;
 	readonly vault?: CredentialVault;
 	readonly fetch: CustomImageFetch;
+	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 function credentialRef(id: string) {
@@ -96,6 +107,7 @@ function parseEntry(value: unknown): CustomImageProviderEntry | undefined {
 	return {
 		id: raw.id,
 		name: raw.name,
+		protocol: isImageGenerationProtocol(raw.protocol) ? raw.protocol : DEFAULT_IMAGE_GENERATION_PROTOCOL,
 		baseUrl: raw.baseUrl,
 		model: raw.model,
 		supportsTextToImage: raw.supportsTextToImage === true,
@@ -125,6 +137,7 @@ function normalizeBaseUrl(value: string): string {
 export class CustomImageProviderManager {
 	private readonly storePath: string;
 	private readonly vault: CredentialVault;
+	private readonly valueResolver: NodeConfigurationValueResolver;
 	private readonly registrations = new Map<string, Disposable>();
 	private entries: CustomImageProviderEntry[];
 
@@ -135,6 +148,7 @@ export class CustomImageProviderManager {
 	) {
 		this.storePath = options.storePath ?? join(getVettaHomePath(), "desktop-app", STORE_FILE_NAME);
 		this.vault = options.vault ?? getDesktopCredentialVault();
+		this.valueResolver = createNodeConfigurationValueResolver({ environment: options.env ?? process.env });
 		this.entries = this.readStore();
 		for (const entry of this.entries) this.register(entry);
 	}
@@ -158,6 +172,10 @@ export class CustomImageProviderManager {
 			throw new CustomImageProviderError("invalid-model", "Model name is required (max 128 characters)");
 		}
 		const baseUrl = normalizeBaseUrl(input.baseUrl);
+		const rawProtocol = input.protocol ?? existing?.protocol ?? DEFAULT_IMAGE_GENERATION_PROTOCOL;
+		if (!isImageGenerationProtocol(rawProtocol)) {
+			throw new CustomImageProviderError("invalid-protocol", `Unsupported image protocol: ${String(rawProtocol)}`);
+		}
 		if (!input.supportsTextToImage && !input.supportsImageToImage) {
 			throw new CustomImageProviderError("no-capability", "Select at least one of text-to-image or image-to-image");
 		}
@@ -180,6 +198,7 @@ export class CustomImageProviderManager {
 		const entry: CustomImageProviderEntry = {
 			id,
 			name,
+			protocol: rawProtocol,
 			baseUrl,
 			model,
 			supportsTextToImage: input.supportsTextToImage,
@@ -231,7 +250,9 @@ export class CustomImageProviderManager {
 
 	private readApiKey(id: string): string | undefined {
 		try {
-			return this.vault.get(credentialRef(id));
+			const stored = this.vault.get(credentialRef(id));
+			if (!stored) return undefined;
+			return this.valueResolver.resolve(stored)?.trim() || undefined;
 		} catch (error) {
 			// 只记录原因，不记录任何密文或明文。
 			log.warn("自定义图片服务的 API Key 无法解密，将按未配置处理", {

@@ -21,6 +21,13 @@ const contentBlock = Type.Union([
 	objectWithType("tool_use", { id: Type.String(), name: Type.String(), input: Type.Unknown() }),
 	objectWithType("server_tool_use"),
 	objectWithType("web_search_tool_result"),
+	objectWithType("web_fetch_tool_result"),
+	objectWithType("code_execution_tool_result"),
+	objectWithType("bash_code_execution_tool_result"),
+	objectWithType("text_editor_code_execution_tool_result"),
+	objectWithType("tool_search_tool_result"),
+	objectWithType("container_upload"),
+	objectWithType("compaction"),
 ]);
 const contentDelta = Type.Union([
 	objectWithType("text_delta", { text: Type.String() }),
@@ -53,6 +60,7 @@ export const anthropicStreamEventSchema = Type.Union([
 					Type.Literal("tool_use"),
 					Type.Literal("pause_turn"),
 					Type.Literal("refusal"),
+					Type.Literal("model_context_window_exceeded"),
 					Type.Null(),
 				]),
 			},

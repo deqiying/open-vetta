@@ -147,30 +147,39 @@ describe("Desktop release workflow contracts", () => {
 		expect(parse(workflow).on.workflow_dispatch.inputs.auto_promote.default).toBe(true);
 	});
 
-	it("uploads GitHub update metadata only after every platform build succeeds", () => {
+	it("uploads GitHub update metadata for built platforms and promotes the release to latest", () => {
 		const job = jobs["publish-github-metadata"];
 		expect(job.needs).toEqual(["prepare", "build"]);
+		expect(job.if).toContain("always()");
+		expect(job.if).toContain("needs.prepare.result == 'success'");
 		expect(job.if).toContain("needs.prepare.outputs.should-publish == 'true'");
 		expect(job.if).toContain("needs.prepare.outputs.release_target == 'github'");
-		expect(job.if).not.toContain("always()");
-		expect(job.if).not.toContain("failure()");
+		expect(job.if).toContain("needs.build.result == 'success' || needs.build.result == 'failure'");
 		expect(job.permissions).toEqual({ contents: "write" });
 		const upload = job.steps.find(
 			(step) => step.name === "Merge per-architecture metadata and upload to GitHub Release",
 		);
+		expect(upload.env.BUILD_RESULT).toBe("$" + "{{ needs.build.result }}");
 		expect(upload.run).toContain("merge-mac-update-metadata.mjs");
 		expect(upload.run).toContain("merge-windows-update-metadata.mjs");
 		expect(upload.run.indexOf("merge-windows-update-metadata.mjs")).toBeLessThan(
 			upload.run.indexOf("gh release upload"),
 		);
+		expect(upload.run.indexOf("gh release upload")).toBeLessThan(
+			upload.run.indexOf(`gh release edit "\${TAG}" --prerelease=false --latest`),
+		);
 		expect(upload.run).toContain("latest*.yml");
+		expect(upload.run).toContain(`if [[ "\${BUILD_RESULT}" != "success" ]]`);
 		const download = job.steps.find((step) => step.name === "Download update metadata");
 		expect(download.with.pattern).toContain("'full' && 'desktop-*' || 'desktop-windows*'");
 		const windowsOnly = upload.run.split("\nelse\n")[1];
-		expect(windowsOnly).toContain(`test -s "\${METADATA}/latest-win-x64.yml"`);
-		expect(windowsOnly).toContain(`test -s "\${METADATA}/latest-win-arm64.yml"`);
+		expect(windowsOnly).not.toContain("latest-win-arm64.yml");
+		expect(windowsOnly).toContain(`if [[ ! -s "\${METADATA}/latest.yml" ]]`);
 		expect(windowsOnly).toContain(`"\${METADATA}/latest.yml" --clobber`);
 		expect(windowsOnly).not.toMatch(/latest\*|merge-mac/);
+		const buildGithub = jobs.build.steps.find((step) => step.name === "Add installers to GitHub Release");
+		expect(buildGithub.env.RELEASE_TARGET).toBe("$" + "{{ needs.prepare.outputs.release_target }}");
+		expect(buildGithub.run).toContain("--prerelease");
 	});
 
 	it("verifies both isolated macOS artifacts before a separate DMG-only pre-release", () => {

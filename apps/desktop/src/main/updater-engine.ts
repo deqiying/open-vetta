@@ -70,6 +70,50 @@ interface UpdateProviderAccess {
 	} | null;
 }
 
+const EXPLICIT_ARCH_PATTERN = /(?:^|[-_.])(x64|arm64|ia32)(?=[-_.])/i;
+
+interface PlatformTaggedUpdateInfo extends UpdateInfo {
+	platforms?: unknown;
+}
+
+function extractExplicitArch(name: string): string | undefined {
+	return EXPLICIT_ARCH_PATTERN.exec(name)?.[1]?.toLowerCase();
+}
+
+/**
+ * 判断远端更新清单是否包含当前客户端平台与架构的已构建产物。
+ * 优先校验 latest*.yml 显式声明的 `platforms`（如 `win32-x64`），
+ * 未声明时回退检查文件列表中的架构标记，避免单架构发布时跨架构误装。
+ */
+export function isUpdateInfoSupportedForPlatform(
+	info: UpdateInfo,
+	platform: NodeJS.Platform,
+	arch: string,
+	resolvedFiles?: readonly ResolvedUpdateFileInfo[],
+): boolean {
+	const currentPlatformTag = `${platform}-${arch}`.toLowerCase();
+	const declaredPlatforms = (info as PlatformTaggedUpdateInfo).platforms;
+	if (Array.isArray(declaredPlatforms)) {
+		const normalizedPlatforms = declaredPlatforms
+			.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+			.map((entry) => entry.trim().toLowerCase());
+		if (normalizedPlatforms.length > 0) {
+			return normalizedPlatforms.includes(currentPlatformTag);
+		}
+	}
+
+	const normalizedArch = arch.toLowerCase();
+	const candidateNames =
+		resolvedFiles && resolvedFiles.length > 0
+			? resolvedFiles.flatMap((file) => [file.url.pathname, file.info.url])
+			: info.files.map((file) => file.url);
+	const explicitArches = candidateNames
+		.map((name) => extractExplicitArch(name))
+		.filter((value): value is string => value !== undefined);
+	if (explicitArches.length === 0) return true;
+	return explicitArches.includes(normalizedArch);
+}
+
 function resolveUpdateFiles(updater: AppUpdater, info: UpdateInfo): Array<ResolvedUpdateFileInfo> {
 	const provider = (updater as unknown as UpdateProviderAccess).updateInfoAndProvider?.provider;
 	return provider?.resolveFiles(info) ?? [];
@@ -170,6 +214,10 @@ export class ElectronUpdaterEngine implements UpdateEngine {
 		private readonly quitHooks: UpdateEngineQuitHooks = {},
 		// 发布说明是双语的：GitHub 上两段同现，应用内只显示界面语言对应的一段。
 		private readonly getLanguage: () => ReleaseNoteLanguage = () => "en",
+		private readonly runtimePlatform: { readonly platform: NodeJS.Platform; readonly arch: string } = {
+			platform: process.platform,
+			arch: process.arch,
+		},
 	) {
 		this.updater.autoDownload = false;
 		// 跨多个版本更新时带上中间每一版的说明，而不只是最新一版。
@@ -198,12 +246,29 @@ export class ElectronUpdaterEngine implements UpdateEngine {
 		const result = await this.updater.checkForUpdates();
 		if (!result) return null;
 		const info = mapUpdateInfo(result.updateInfo, this.getLanguage());
-		const innoAsset = result.isUpdateAvailable
-			? this.innoWindowsUpdate?.select(result.updateInfo, resolveUpdateFiles(this.updater, result.updateInfo))
-			: null;
+		if (!result.isUpdateAvailable) {
+			this.useInnoUpdate = false;
+			return { hasUpdate: false, info };
+		}
+		const resolvedFiles = resolveUpdateFiles(this.updater, result.updateInfo);
+		if (
+			!isUpdateInfoSupportedForPlatform(
+				result.updateInfo,
+				this.runtimePlatform.platform,
+				this.runtimePlatform.arch,
+				resolvedFiles,
+			)
+		) {
+			console.info(
+				`[updater] latest version ${result.updateInfo.version} does not include platform ${this.runtimePlatform.platform}-${this.runtimePlatform.arch}`,
+			);
+			this.useInnoUpdate = false;
+			return { hasUpdate: false, info };
+		}
+		const innoAsset = this.innoWindowsUpdate?.select(result.updateInfo, resolvedFiles);
 		this.useInnoUpdate = innoAsset !== null && innoAsset !== undefined;
 		return {
-			hasUpdate: result.isUpdateAvailable,
+			hasUpdate: true,
 			info: innoAsset ? { ...info, ...innoAsset } : info,
 		};
 	}

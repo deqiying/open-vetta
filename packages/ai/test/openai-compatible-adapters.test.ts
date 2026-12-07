@@ -248,6 +248,32 @@ describe("OpenAI-compatible native adapters", () => {
 		await expect(response.result).rejects.toMatchObject({ code: "AI_ABORTED" });
 	});
 
+	it("does not leak host OPENAI_ORG_ID or OPENAI_PROJECT_ID to custom endpoints", async () => {
+		const previousOrg = process.env.OPENAI_ORG_ID;
+		const previousProject = process.env.OPENAI_PROJECT_ID;
+		process.env.OPENAI_ORG_ID = "org-leaked";
+		process.env.OPENAI_PROJECT_ID = "proj-leaked";
+		try {
+			const fixture = fixtureFor("openai-completions");
+			const transport = createProviderTestTransport([textResponse()]);
+			const response = await streamModel({
+				model: model(fixture),
+				context,
+				options: adapterOptions(transport.fetch),
+			});
+			await response.result;
+
+			const headers = new Headers(transport.requests[0]?.headers);
+			expect(headers.get("openai-organization")).toBeNull();
+			expect(headers.get("openai-project")).toBeNull();
+		} finally {
+			if (previousOrg === undefined) delete process.env.OPENAI_ORG_ID;
+			else process.env.OPENAI_ORG_ID = previousOrg;
+			if (previousProject === undefined) delete process.env.OPENAI_PROJECT_ID;
+			else process.env.OPENAI_PROJECT_ID = previousProject;
+		}
+	});
+
 	it("keeps the legacy stream API as an explicit error-event projection", async () => {
 		const fixture = fixtureFor("qwen-openai-completions");
 		const transport = createProviderTestTransport([openAISse([{ choices: "invalid" }])]);

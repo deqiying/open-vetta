@@ -7568,6 +7568,78 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "quality": {
+                "anyOf": [
+                  {
+                    "const": "auto",
+                    "type": "string"
+                  },
+                  {
+                    "const": "low",
+                    "type": "string"
+                  },
+                  {
+                    "const": "medium",
+                    "type": "string"
+                  },
+                  {
+                    "const": "high",
+                    "type": "string"
+                  },
+                  {
+                    "const": "xhigh",
+                    "type": "string"
+                  },
+                  {
+                    "const": "max",
+                    "type": "string"
+                  }
+                ]
+              },
+              "background": {
+                "anyOf": [
+                  {
+                    "const": "auto",
+                    "type": "string"
+                  },
+                  {
+                    "const": "transparent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "opaque",
+                    "type": "string"
+                  }
+                ]
+              },
+              "outputFormat": {
+                "anyOf": [
+                  {
+                    "const": "png",
+                    "type": "string"
+                  },
+                  {
+                    "const": "webp",
+                    "type": "string"
+                  },
+                  {
+                    "const": "jpeg",
+                    "type": "string"
+                  }
+                ]
+              },
+              "inputFidelity": {
+                "anyOf": [
+                  {
+                    "const": "low",
+                    "type": "string"
+                  },
+                  {
+                    "const": "high",
+                    "type": "string"
+                  }
+                ]
+              },
               "durationSeconds": {
                 "exclusiveMinimum": 0,
                 "type": "number"

@@ -63,4 +63,42 @@ describe("coding tool executable resolver", () => {
 		pathAvailable = false;
 		await expect(resolver.resolve("rg")).resolves.toBeUndefined();
 	});
+
+	it("prefers a direct PATH binary over a shim and rejects broken shims", async () => {
+		const shimFd = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims\\fd.exe";
+		const realFd = "C:\\mise\\fd\\latest\\fd.exe";
+		const existing = new Set([shimFd, realFd]);
+		const probed: string[] = [];
+		const resolver = createLocalCodingToolExecutableResolver({
+			binDirectory: "C:\\vetta\\bin",
+			platform: "win32",
+			env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims;C:\\mise\\fd\\latest" },
+			fileExists: (path) => existing.has(path),
+			commandExists: (command) => {
+				probed.push(command);
+				return command === realFd;
+			},
+		});
+
+		await expect(resolver.resolve("fd")).resolves.toBe(realFd);
+		expect(probed).toEqual([realFd]);
+
+		const brokenShimOnly = createLocalCodingToolExecutableResolver({
+			binDirectory: "C:\\vetta\\bin",
+			platform: "win32",
+			env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+			fileExists: (path) => path === shimFd,
+			commandExists: () => false,
+		});
+		await expect(brokenShimOnly.resolve("fd")).resolves.toBeUndefined();
+
+		const workingShimOnly = createLocalCodingToolExecutableResolver({
+			binDirectory: "C:\\vetta\\bin",
+			platform: "win32",
+			env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+			fileExists: (path) => path === shimFd,
+			commandExists: (command) => command === shimFd,
+		});
+		await expect(workingShimOnly.resolve("fd")).resolves.toBe(shimFd);
+	});
 });

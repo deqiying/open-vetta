@@ -901,6 +901,46 @@ describe("CodingAgentModelRuntime", () => {
 					}
 				}
 			});
+
+			test("custom endpoint apiKey takes precedence over built-in provider env var and supports env:/$VAR syntax", async () => {
+				const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
+				const originalCustomEnv = process.env.CUSTOM_CC_GATEWAY_KEY;
+				process.env.ANTHROPIC_API_KEY = "host-builtin-anthropic-key";
+				process.env.CUSTOM_CC_GATEWAY_KEY = "custom-gateway-secret";
+
+				try {
+					writeRawModelsJson({
+						anthropic: {
+							baseUrl: "https://cc.example.com/v1",
+							api: "anthropic-messages",
+							apiKey: "env:CUSTOM_CC_GATEWAY_KEY",
+							models: [
+								{
+									id: "claude-sonnet-5-5",
+									name: "Claude Sonnet 5.5",
+									reasoning: true,
+									input: ["text"],
+									cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+									contextWindow: 200000,
+									maxTokens: 16384,
+								},
+							],
+						},
+					});
+
+					const registry = createCodingAgentModelRuntime(authStorage, { modelsJsonPath });
+					expect(await registry.getApiKeyForProvider("anthropic")).toBe("custom-gateway-secret");
+
+					// 若显式引用的自定义环境变量未设置，绝不隐式回落到宿主机 ANTHROPIC_API_KEY。
+					delete process.env.CUSTOM_CC_GATEWAY_KEY;
+					expect(await registry.getApiKeyForProvider("anthropic")).not.toBe("host-builtin-anthropic-key");
+				} finally {
+					if (originalAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+					else process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
+					if (originalCustomEnv === undefined) delete process.env.CUSTOM_CC_GATEWAY_KEY;
+					else process.env.CUSTOM_CC_GATEWAY_KEY = originalCustomEnv;
+				}
+			});
 		});
 	});
 });

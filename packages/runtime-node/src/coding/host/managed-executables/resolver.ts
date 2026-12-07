@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { join } from "node:path";
 import type { CodingToolExecutable, CodingToolExecutableResolver } from "@vetta/runtime-tools";
+import { findExecutablesOnPath, isShimExecutablePath, probeExecutableVersion } from "../executable-resolver.js";
 import { defaultCodingToolArchiveOperations, installCodingToolArchive } from "./archive-installer.js";
 import { createCodingToolDownloadPlan, getCodingToolReleaseConfig } from "./catalog.js";
 import { downloadCodingToolArchiveWithRetry, fetchLatestCodingToolVersion } from "./network.js";
@@ -13,6 +13,8 @@ export type ResolveCodingToolExecutable = (tool: CodingToolExecutable, silent?: 
 
 export interface ManagedCodingToolExecutableDependencies {
 	readonly getPath: (tool: CodingToolExecutable) => string | null;
+	/** 仅在离线、受限平台或下载失败时尝试的兜底路径（例如已通过探针校验的 shim）。 */
+	readonly getFallbackPath?: (tool: CodingToolExecutable) => string | null;
 	readonly isOffline: () => boolean;
 	readonly platform: () => string;
 	readonly download: (tool: CodingToolExecutable) => Promise<string>;
@@ -42,10 +44,14 @@ export async function resolveManagedCodingToolExecutable(
 	if (existingPath) return existingPath;
 	const config = getCodingToolReleaseConfig(tool);
 	if (dependencies.isOffline()) {
+		const fallbackPath = dependencies.getFallbackPath?.(tool);
+		if (fallbackPath) return fallbackPath;
 		if (!silent) report(`${config.name} not found. Offline mode enabled, skipping download.`);
 		return undefined;
 	}
 	if (dependencies.platform() === "android") {
+		const fallbackPath = dependencies.getFallbackPath?.(tool);
+		if (fallbackPath) return fallbackPath;
 		if (!silent) report(`${config.name} not found. Install with: pkg install ${TERMUX_PACKAGES[tool]}`);
 		return undefined;
 	}
@@ -55,6 +61,8 @@ export async function resolveManagedCodingToolExecutable(
 		if (!silent) report(`${config.name} installed to ${path}`);
 		return path;
 	} catch (error) {
+		const fallbackPath = dependencies.getFallbackPath?.(tool);
+		if (fallbackPath) return fallbackPath;
 		if (!silent) report(`Failed to download ${config.name}: ${error instanceof Error ? error.message : error}`);
 		return undefined;
 	}
@@ -74,29 +82,67 @@ export function ensureManagedCodingToolExecutable(
 	return resolveManagedCodingToolExecutable(tool, options.silent ?? false, dependencies, options.report);
 }
 
+export interface ManagedCodingToolPathLookupOptions {
+	readonly toolsDirectory: string;
+	readonly env?: NodeJS.ProcessEnv;
+	readonly platform?: NodeJS.Platform;
+	readonly fileExists?: (path: string) => boolean;
+	readonly probeExecutable?: (command: string) => boolean;
+}
+
+/** 优先返回托管目录或 PATH 中非 shim 的真实二进制，避免高频搜索经过 mise/Scoop shim 转发。 */
+export function findPreferredManagedCodingToolPath(
+	tool: CodingToolExecutable,
+	options: ManagedCodingToolPathLookupOptions,
+): string | null {
+	const config = getCodingToolReleaseConfig(tool);
+	const currentPlatform = options.platform ?? platform();
+	const fileExists = options.fileExists ?? existsSync;
+	const probeExecutable = options.probeExecutable ?? probeExecutableVersion;
+
+	const localPath = join(options.toolsDirectory, `${config.binaryName}${currentPlatform === "win32" ? ".exe" : ""}`);
+	if (fileExists(localPath)) return localPath;
+
+	const candidates = findExecutablesOnPath(config.binaryName, {
+		env: options.env,
+		platform: currentPlatform,
+		fileExists,
+	});
+	for (const candidate of candidates) {
+		if (!isShimExecutablePath(candidate) && probeExecutable(candidate)) return candidate;
+	}
+	return null;
+}
+
+/** 当在线下载不可用时，回退使用通过 `--version` 退出码校验的 shim 包装器。 */
+export function findFallbackShimCodingToolPath(
+	tool: CodingToolExecutable,
+	options: Omit<ManagedCodingToolPathLookupOptions, "toolsDirectory">,
+): string | null {
+	const config = getCodingToolReleaseConfig(tool);
+	const currentPlatform = options.platform ?? platform();
+	const fileExists = options.fileExists ?? existsSync;
+	const probeExecutable = options.probeExecutable ?? probeExecutableVersion;
+
+	const candidates = findExecutablesOnPath(config.binaryName, {
+		env: options.env,
+		platform: currentPlatform,
+		fileExists,
+	});
+	for (const candidate of candidates) {
+		if (isShimExecutablePath(candidate) && probeExecutable(candidate)) return candidate;
+	}
+	return null;
+}
+
 function createDefaultManagedExecutableDependencies(toolsDirectory: string): ManagedCodingToolExecutableDependencies {
 	return {
-		getPath: (tool) => getManagedCodingToolPath(tool, toolsDirectory),
+		getPath: (tool) => findPreferredManagedCodingToolPath(tool, { toolsDirectory }),
+		getFallbackPath: (tool) => findFallbackShimCodingToolPath(tool, {}),
 		isOffline: isOfflineModeEnabled,
 		platform,
 		download: (tool) => downloadManagedCodingTool(tool, toolsDirectory),
 	};
-}
-
-function getManagedCodingToolPath(tool: CodingToolExecutable, toolsDirectory: string): string | null {
-	const config = getCodingToolReleaseConfig(tool);
-	const localPath = join(toolsDirectory, `${config.binaryName}${platform() === "win32" ? ".exe" : ""}`);
-	if (existsSync(localPath)) return localPath;
-	return commandExists(config.binaryName) ? config.binaryName : null;
-}
-
-function commandExists(command: string): boolean {
-	try {
-		const result = spawnSync(command, ["--version"], { stdio: "pipe" });
-		return result.error === undefined || result.error === null;
-	} catch {
-		return false;
-	}
 }
 
 function isOfflineModeEnabled(): boolean {

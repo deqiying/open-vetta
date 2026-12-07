@@ -457,13 +457,22 @@ jobs:
       # R2 是更新源，GitHub Release 是对外的下载入口和版本说明归档，两者同时发布；
       # test 渠道的构建不进正式 Release 列表。Windows 与 macOS 各架构并行构建，
       # 任一平台完成构建与校验后立即单独追加安装包到 GitHub Release，不等其他平台；
-      # 更新清单不在此处上传，等全部平台成功后统一发布。
+      # GitHub 更新目标先以 Pre-release 创建 Release，避免在 latest*.yml 上传前
+      # 污染 /releases/latest 导致存量客户端 404，待 publish-github-metadata 上传
+      # 已构建平台的清单后再转为正式 Latest。
       - name: Add installers to GitHub Release
         if: needs.prepare.outputs.should-publish == 'true' && needs.prepare.outputs.channel != 'test'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.release-version }}
-        run: node scripts/release/publish-github-installers.mjs --platform desktop --directory apps/desktop/release
+          RELEASE_TARGET: ${{ needs.prepare.outputs.release_target }}
+        shell: bash
+        run: |
+          if [[ "${RELEASE_TARGET}" == "github" ]]; then
+            node scripts/release/publish-github-installers.mjs --platform desktop --directory apps/desktop/release --prerelease
+          else
+            node scripts/release/publish-github-installers.mjs --platform desktop --directory apps/desktop/release
+          fi
 
   publish-macos-adhoc:
     name: publish verified macOS DMGs to a GitHub pre-release
@@ -591,13 +600,23 @@ jobs:
       platforms: ${{ needs.prepare.outputs.promotion-platforms }}
     secrets: inherit
 
-  # GitHub 目标没有 R2 暂存目录：electron-updater 直接读 Release 里的 latest*.yml，
-  # 所以清单只在全部平台构建成功后才上传，之前 Release 里只有安装包，客户端读不到半成品。
-  # 任一平台失败时跳过，修好后重跑失败的平台会一并重跑本任务。
+  # GitHub 目标没有 R2 暂存目录：electron-updater 直接读 Release 里的 latest*.yml。
+  # 前序构建先以 Pre-release 挂出安装包，这里把已成功架构的清单合并并写入 platforms
+  # 字段后上传，再将 Release 转为正式 Latest：
+  # - 单一架构失败（如 windows-arm64）时，已成功的架构（如 windows-x64）仍可立即上线更新，
+  #   客户端按 latest.yml 的 platforms 字段校验本机平台，不会跨架构误装。
+  # - 若存在未成功的构建任务，本任务在上传部分清单后显式返回失败，便于修好后通过
+  #   Re-run failed jobs 一并重跑缺失平台与本任务，自动补齐完整清单并覆盖上传。
   publish-github-metadata:
     name: publish update metadata to GitHub Release
     needs: [prepare, build]
-    if: needs.prepare.outputs.should-publish == 'true' && needs.prepare.outputs.release_target == 'github' && needs.prepare.outputs.channel != 'test'
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.should-publish == 'true' &&
+      needs.prepare.outputs.release_target == 'github' &&
+      needs.prepare.outputs.channel != 'test' &&
+      (needs.build.result == 'success' || needs.build.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: desktop-production
@@ -629,16 +648,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.release-version }}
           CLIENT_BUILD_PROFILE: ${{ needs.prepare.outputs.client-build-profile }}
+          BUILD_RESULT: ${{ needs.build.result }}
         shell: bash
         run: |
           METADATA="${RUNNER_TEMP}/metadata"
+          TAG="v${RELEASE_VERSION#v}"
+          mkdir -p "${METADATA}"
           if [[ "${CLIENT_BUILD_PROFILE}" == "full" ]]; then
             node apps/desktop/scripts/merge-mac-update-metadata.mjs "${METADATA}"
             node apps/desktop/scripts/merge-windows-update-metadata.mjs "${METADATA}"
-            gh release upload "v${RELEASE_VERSION#v}" "${METADATA}"/latest*.yml --clobber
+            shopt -s nullglob
+            METADATA_FILES=("${METADATA}"/latest*.yml)
+            if [[ "${#METADATA_FILES[@]}" -eq 0 ]]; then
+              echo "No desktop update metadata artifacts were produced; skipping release promotion." >&2
+              exit 1
+            fi
+            gh release upload "${TAG}" "${METADATA_FILES[@]}" --clobber
           else
-            test -s "${METADATA}/latest-win-x64.yml"
-            test -s "${METADATA}/latest-win-arm64.yml"
             node apps/desktop/scripts/merge-windows-update-metadata.mjs "${METADATA}"
-            gh release upload "v${RELEASE_VERSION#v}" "${METADATA}/latest.yml" --clobber
+            if [[ ! -s "${METADATA}/latest.yml" ]]; then
+              echo "No Windows update metadata artifacts were produced; skipping release promotion." >&2
+              exit 1
+            fi
+            gh release upload "${TAG}" "${METADATA}/latest.yml" --clobber
+          fi
+          gh release edit "${TAG}" --prerelease=false --latest
+          if [[ "${BUILD_RESULT}" != "success" ]]; then
+            echo "Published partial update metadata because some platform builds failed (build=${BUILD_RESULT}). Re-run failed jobs after fixing them to publish complete metadata." >&2
+            exit 1
           fi

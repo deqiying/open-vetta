@@ -138,7 +138,6 @@ export function ModelsProviderForm({
 				importHeadersJsonPlaceholder: '{"User-Agent": "Vetta", "X-Title": "Vetta"}',
 				applyImportJson: t("applyImportJson"),
 				noHeadersHint: t("noHeadersHint"),
-				useAuthHeader: t("useAuthHeader"),
 				cancel: t("cancel"),
 				namePlaceholder: "e.g. ollama, lm-studio",
 				baseUrlPlaceholder: "e.g. http://localhost:11434/v1",

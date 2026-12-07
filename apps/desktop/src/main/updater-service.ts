@@ -21,6 +21,42 @@ const DEFAULT_BACKGROUND_CHECK_MIN_GAP_MS = 30 * 60 * 1_000;
 export type UpdaterTranslate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
+ * 按 electron-updater 错误码与 HTTP 状态分类检查更新失败原因，
+ * 避免把缺少 latest*.yml（404）、限流（403/429）或服务端 5xx 误报成网络/代理不通。
+ */
+export function resolveUpdaterCheckErrorKey(error: unknown): string {
+	const record = error && typeof error === "object" ? (error as { code?: unknown; statusCode?: unknown }) : undefined;
+	const code = typeof record?.code === "string" ? record.code : undefined;
+	const statusCode = typeof record?.statusCode === "number" ? record.statusCode : undefined;
+	const message = error instanceof Error ? error.message : String(error ?? "");
+
+	if (
+		code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ||
+		((statusCode === 404 || /HttpError:\s*404\b/i.test(message)) && /latest[^/\s]*\.ya?ml/i.test(message))
+	) {
+		return "updater.errors.metadataUnavailable";
+	}
+	if (
+		statusCode === 403 ||
+		statusCode === 429 ||
+		/HttpError:\s*(?:403|429)\b/i.test(message) ||
+		/rate limit/i.test(message)
+	) {
+		return "updater.errors.rateLimited";
+	}
+	if (
+		code === "ERR_UPDATER_INVALID_RELEASE_FEED" ||
+		code === "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" ||
+		code === "ERR_UPDATER_INVALID_UPDATE_INFO" ||
+		(statusCode !== undefined && statusCode >= 500 && statusCode < 600) ||
+		/HttpError:\s*5\d\d\b/i.test(message)
+	) {
+		return "updater.errors.serverError";
+	}
+	return "updater.errors.checkFailed";
+}
+
+/**
  * 宿主提供的系统电源事件。订阅发生在 app ready 之后（Electron 的 `powerMonitor`
  * 在 ready 前不可用），因此这里只暴露订阅函数，由 {@link UpdaterService.onAppReady} 调用。
  */
@@ -176,10 +212,10 @@ export class UpdaterService {
 			this.scheduleAutoDownload(this.autoDownloadDelayMs);
 		} catch (error) {
 			console.error("[updater] check failed", error);
-			// 必须是 error：界面把 idle 显示成「已是最新版本」，连不上更新源时会误导用户。
+			// 必须是 error：界面把 idle 显示成「已是最新版本」，检查失败时会误导用户。
 			this.setState({
 				phase: "error",
-				error: this.translate("updater.errors.checkFailed"),
+				error: this.translate(resolveUpdaterCheckErrorKey(error)),
 			});
 		}
 		return this.getState();

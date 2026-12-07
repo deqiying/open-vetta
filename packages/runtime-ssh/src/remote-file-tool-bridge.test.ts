@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { RuntimeToolResult } from "@vetta/runtime-core/kernel";
 import type { CodingToolRegistration } from "@vetta/runtime-tools";
-import { createLoopbackSshConnection } from "@vetta/ssh-transport/testing";
+import { createLoopbackSshConnection, toLoopbackRemotePath } from "@vetta/ssh-transport/testing";
 import { describe, expect, it } from "vitest";
 import { createRemoteFileToolRegistrations } from "./remote-file-tool-bridge.js";
 
@@ -49,41 +49,45 @@ function createBridge(remoteCwd: string) {
 
 describe("依赖本机引擎的工具桥接到远端文件", () => {
 	it("产物缺省落在远端的输入旁边，结果里报告的是远端路径", async () => {
-		const remoteCwd = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
-		writeFileSync(join(remoteCwd, "scan one.txt"), "hello");
+		const localRoot = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
+		const remoteCwd = toLoopbackRemotePath(localRoot);
+		writeFileSync(join(localRoot, "scan one.txt"), "hello");
 		const run = createBridge(remoteCwd);
 
 		const text = await run({ input: "scan one.txt" });
 
-		expect(readFileSync(join(remoteCwd, "scan one.txt.out"), "utf8")).toBe("HELLO");
+		expect(readFileSync(join(localRoot, "scan one.txt.out"), "utf8")).toBe("HELLO");
 		expect(text).toBe(`converted ${remoteCwd}/scan one.txt\noutput: ${remoteCwd}/scan one.txt.out`);
 	});
 
 	it("指定的 output 按远端工作目录解析，缺的目录一并建好", async () => {
-		const remoteCwd = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
-		writeFileSync(join(remoteCwd, "a.txt"), "x");
+		const localRoot = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
+		const remoteCwd = toLoopbackRemotePath(localRoot);
+		writeFileSync(join(localRoot, "a.txt"), "x");
 		const run = createBridge(remoteCwd);
 
 		const text = await run({ input: "a.txt", output: "build/out/a.result" });
 
-		expect(readFileSync(join(remoteCwd, "build/out/a.result"), "utf8")).toBe("X");
+		expect(readFileSync(join(localRoot, "build/out/a.result"), "utf8")).toBe("X");
 		expect(text).toContain(`output: ${remoteCwd}/build/out/a.result`);
 	});
 
 	it("本机只在临时目录里处理，用完即清，不往远端多留东西", async () => {
-		const remoteCwd = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
-		writeFileSync(join(remoteCwd, "a.txt"), "x");
+		const localRoot = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
+		const remoteCwd = toLoopbackRemotePath(localRoot);
+		writeFileSync(join(localRoot, "a.txt"), "x");
 		seenLocalPaths.length = 0;
 
 		await createBridge(remoteCwd)({ input: "a.txt" });
 
 		expect(seenLocalPaths).toHaveLength(1);
-		expect(seenLocalPaths[0].startsWith(remoteCwd)).toBe(false);
+		expect(seenLocalPaths[0].startsWith(localRoot)).toBe(false);
 		expect(existsSync(seenLocalPaths[0])).toBe(false);
 	});
 
 	it("远端没有这个输入时失败，而不是对着一个空文件去跑", async () => {
-		const remoteCwd = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
+		const localRoot = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-docs-")));
+		const remoteCwd = toLoopbackRemotePath(localRoot);
 		await expect(createBridge(remoteCwd)({ input: "missing.pdf" })).rejects.toThrow();
 	});
 });

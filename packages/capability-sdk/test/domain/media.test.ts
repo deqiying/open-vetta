@@ -47,6 +47,47 @@ describe("media domain capabilities", () => {
 		});
 	});
 
+	it("accepts optional 2025-2026 image generation fields and rejects invalid enums", () => {
+		expect(
+			DOMAIN_MEDIA_CAPABILITIES.SUBMIT.parseInput({
+				ownerId: "image-gen",
+				providerId: "custom-openai:1",
+				operation: MEDIA_OPERATIONS.GENERATE,
+				kind: MEDIA_KINDS.IMAGE,
+				mode: MEDIA_GENERATION_MODES.IMAGE_TO_IMAGE,
+				prompt: "combine subject with transparent background",
+				aspectRatio: "16:9",
+				quality: "high",
+				background: "transparent",
+				outputFormat: "webp",
+				inputFidelity: "high",
+				inputs: [
+					{ kind: "image", source: { type: "workspace-file", path: "/tmp/a.png" } },
+					{ role: "mask", kind: "image", source: { type: "workspace-file", path: "/tmp/mask.png" } },
+				],
+			}),
+		).toMatchObject({
+			aspectRatio: "16:9",
+			quality: "high",
+			background: "transparent",
+			outputFormat: "webp",
+			inputFidelity: "high",
+		});
+
+		expect(() =>
+			DOMAIN_MEDIA_CAPABILITIES.SUBMIT.parseInput({
+				ownerId: "image-gen",
+				providerId: "custom-openai:1",
+				operation: MEDIA_OPERATIONS.GENERATE,
+				kind: MEDIA_KINDS.IMAGE,
+				mode: MEDIA_GENERATION_MODES.TEXT_TO_IMAGE,
+				prompt: "draw",
+				quality: "ultra-invalid",
+				inputs: [],
+			}),
+		).toThrowError(expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_INPUT }));
+	});
+
 	it("preserves semantic input roles and mode capability metadata", () => {
 		expect(
 			DOMAIN_MEDIA_CAPABILITIES.SUBMIT.parseInput({

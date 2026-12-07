@@ -132,16 +132,31 @@ class ModelRuntimeImplementation implements CodingAgentModelRuntime {
 		const token = this.readServerToken();
 		await this.ensureRemoteLoaded(token);
 		if (this.isRemote(model) && token) return token;
-		const key = await this.credentials.getApiKey(model.provider);
-		if (key) return key;
-		if (this.customProviderNames.has(model.provider) && !this.isUsingOAuth(model)) return NO_AUTH_PLACEHOLDER;
-		return undefined;
+		return this.resolveProviderApiKey(model.provider);
 	}
 
 	async getApiKeyForProvider(provider: string): Promise<string | undefined> {
 		const token = this.readServerToken();
 		await this.ensureRemoteLoaded(token);
 		if (this.getRemoteProviders().has(provider) && token) return token;
+		return this.resolveProviderApiKey(provider);
+	}
+
+	private async resolveProviderApiKey(provider: string): Promise<string | undefined> {
+		if (this.credentials.hasRuntimeApiKey?.(provider) || this.credentials.get(provider) !== undefined) {
+			return this.credentials.getApiKey(provider);
+		}
+		// 自定义端点显式配置了 apiKey 时，严格仅按该配置（含环境变量名/命令引用）解析，
+		// 绝不再隐式回落到宿主机内置环境变量（getEnvApiKey）。
+		const configuredCustomKey = this.customProviderApiKeys.get(provider);
+		if (configuredCustomKey !== undefined) {
+			const resolved = this.configurationValueResolver.resolve(configuredCustomKey);
+			if (resolved) return resolved;
+			if (this.customProviderNames.has(provider) && this.credentials.get(provider)?.type !== "oauth") {
+				return NO_AUTH_PLACEHOLDER;
+			}
+			return undefined;
+		}
 		const key = await this.credentials.getApiKey(provider);
 		if (key) return key;
 		if (this.customProviderNames.has(provider) && this.credentials.get(provider)?.type !== "oauth") {

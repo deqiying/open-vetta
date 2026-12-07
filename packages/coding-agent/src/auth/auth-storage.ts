@@ -50,6 +50,10 @@ export class AuthStorage implements CodingAgentAuthRuntime {
 		this.runtimeOverrides.delete(provider);
 	}
 
+	hasRuntimeApiKey(provider: string): boolean {
+		return this.runtimeOverrides.has(provider);
+	}
+
 	setFallbackResolver(resolver: (provider: string) => string | undefined): void {
 		this.fallbackResolver = resolver;
 	}
@@ -137,9 +141,12 @@ export class AuthStorage implements CodingAgentAuthRuntime {
 			}
 		}
 
+		// 自定义端点配置的 apiKey（fallbackResolver）优先于宿主机内置环境变量，避免被环境密钥覆盖。
+		const fallbackKey = this.fallbackResolver?.(providerId);
+		if (fallbackKey) return fallbackKey;
 		const envKey = getEnvApiKey(providerId);
 		if (envKey) return envKey;
-		return this.fallbackResolver?.(providerId) || undefined;
+		return undefined;
 	}
 
 	getOAuthProviders() {
