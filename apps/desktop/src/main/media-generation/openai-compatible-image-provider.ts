@@ -1,23 +1,45 @@
 import { randomUUID } from "node:crypto";
-import type { MediaDimensions, MediaFailure, MediaGenerationMode, MediaProviderJob } from "@vetta-org/capability-sdk";
+import type {
+	MediaFailure,
+	MediaGenerationMode,
+	MediaGenerationModeCapability,
+	MediaProviderJob,
+} from "@vetta-org/capability-sdk";
 import { MEDIA_PROTOCOL_VERSION } from "@vetta-org/capability-sdk";
+import {
+	type CustomImageFetch,
+	DEFAULT_IMAGE_GENERATION_PROTOCOL,
+	type ImageGenerationProtocol,
+	type ImageProtocolAdapter,
+	type ResolvedImageAsset,
+} from "./image-protocol-types.js";
+import { redact } from "./image-provider-http.js";
 import type { MediaArtifactStore } from "./media-artifact-store.js";
 import type { MediaHostProviderSubmitInput, MediaProviderRegistration } from "./media-provider-registry.js";
+import { googleGeminiProtocolAdapter } from "./protocols/google-gemini-adapter.js";
+import { openAiImagesProtocolAdapter } from "./protocols/openai-images-adapter.js";
+import { openAiResponsesImageProtocolAdapter } from "./protocols/openai-responses-adapter.js";
 
 /**
- * 用户自配的「OpenAI 兼容」图片服务（ADR-0151）。
+ * 用户自配的多协议图片服务工厂（ADR-0151 修订）。
  *
- * 只说一种协议：`POST {baseUrl}/images/generations`（JSON）与 `POST {baseUrl}/images/edits`
- * （multipart）。Base URL 由用户填写并包含版本段（如 `https://api.example.com/v1`）。
- * API Key 只在发请求的这一刻从 `getApiKey` 取出，写进 `Authorization` 头，
- * 不进描述符、不进日志、不进错误信息。
+ * 支持 3 套主流协议：
+ * - `openai-images`：`POST {baseUrl}/images/generations` 与 `POST {baseUrl}/images/edits`
+ * - `google-gemini`：`POST {baseUrl}/models/{model}:generateContent`（`responseModalities: ["IMAGE"]`）
+ * - `openai-responses`：`POST {baseUrl}/responses`（内置 `image_generation` 工具）
+ *
+ * API Key 只在发请求的这一刻从 `getApiKey` 取出，不进描述符、不进日志、不进错误信息。
  */
 
 export const CUSTOM_IMAGE_PROVIDER_ID_PREFIX = "custom-openai:";
+export const MAX_IMAGE_EDIT_REFERENCES = 16;
+
+export type { CustomImageFetch, ImageGenerationProtocol } from "./image-protocol-types.js";
 
 export interface CustomImageProviderConfig {
 	readonly id: string;
 	readonly name: string;
+	readonly protocol?: ImageGenerationProtocol;
 	readonly baseUrl: string;
 	readonly model: string;
 	readonly supportsTextToImage: boolean;
@@ -29,6 +51,7 @@ export interface OpenAiCompatibleImageModelConfig {
 	/** 上游实际模型名；缺省回退 id。 */
 	readonly upstreamModelId?: string;
 	readonly displayName: string;
+	readonly protocol?: ImageGenerationProtocol;
 	readonly supportsTextToImage: boolean;
 	readonly supportsImageToImage: boolean;
 }
@@ -36,6 +59,7 @@ export interface OpenAiCompatibleImageModelConfig {
 export interface OpenAiCompatibleMultiModelProviderConfig {
 	readonly providerId: string;
 	readonly displayName: string;
+	readonly protocol?: ImageGenerationProtocol;
 	readonly baseUrl: string;
 	readonly headers?: Record<string, string>;
 	readonly models: readonly OpenAiCompatibleImageModelConfig[];
@@ -43,19 +67,13 @@ export interface OpenAiCompatibleMultiModelProviderConfig {
 	readonly missingApiKeyMessage?: string;
 }
 
-export type CustomImageFetch = (url: string, init: RequestInit) => Promise<Response>;
-
-interface ImagesResponseItem {
-	b64_json?: unknown;
-	url?: unknown;
-}
-
 type GenerateInput = Extract<MediaHostProviderSubmitInput, { readonly operation: "generate" }>;
 
-const DEFAULT_SIZE = "1024x1024";
-const REQUEST_TIMEOUT_MS = 300_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
-const ERROR_MESSAGE_MAX_LENGTH = 300;
+const PROTOCOL_ADAPTERS: Readonly<Record<ImageGenerationProtocol, ImageProtocolAdapter>> = {
+	"openai-images": openAiImagesProtocolAdapter,
+	"google-gemini": googleGeminiProtocolAdapter,
+	"openai-responses": openAiResponsesImageProtocolAdapter,
+};
 
 export function customImageProviderId(id: string): string {
 	return `${CUSTOM_IMAGE_PROVIDER_ID_PREFIX}${id}`;
@@ -65,125 +83,113 @@ function failedJob(error: MediaFailure): MediaProviderJob {
 	return { id: randomUUID(), status: "failed", error };
 }
 
-function dimensionsToSize(dimensions: MediaDimensions | undefined): string {
-	return dimensions ? `${dimensions.width}x${dimensions.height}` : DEFAULT_SIZE;
+function resolveModelBinding(
+	config: OpenAiCompatibleMultiModelProviderConfig,
+	requestedModelId?: string,
+): { readonly upstreamModel: string; readonly protocol: ImageGenerationProtocol } {
+	const matched = requestedModelId ? config.models.find((item) => item.id === requestedModelId) : config.models[0];
+	const upstreamModel = matched
+		? (matched.upstreamModelId ?? matched.id)
+		: (requestedModelId ?? config.models[0]?.id ?? "");
+	const protocol = matched?.protocol ?? config.protocol ?? DEFAULT_IMAGE_GENERATION_PROTOCOL;
+	return { upstreamModel, protocol };
 }
 
-function sniffMime(base64: string): string {
-	const prefix = base64.slice(0, 24);
-	if (prefix.startsWith("iVBORw0KGgo")) return "image/png";
-	if (prefix.startsWith("/9j/")) return "image/jpeg";
-	if (prefix.startsWith("UklGR")) return "image/webp";
-	if (prefix.startsWith("R0lGOD")) return "image/gif";
-	return "image/png";
-}
-
-function extensionForMime(mimeType: string): string {
-	if (mimeType === "image/jpeg") return "jpg";
-	if (mimeType === "image/webp") return "webp";
-	if (mimeType === "image/gif") return "gif";
-	return "png";
-}
-
-function trimBaseUrl(baseUrl: string): string {
-	return baseUrl.trim().replace(/\/+$/, "");
-}
-
-function buildRequestHeaders(
-	customHeaders: Record<string, string> | undefined,
-	apiKey: string | undefined,
-	contentType?: string,
-): Record<string, string> {
-	const result: Record<string, string> = {};
-	let hasAuthorization = false;
-	if (customHeaders) {
-		for (const [key, value] of Object.entries(customHeaders)) {
-			const lower = key.toLowerCase();
-			if (lower === "authorization") hasAuthorization = true;
-			// multipart FormData 需要由 Fetch 自动带 boundary，不能被静态 Content-Type 覆盖。
-			if (!contentType && lower === "content-type") continue;
-			result[key] = value;
-		}
+function buildModeCapabilities(modes: readonly MediaGenerationMode[]): MediaGenerationModeCapability[] {
+	const result: MediaGenerationModeCapability[] = [];
+	if (modes.includes("text-to-image")) {
+		result.push({ mode: "text-to-image", inputs: [] });
 	}
-	if (apiKey && !hasAuthorization) {
-		result.Authorization = `Bearer ${apiKey}`;
-	}
-	if (contentType) {
-		result["Content-Type"] = contentType;
+	if (modes.includes("image-to-image")) {
+		result.push({
+			mode: "image-to-image",
+			inputs: [
+				{ role: "reference", kinds: ["image"], minItems: 1, maxItems: MAX_IMAGE_EDIT_REFERENCES },
+				{ role: "mask", kinds: ["image"], minItems: 0, maxItems: 1 },
+			],
+			minTotalItems: 1,
+			maxTotalItems: MAX_IMAGE_EDIT_REFERENCES + 1,
+		});
 	}
 	return result;
 }
 
-/** 上游错误文本里若回显了 key 就抹掉，再截断；这段文字会进入工具结果与日志。 */
-function redact(text: string, apiKey: string | undefined): string {
-	const cleaned = apiKey ? text.split(apiKey).join("***") : text;
-	return cleaned.length > ERROR_MESSAGE_MAX_LENGTH ? `${cleaned.slice(0, ERROR_MESSAGE_MAX_LENGTH)}…` : cleaned;
-}
-
-async function readUpstreamMessage(response: Response, apiKey: string | undefined): Promise<string> {
-	const fallback = `HTTP ${response.status}`;
-	try {
-		const text = await response.text();
-		try {
-			const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
-			const message =
-				typeof parsed.error === "string"
-					? parsed.error
-					: typeof parsed.error?.message === "string"
-						? parsed.error.message
-						: typeof parsed.message === "string"
-							? parsed.message
-							: undefined;
-			if (message) return redact(`${fallback}: ${message}`, apiKey);
-		} catch {
-			// 非 JSON 正文（如网关的 HTML 错误页）不回显，避免把整页塞给模型
+async function resolveGenerateInputs(
+	artifacts: MediaArtifactStore,
+	input: GenerateInput,
+): Promise<
+	{ readonly references: ResolvedImageAsset[]; readonly mask?: ResolvedImageAsset } | { readonly error: MediaFailure }
+> {
+	if (input.mode === "text-to-image") {
+		if (input.inputs.length !== 0) {
+			return {
+				error: {
+					code: "invalid-request",
+					message: "Text-to-image does not accept references",
+					retryable: false,
+				},
+			};
 		}
-		return fallback;
-	} catch {
-		return fallback;
+		return { references: [] };
 	}
-}
 
-function httpFailure(status: number, message: string): MediaFailure {
-	if (status === 401 || status === 403) return { code: "unauthenticated", message, retryable: false };
-	if (status === 400 && /content|policy|safety/i.test(message)) {
-		return { code: "content-rejected", message, retryable: false };
+	if (input.mode !== "image-to-image") {
+		return {
+			error: {
+				code: "operation-unsupported",
+				message: `Unsupported image generation mode: ${input.mode}`,
+				retryable: false,
+			},
+		};
 	}
-	if (status === 400 || status === 404 || status === 422)
-		return { code: "invalid-request", message, retryable: false };
-	return { code: "provider-failed", message, retryable: status === 429 || status >= 500 };
-}
 
-async function downloadImage(
-	fetchImpl: CustomImageFetch,
-	imageUrl: string,
-	baseUrl: string,
-	apiKey: string | undefined,
-	customHeaders: Record<string, string> | undefined,
-	signal: AbortSignal,
-): Promise<{ base64: string; mimeType: string }> {
-	const target = new URL(imageUrl, `${baseUrl}/`);
-	if (target.protocol !== "https:" && target.protocol !== "http:") {
-		throw new Error("Image URL must use http or https");
+	const referenceInputs = [];
+	const maskInputs = [];
+	for (const candidate of input.inputs) {
+		if (candidate.kind !== "image") {
+			return {
+				error: {
+					code: "invalid-request",
+					message: "Image editing only accepts image inputs",
+					retryable: false,
+				},
+			};
+		}
+		if (candidate.role === "mask") maskInputs.push(candidate);
+		else referenceInputs.push(candidate);
 	}
-	// 只在同源时带 Authorization 与自定义头，避免把凭据发给图片 CDN 等第三方域名。
-	const sameOrigin = target.origin === new URL(baseUrl).origin;
-	const response = await fetchImpl(target.toString(), {
-		method: "GET",
-		headers: sameOrigin ? buildRequestHeaders(customHeaders, apiKey) : {},
-		signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
-	});
-	if (!response.ok) throw new Error(`Image download returned HTTP ${response.status}`);
-	const bytes = Buffer.from(await response.arrayBuffer());
-	const header = response.headers.get("content-type")?.split(";")[0]?.trim();
-	const base64 = bytes.toString("base64");
-	return { base64, mimeType: header?.startsWith("image/") ? header : sniffMime(base64) };
-}
 
-function resolveUpstreamModel(config: OpenAiCompatibleMultiModelProviderConfig, requestedModelId?: string): string {
-	const matched = requestedModelId ? config.models.find((item) => item.id === requestedModelId) : config.models[0];
-	if (matched) return matched.upstreamModelId ?? matched.id;
-	return requestedModelId ?? config.models[0]?.id ?? "";
+	if (referenceInputs.length === 0) {
+		return {
+			error: {
+				code: "invalid-request",
+				message: "Image editing requires at least one reference image",
+				retryable: false,
+			},
+		};
+	}
+	if (referenceInputs.length > MAX_IMAGE_EDIT_REFERENCES) {
+		return {
+			error: {
+				code: "invalid-request",
+				message: `Image editing supports at most ${MAX_IMAGE_EDIT_REFERENCES} reference images`,
+				retryable: false,
+			},
+		};
+	}
+	if (maskInputs.length > 1) {
+		return {
+			error: {
+				code: "invalid-request",
+				message: "Image editing supports at most one mask image",
+				retryable: false,
+			},
+		};
+	}
+
+	const references = await Promise.all(referenceInputs.map((item) => artifacts.resolveInput(item)));
+	const mask = maskInputs[0] ? await artifacts.resolveInput(maskInputs[0]) : undefined;
+	return { references, ...(mask ? { mask } : {}) };
 }
 
 async function runGenerate(
@@ -195,80 +201,45 @@ async function runGenerate(
 	input: GenerateInput,
 	signal: AbortSignal,
 ): Promise<MediaProviderJob> {
-	const mode: MediaGenerationMode = input.mode;
-	const baseUrl = trimBaseUrl(config.baseUrl);
-	const model = resolveUpstreamModel(config, input.modelId);
-	const size = dimensionsToSize(input.dimensions);
-	const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-
-	let response: Response;
-	if (mode === "image-to-image") {
-		const source = input.inputs[0];
-		if (input.inputs.length !== 1 || source?.kind !== "image") {
-			return failedJob({
-				code: "invalid-request",
-				message: "Image editing requires exactly one image",
-				retryable: false,
-			});
-		}
-		const resolved = await artifacts.resolveInput(source);
-		const form = new FormData();
-		form.set("model", model);
-		form.set("prompt", input.prompt);
-		form.set("n", "1");
-		form.set("size", size);
-		form.set(
-			"image",
-			new Blob([new Uint8Array(resolved.data)], { type: resolved.mimeType }),
-			`image.${extensionForMime(resolved.mimeType)}`,
-		);
-		response = await fetchImpl(`${baseUrl}/images/edits`, {
-			method: "POST",
-			headers: buildRequestHeaders(config.headers, apiKey),
-			body: form,
-			signal: requestSignal,
-		});
-	} else {
-		if (input.inputs.length !== 0) {
-			return failedJob({
-				code: "invalid-request",
-				message: "Text-to-image does not accept references",
-				retryable: false,
-			});
-		}
-		response = await fetchImpl(`${baseUrl}/images/generations`, {
-			method: "POST",
-			headers: buildRequestHeaders(config.headers, apiKey, "application/json"),
-			body: JSON.stringify({ model, prompt: input.prompt, n: 1, size }),
-			signal: requestSignal,
-		});
-	}
-
-	if (!response.ok) {
-		return failedJob(httpFailure(response.status, await readUpstreamMessage(response, apiKey)));
-	}
-	const payload = (await response.json()) as { data?: ImagesResponseItem[] };
-	const item = payload.data?.[0];
-	let base64: string | undefined;
-	let mimeType: string | undefined;
-	if (typeof item?.b64_json === "string" && item.b64_json.length > 0) {
-		base64 = item.b64_json;
-		mimeType = sniffMime(base64);
-	} else if (typeof item?.url === "string" && item.url.length > 0) {
-		({ base64, mimeType } = await downloadImage(fetchImpl, item.url, baseUrl, apiKey, config.headers, signal));
-	}
-	if (!base64 || !mimeType) {
+	if (input.mode !== "text-to-image" && input.mode !== "image-to-image") {
 		return failedJob({
-			code: "provider-failed",
-			message: "The image service response did not include image data",
+			code: "operation-unsupported",
+			message: `${config.displayName} does not support ${input.mode}`,
 			retryable: false,
 		});
 	}
-	const match = /^(\d+)x(\d+)$/.exec(size);
-	const artifact = await artifacts.putBase64(ownerId, base64, {
+
+	const resolvedInputs = await resolveGenerateInputs(artifacts, input);
+	if ("error" in resolvedInputs) return failedJob(resolvedInputs.error);
+
+	const { upstreamModel, protocol } = resolveModelBinding(config, input.modelId);
+	const adapter = PROTOCOL_ADAPTERS[protocol];
+	const outcome = await adapter.generate({
+		baseUrl: config.baseUrl,
+		model: upstreamModel,
+		mode: input.mode,
+		prompt: input.prompt,
+		references: resolvedInputs.references,
+		...(resolvedInputs.mask ? { mask: resolvedInputs.mask } : {}),
+		...(input.dimensions ? { dimensions: input.dimensions } : {}),
+		...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+		...(input.resolution ? { resolution: input.resolution } : {}),
+		...(input.quality ? { quality: input.quality } : {}),
+		...(input.background ? { background: input.background } : {}),
+		...(input.outputFormat ? { outputFormat: input.outputFormat } : {}),
+		...(input.inputFidelity ? { inputFidelity: input.inputFidelity } : {}),
+		apiKey,
+		headers: config.headers,
+		fetchImpl,
+		signal,
+	});
+
+	if (!outcome.ok) return failedJob(outcome.error);
+
+	const artifact = await artifacts.putBase64(ownerId, outcome.base64, {
 		kind: "image",
-		mimeType,
-		...(match && input.dimensions ? { width: Number(match[1]), height: Number(match[2]) } : {}),
+		mimeType: outcome.mimeType,
+		...(outcome.width && outcome.height ? { width: outcome.width, height: outcome.height } : {}),
 	});
 	return { id: randomUUID(), status: "succeeded", progress: 1, artifacts: [artifact] };
 }
@@ -313,6 +284,7 @@ export function createOpenAiCompatibleMultiModelImageProvider(
 					kind: "image",
 					modes: unionModes,
 					models: modelDescriptors,
+					modeCapabilities: buildModeCapabilities(unionModes),
 					...(modelDescriptors[0] ? { defaultModelId: modelDescriptors[0].id } : {}),
 				},
 			],
@@ -362,11 +334,13 @@ export function createOpenAiCompatibleImageProvider(
 		{
 			providerId: customImageProviderId(config.id),
 			displayName: config.name,
+			...(config.protocol ? { protocol: config.protocol } : {}),
 			baseUrl: config.baseUrl,
 			models: [
 				{
 					id: config.model,
 					displayName: config.model,
+					...(config.protocol ? { protocol: config.protocol } : {}),
 					supportsTextToImage: config.supportsTextToImage,
 					supportsImageToImage: config.supportsImageToImage,
 				},

@@ -306,4 +306,103 @@ describe("ModelConfigImageProviderBridge", () => {
 		const cap = registry.listProviders()[0]?.capabilities[0];
 		expect(cap?.operation === "generate" ? cap.models?.map((m) => m.id) : []).toEqual(["img-a", "img-b"]);
 	});
+
+	it("infers google-gemini from google-generative-ai api, supports per-model protocol override, and resolves env var keys", async () => {
+		currentConfig = {
+			providers: {
+				GeminiNative: {
+					api: "google-generative-ai",
+					baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+					apiKey: "GEMINI_IMG_TOKEN",
+					models: [
+						{
+							id: "gemini-2.5-flash-image",
+							imageGeneration: { textToImage: true, imageToImage: true },
+						},
+						{
+							id: "gpt-resp-override",
+							imageGeneration: { textToImage: true, protocol: "openai-responses" },
+						},
+					],
+				},
+				EnvDollar: {
+					baseUrl: "https://relay.example.com/v1",
+					apiKey: "$RELAY_IMG_KEY",
+					models: [{ id: "gpt-image-1.5", imageGeneration: { textToImage: true } }],
+				},
+			},
+		};
+		const bridge = createBridge({
+			GEMINI_IMG_TOKEN: "gem-secret-from-env",
+			RELAY_IMG_KEY: "relay-secret-from-env",
+		});
+		bridge.sync();
+
+		nextResponse = (req) => {
+			if (req.url.includes(":generateContent")) {
+				return jsonResponse({
+					candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG_BASE64 } }] } }],
+				});
+			}
+			if (req.url.endsWith("/responses")) {
+				return jsonResponse({
+					status: "completed",
+					output: [{ type: "image_generation_call", result: PNG_BASE64 }],
+				});
+			}
+			return jsonResponse({ data: [{ b64_json: PNG_BASE64 }] });
+		};
+
+		const geminiJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("GeminiNative"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gemini-2.5-flash-image",
+				prompt: "mountain sunrise",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(geminiJob.status).toBe("succeeded");
+		expect(requests[0]?.url).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+		);
+		expect(requests[0]?.headers["x-goog-api-key"]).toBe("gem-secret-from-env");
+
+		const overrideJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("GeminiNative"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gpt-resp-override",
+				prompt: "neon logo",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(overrideJob.status).toBe("succeeded");
+		expect(requests[1]?.url).toBe("https://generativelanguage.googleapis.com/v1beta/responses");
+		expect(requests[1]?.headers.Authorization).toBe("Bearer gem-secret-from-env");
+
+		const envDollarJob = await registry.submit(
+			{
+				ownerId,
+				providerId: modelConfigImageProviderId("EnvDollar"),
+				operation: "generate",
+				kind: "image",
+				mode: "text-to-image",
+				modelId: "gpt-image-1.5",
+				prompt: "minimal icon",
+				inputs: [],
+			},
+			signal,
+		);
+		expect(envDollarJob.status).toBe("succeeded");
+		expect(requests[2]?.headers.Authorization).toBe("Bearer relay-secret-from-env");
+	});
 });

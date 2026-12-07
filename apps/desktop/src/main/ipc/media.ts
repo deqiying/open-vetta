@@ -7,6 +7,7 @@ import type {
 	CustomImageProviderSummary,
 } from "../../preload/api-types/media.js";
 import { getDesktopMediaRuntime } from "../capabilities/media-providers.js";
+import { isImageGenerationProtocol } from "../media-generation/image-protocol-types.js";
 import { assertPathReadableForPreview } from "./fs.js";
 
 const CHANNELS = {
@@ -26,6 +27,7 @@ function parseCustomImageProviderInput(value: unknown): CustomImageProviderInput
 	return {
 		...(typeof raw.id === "string" ? { id: raw.id } : {}),
 		name: raw.name,
+		...(isImageGenerationProtocol(raw.protocol) ? { protocol: raw.protocol } : {}),
 		baseUrl: raw.baseUrl,
 		model: raw.model,
 		supportsTextToImage: raw.supportsTextToImage === true,

@@ -1,3 +1,4 @@
+import type { ImageGenerationProtocol } from "@preload/api.js";
 import { getReasoningPreset } from "@vetta/ai/reasoning-presets";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +8,7 @@ import { CheckboxField } from "./McpSettings";
 import { InputField, SelectField } from "@vetta-org/theme-ui/settings";
 import { CONTEXT_WINDOW_PICKS, MAX_OUTPUT_PICKS, NumberQuickPicks } from "./NumberQuickPicks";
 import { moveReasoningLevel } from "./reasoning-levels";
+import { IMAGE_GENERATION_PROTOCOL_OPTIONS } from "./useImageGenerationSettingsModel";
 import {
 	buildModelApiOptions,
 	CANDIDATE_REASONING_LEVELS,
@@ -25,6 +27,11 @@ export function ModelsModelForm({
 	const { t } = useTranslation("settings");
 	const inheritLabel = t("inheritedFromProvider");
 	const apiOptions = useMemo(() => buildModelApiOptions(form.api, inheritLabel), [form.api, inheritLabel]);
+	const imageProtocolAutoLabel = t("imageGenerationProtocolAuto");
+	const imageProtocolOptions = useMemo(
+		() => [{ value: "", label: imageProtocolAutoLabel }, ...IMAGE_GENERATION_PROTOCOL_OPTIONS],
+		[imageProtocolAutoLabel],
+	);
 
 	const toggleInput = (value: string) => {
 		setForm((current) => {
@@ -123,6 +130,21 @@ export function ModelsModelForm({
 						label={t("supportsImageToImage")}
 					/>
 				</div>
+				{(form.imageGenerationTextToImage || form.imageGenerationImageToImage) && (
+					<div className="mt-2.5">
+						<label className="mb-1 block text-[11px] text-muted-foreground">{t("imageGenerationProtocol")}</label>
+						<SelectField
+							value={form.imageGenerationProtocol}
+							onChange={(value) =>
+								setForm((current) => ({
+									...current,
+									imageGenerationProtocol: value as "" | ImageGenerationProtocol,
+								}))
+							}
+							options={imageProtocolOptions}
+						/>
+					</div>
+				)}
 				<p className="mt-1.5 text-[11px] text-muted-foreground/80">{t("imageGenerationHint")}</p>
 			</div>
 			<div className="col-span-2">

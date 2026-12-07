@@ -14,6 +14,11 @@ export type PluginMediaGenerationMode =
 	| "video-to-video"
 	| "reference-to-video";
 
+export type PluginMediaImageQuality = "auto" | "low" | "medium" | "high" | "xhigh" | "max";
+export type PluginMediaImageBackground = "auto" | "transparent" | "opaque";
+export type PluginMediaImageOutputFormat = "png" | "webp" | "jpeg";
+export type PluginMediaImageInputFidelity = "low" | "high";
+
 export type PluginMediaErrorCode =
 	| "unauthenticated"
 	| "provider-unavailable"
@@ -86,6 +91,10 @@ export interface PluginMediaGenerateRequest {
 	dimensions?: PluginMediaDimensions;
 	aspectRatio?: string;
 	resolution?: string;
+	quality?: PluginMediaImageQuality;
+	background?: PluginMediaImageBackground;
+	outputFormat?: PluginMediaImageOutputFormat;
+	inputFidelity?: PluginMediaImageInputFidelity;
 	durationSeconds?: number;
 	inputs?: readonly PluginMediaInput[];
 }

@@ -142,6 +142,7 @@ describe("useImageGenerationSettingsModel", () => {
 
 		expect(save).toHaveBeenCalledWith({
 			name: "Mine",
+			protocol: "openai-images",
 			baseUrl: "https://x.example/v1",
 			model: "m-1",
 			supportsTextToImage: true,
@@ -156,5 +157,61 @@ describe("useImageGenerationSettingsModel", () => {
 			label: "Mine · m-1",
 		});
 		expect(result.current.imageToImageOptions).toHaveLength(1); // 只有「自动」
+	});
+
+	it("preserves and saves non-default image generation protocols when adding or editing", async () => {
+		const stored = [
+			{
+				id: "c-gemini",
+				name: "Gemini Img",
+				protocol: "google-gemini" as const,
+				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+				model: "gemini-2.5-flash-image",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+				hasApiKey: true,
+			},
+		];
+		const savedPayloads: Record<string, unknown>[] = [];
+		const save = vi.fn(async (input: Record<string, unknown>) => {
+			savedPayloads.push(input);
+			const updated = { ...stored[0]!, ...input, apiKey: undefined, hasApiKey: true };
+			stored[0] = updated as (typeof stored)[number];
+			return updated;
+		});
+		(window as unknown as { vetta: unknown }).vetta = {
+			config: { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined) },
+			media: {
+				customImageProviders: {
+					list: vi.fn(async () => [...stored]),
+					save,
+					remove: vi.fn(async () => undefined),
+				},
+				listProviders: vi.fn(async () => []),
+			},
+			plugins: { onMediaProvidersChanged: vi.fn(() => () => undefined) },
+		};
+
+		const { result } = renderHook(() => useImageGenerationSettingsModel());
+		await waitFor(() => expect(result.current.loading).toBe(false));
+
+		act(() => result.current.custom.startEdit("c-gemini"));
+		expect(result.current.custom.draft?.protocol).toBe("google-gemini");
+
+		act(() => result.current.custom.updateDraft({ protocol: "openai-responses" }));
+		await act(async () => result.current.custom.save());
+
+		expect(savedPayloads).toEqual([
+			{
+				id: "c-gemini",
+				name: "Gemini Img",
+				protocol: "openai-responses",
+				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+				model: "gemini-2.5-flash-image",
+				supportsTextToImage: true,
+				supportsImageToImage: true,
+			},
+		]);
+		expect(result.current.custom.providers[0]?.protocol).toBe("openai-responses");
 	});
 });

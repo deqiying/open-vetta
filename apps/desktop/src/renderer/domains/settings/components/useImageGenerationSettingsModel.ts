@@ -2,6 +2,7 @@ import type { MediaProviderDescriptor } from "@vetta-org/capability-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CustomImageProviderSummary } from "../../../../preload/api-types/media";
+import type { ImageGenerationProtocol } from "../../../../preload/api-types/models";
 import { SETTINGS_SECTION } from "../registry";
 import { recordSettingsUsage } from "./recordSettingsUsage";
 
@@ -15,9 +16,19 @@ export interface ImageGenerationProviderOption {
 	label: string;
 }
 
+export const IMAGE_GENERATION_PROTOCOL_OPTIONS: readonly {
+	readonly value: ImageGenerationProtocol;
+	readonly label: string;
+}[] = [
+	{ value: "openai-images", label: "OpenAI Images (/images/generations)" },
+	{ value: "google-gemini", label: "Google Gemini (:generateContent)" },
+	{ value: "openai-responses", label: "OpenAI Responses (/responses)" },
+];
+
 export interface CustomImageProviderDraft {
 	id?: string;
 	name: string;
+	protocol: ImageGenerationProtocol;
 	baseUrl: string;
 	apiKey: string;
 	model: string;
@@ -31,6 +42,7 @@ type CustomLabelKey =
 	| "add"
 	| "apiKey"
 	| "apiKeyKeepHint"
+	| "apiKeyPlaceholder"
 	| "baseUrl"
 	| "cancel"
 	| "delete"
@@ -38,6 +50,7 @@ type CustomLabelKey =
 	| "edit"
 	| "model"
 	| "name"
+	| "protocol"
 	| "save"
 	| "supportsImageToImage"
 	| "supportsTextToImage"
@@ -47,6 +60,7 @@ const CUSTOM_LABEL_KEYS: readonly CustomLabelKey[] = [
 	"add",
 	"apiKey",
 	"apiKeyKeepHint",
+	"apiKeyPlaceholder",
 	"baseUrl",
 	"cancel",
 	"delete",
@@ -54,6 +68,7 @@ const CUSTOM_LABEL_KEYS: readonly CustomLabelKey[] = [
 	"edit",
 	"model",
 	"name",
+	"protocol",
 	"save",
 	"supportsImageToImage",
 	"supportsTextToImage",
@@ -241,6 +256,7 @@ export function useImageGenerationSettingsModel(): ImageGenerationSettingsModel 
 		setCustomError(null);
 		setDraft({
 			name: "",
+			protocol: "openai-images",
 			baseUrl: "",
 			apiKey: "",
 			model: "",
@@ -258,6 +274,7 @@ export function useImageGenerationSettingsModel(): ImageGenerationSettingsModel 
 			setDraft({
 				id: entry.id,
 				name: entry.name,
+				protocol: entry.protocol ?? "openai-images",
 				baseUrl: entry.baseUrl,
 				apiKey: "",
 				model: entry.model,
@@ -300,6 +317,7 @@ export function useImageGenerationSettingsModel(): ImageGenerationSettingsModel 
 			await window.vetta.media.customImageProviders.save({
 				...(draft.id ? { id: draft.id } : {}),
 				name,
+				protocol: draft.protocol,
 				baseUrl,
 				model,
 				supportsTextToImage: draft.supportsTextToImage,

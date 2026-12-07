@@ -18,11 +18,19 @@ import { registerImageTools, selectImageProvider } from "./image-tools";
 interface GenerateToolInput {
 	prompt: string;
 	size?: string;
+	aspectRatio?: string;
+	quality?: "auto" | "low" | "medium" | "high" | "xhigh" | "max";
+	background?: "auto" | "transparent" | "opaque";
+	outputFormat?: "png" | "webp" | "jpeg";
 }
 
 interface EditToolInput extends GenerateToolInput {
 	sourceImageId?: string;
 	sourceImagePath?: string;
+	sourceImageIds?: string[];
+	sourceImagePaths?: string[];
+	maskImagePath?: string;
+	inputFidelity?: "low" | "high";
 }
 
 function toolContext<TInput>(input: TInput) {
@@ -275,6 +283,144 @@ describe("image generation media tools", () => {
 		expect(read).not.toHaveBeenCalled();
 		expect(releaseArtifact).toHaveBeenCalledWith(artifact);
 		expect(activityPanels).toEqual(new Map([["session-1", { tabId: "history", cwd: "/work/project" }]]));
+	});
+
+	it("forwards optional quality, background, aspectRatio, and outputFormat on generate_image", async () => {
+		const artifact = imageArtifact("artifact-opts", "image/webp", 80);
+		const job = succeededJob("job-opts", artifact);
+		const submitted: unknown[] = [];
+		submit.mockImplementation(async (request) => {
+			submitted.push(request);
+			return job;
+		});
+		wait.mockResolvedValue(job);
+		persistArtifact.mockResolvedValue({
+			type: "plugin-blob",
+			blobId: "blob-opts",
+			url: "vetta-media://local/blob-opts",
+			mimeType: "image/webp",
+			sizeBytes: 80,
+		});
+		persist.mockResolvedValue({
+			id: "blob-opts",
+			rootId: "blob-opts",
+			url: "vetta-media://local/blob-opts",
+			mimeType: "image/webp",
+		});
+
+		const output = await tool<GenerateToolInput>("generate-image").handler(
+			toolContext({
+				prompt: "transparent sticker of a cat",
+				aspectRatio: "16:9",
+				quality: "high",
+				background: "transparent",
+				outputFormat: "webp",
+			}),
+		);
+
+		expect(output).toMatchObject({ ok: true, images: [{ id: "blob-opts", mimeType: "image/webp" }] });
+		expect(submitted).toEqual([
+			{
+				operation: "generate",
+				providerId: "desktop-app:vetta",
+				kind: "image",
+				mode: "text-to-image",
+				prompt: "transparent sticker of a cat",
+				aspectRatio: "16:9",
+				quality: "high",
+				background: "transparent",
+				outputFormat: "webp",
+				inputs: [],
+			},
+		]);
+	});
+
+	it("supports multi-image editing with maskImagePath and inputFidelity, and rejects over 16 references", async () => {
+		const artifact = imageArtifact("artifact-multi", "image/png", 120);
+		const job = succeededJob("job-multi", artifact);
+		const submitted: unknown[] = [];
+		const persistedMeta: unknown[] = [];
+		submit.mockImplementation(async (request) => {
+			submitted.push(request);
+			return job;
+		});
+		wait.mockResolvedValue(job);
+		read.mockImplementation(async (id: string) => ({
+			id,
+			rootId: `root-${id}`,
+			url: `vetta-media://local/${id}`,
+			mimeType: "image/png",
+		}));
+		lineage.mockResolvedValue([
+			{
+				id: "img-1",
+				rootId: "root-img-1",
+				url: "vetta-media://local/img-1",
+				mimeType: "image/png",
+			},
+		]);
+		persistArtifact.mockResolvedValue({
+			type: "plugin-blob",
+			blobId: "blob-multi",
+			url: "vetta-media://local/blob-multi",
+			mimeType: "image/png",
+			sizeBytes: 120,
+		});
+		persist.mockImplementation(async (_blob, meta) => {
+			persistedMeta.push(meta);
+			return {
+				id: "blob-multi",
+				rootId: "root-img-1",
+				url: "vetta-media://local/blob-multi",
+				mimeType: "image/png",
+			};
+		});
+
+		const output = await tool<EditToolInput>("edit-image").handler(
+			toolContext({
+				prompt: "blend subject onto scene",
+				sourceImageIds: ["img-1"],
+				sourceImagePaths: ["C:/project/ref-2.png"],
+				maskImagePath: "C:/project/mask.png",
+				inputFidelity: "high",
+				background: "transparent",
+				outputFormat: "png",
+			}),
+		);
+
+		expect(output).toMatchObject({ ok: true, images: [{ id: "blob-multi", rootId: "root-img-1" }] });
+		expect(submitted).toEqual([
+			{
+				operation: "generate",
+				providerId: "desktop-app:vetta",
+				kind: "image",
+				mode: "image-to-image",
+				prompt: "blend subject onto scene",
+				inputFidelity: "high",
+				background: "transparent",
+				outputFormat: "png",
+				inputs: [
+					{ kind: "image", mimeType: "image/png", source: { type: "plugin-blob", blobId: "img-1" } },
+					{ kind: "image", source: { type: "workspace-file", path: "C:/project/ref-2.png" } },
+					{ role: "mask", kind: "image", source: { type: "workspace-file", path: "C:/project/mask.png" } },
+				],
+			},
+		]);
+		expect(persistedMeta).toEqual([expect.objectContaining({ parent: "img-1", rootId: "root-img-1" })]);
+
+		const tooManyPaths = Array.from({ length: 17 }, (_, index) => `C:/project/ref-${index}.png`);
+		await expect(
+			tool<EditToolInput>("edit-image").handler(
+				toolContext({
+					prompt: "combine all",
+					sourceImagePaths: tooManyPaths,
+				}),
+			),
+		).resolves.toEqual({
+			ok: false,
+			retryable: true,
+			error: "At most 16 reference images are supported.",
+		});
 	});
 });
 

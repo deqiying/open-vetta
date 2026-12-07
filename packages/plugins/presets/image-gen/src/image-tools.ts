@@ -3,6 +3,10 @@ import type {
 	PluginImageRef,
 	PluginMediaArtifact,
 	PluginMediaGenerationMode,
+	PluginMediaImageBackground,
+	PluginMediaImageInputFidelity,
+	PluginMediaImageOutputFormat,
+	PluginMediaImageQuality,
 	PluginMediaInput,
 	PluginMediaProviderDescriptor,
 	PluginStoredBlobRef,
@@ -15,12 +19,22 @@ interface GenerateImageInput {
 	description?: string;
 	prompt: string;
 	size?: string;
+	aspectRatio?: string;
+	quality?: PluginMediaImageQuality;
+	background?: PluginMediaImageBackground;
+	outputFormat?: PluginMediaImageOutputFormat;
 }
 
 interface EditImageInput extends GenerateImageInput {
 	sourceImageId?: string;
 	sourceImagePath?: string;
+	sourceImageIds?: string[];
+	sourceImagePaths?: string[];
+	maskImagePath?: string;
+	inputFidelity?: PluginMediaImageInputFidelity;
 }
+
+const MAX_EDIT_REFERENCE_IMAGES = 16;
 
 const PREVIEW_CARD_TYPE = "image-gen:preview";
 const IMAGE_REFS_OPEN = "<vetta-images>";
@@ -33,7 +47,36 @@ const AUTO_PROVIDER_ID = "__auto__";
 const sizeSchema = {
 	type: "string",
 	description:
-		"Output dimensions as WIDTHxHEIGHT. Choose a size matching the requested aspect ratio; omit for 1024x1024.",
+		"Output dimensions as WIDTHxHEIGHT. Choose a size matching the requested aspect ratio; omit for default.",
+};
+
+const aspectRatioSchema = {
+	type: "string",
+	description: "Preferred aspect ratio such as 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, or 2:3.",
+};
+
+const qualitySchema = {
+	type: "string",
+	enum: ["auto", "low", "medium", "high", "xhigh", "max"],
+	description: "Rendering quality tier when the user asks for higher/lower quality or fast draft output.",
+};
+
+const backgroundSchema = {
+	type: "string",
+	enum: ["auto", "transparent", "opaque"],
+	description: "Use transparent when the user requests a transparent-background PNG/WebP asset.",
+};
+
+const outputFormatSchema = {
+	type: "string",
+	enum: ["png", "webp", "jpeg"],
+	description: "Requested output image format.",
+};
+
+const inputFidelitySchema = {
+	type: "string",
+	enum: ["low", "high"],
+	description: "Use high when editing requires preserving fine details such as faces, logos, or typography.",
 };
 
 const generateParameters = {
@@ -46,6 +89,10 @@ const generateParameters = {
 				"Detailed English image prompt including subject, style, lighting, and composition.",
 		},
 		size: sizeSchema,
+		aspectRatio: aspectRatioSchema,
+		quality: qualitySchema,
+		background: backgroundSchema,
+		outputFormat: outputFormatSchema,
 	},
 	required: ["prompt"],
 	additionalProperties: false,
@@ -69,7 +116,29 @@ const editParameters = {
 			description:
 				"Absolute local image path. Use this instead of sourceImageId for uploaded or attached files.",
 		},
+		sourceImageIds: {
+			type: "array",
+			items: { type: "string" },
+			description:
+				"Multiple generated image ids for multi-image reference blending or consistency edits (up to 16 total).",
+		},
+		sourceImagePaths: {
+			type: "array",
+			items: { type: "string" },
+			description:
+				"Multiple absolute local image paths for multi-image reference editing (up to 16 total).",
+		},
+		maskImagePath: {
+			type: "string",
+			description:
+				"Optional absolute local path to a PNG mask image for inpainting (supported by OpenAI Images endpoints).",
+		},
 		size: sizeSchema,
+		aspectRatio: aspectRatioSchema,
+		quality: qualitySchema,
+		background: backgroundSchema,
+		outputFormat: outputFormatSchema,
+		inputFidelity: inputFidelitySchema,
 	},
 	required: ["prompt"],
 	additionalProperties: false,
@@ -175,7 +244,7 @@ export function selectImageModel(
 	preferredModelId?: string,
 ): string | undefined {
 	const capabilities = provider.capabilities.filter(
-		(capability) =>
+		(capability): capability is Extract<(typeof provider.capabilities)[number], { operation: "generate" }> =>
 			capability.operation === "generate" && capability.kind === "image" && capability.modes.includes(mode),
 	);
 	if (preferredModelId) {
@@ -226,12 +295,22 @@ function requireImageArtifact(artifact: PluginMediaArtifact | undefined): Plugin
 	return artifact;
 }
 
+interface MediaGenerateOptions {
+	prompt: string;
+	size?: string;
+	aspectRatio?: string;
+	quality?: PluginMediaImageQuality;
+	background?: PluginMediaImageBackground;
+	outputFormat?: PluginMediaImageOutputFormat;
+	inputFidelity?: PluginMediaImageInputFidelity;
+}
+
 async function generateThroughMedia(
 	ctx: PluginContext,
-	input: { prompt: string; size?: string },
-	source?: PluginMediaInput,
+	input: MediaGenerateOptions,
+	sources: readonly PluginMediaInput[] = [],
 ): Promise<{ blob: PluginStoredBlobRef; providerId: string }> {
-	const mode = source ? "image-to-image" : "text-to-image";
+	const mode = sources.length > 0 ? "image-to-image" : "text-to-image";
 	const { providerId, modelId } = await findProviderAndModel(ctx, mode);
 	const submitted = await ctx.media.submit({
 		operation: "generate",
@@ -241,7 +320,12 @@ async function generateThroughMedia(
 		prompt: input.prompt,
 		modelId,
 		dimensions: dimensionsFromSize(input.size),
-		inputs: source ? [source] : [],
+		...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+		...(input.quality ? { quality: input.quality } : {}),
+		...(input.background ? { background: input.background } : {}),
+		...(input.outputFormat ? { outputFormat: input.outputFormat } : {}),
+		...(input.inputFidelity ? { inputFidelity: input.inputFidelity } : {}),
+		inputs: [...sources],
 	});
 	const job = await ctx.jobs.wait(submitted, { pollIntervalMs: 1_000 });
 	if (job.status === "failed" && job.error) throw new PluginMediaError(job.error);
@@ -305,50 +389,88 @@ export function registerImageTools(ctx: PluginContext, repository: ImageReposito
 		scope_use: SCOPE_USE,
 		handler: async ({ session, trigger }) => {
 			const input = trigger.input;
-			if (!input.sourceImageId && !input.sourceImagePath) {
-				return {
-					ok: false,
-					retryable: true,
-					error: "Provide sourceImageId or sourceImagePath.",
-				};
-			}
-			if (input.sourceImageId && input.sourceImagePath) {
+			const hasMultiArrays = Boolean(input.sourceImageIds?.length || input.sourceImagePaths?.length);
+			if (!hasMultiArrays && input.sourceImageId && input.sourceImagePath) {
 				return {
 					ok: false,
 					retryable: true,
 					error: "Provide exactly one image source.",
 				};
 			}
-			const generatedSource = input.sourceImageId
-				? await repository.read(input.sourceImageId)
-				: null;
-			const source: PluginMediaInput | null = generatedSource
-				? {
-						kind: "image",
-						mimeType: generatedSource.mimeType,
-						source: { type: "plugin-blob", blobId: generatedSource.id },
-					}
-				: input.sourceImagePath
-					? { kind: "image", source: { type: "workspace-file", path: input.sourceImagePath } }
-					: null;
-			if (!source) throw new Error("Image source was not found");
+
+			const imageIds = [
+				...(input.sourceImageId ? [input.sourceImageId] : []),
+				...(input.sourceImageIds ?? []),
+			].filter((value) => value.trim().length > 0);
+			const imagePaths = [
+				...(input.sourceImagePath ? [input.sourceImagePath] : []),
+				...(input.sourceImagePaths ?? []),
+			].filter((value) => value.trim().length > 0);
+
+			if (imageIds.length === 0 && imagePaths.length === 0) {
+				return {
+					ok: false,
+					retryable: true,
+					error: "Provide sourceImageId, sourceImagePath, sourceImageIds, or sourceImagePaths.",
+				};
+			}
+			if (imageIds.length + imagePaths.length > MAX_EDIT_REFERENCE_IMAGES) {
+				return {
+					ok: false,
+					retryable: true,
+					error: `At most ${MAX_EDIT_REFERENCE_IMAGES} reference images are supported.`,
+				};
+			}
+
+			const sources: PluginMediaInput[] = [];
+			for (const id of imageIds) {
+				const generatedSource = await repository.read(id);
+				if (!generatedSource) throw new Error(`Image source was not found: ${id}`);
+				sources.push({
+					kind: "image",
+					mimeType: generatedSource.mimeType,
+					source: { type: "plugin-blob", blobId: generatedSource.id },
+				});
+			}
+			for (const path of imagePaths) {
+				sources.push({
+					kind: "image",
+					source: { type: "workspace-file", path },
+				});
+			}
+			if (input.maskImagePath?.trim()) {
+				sources.push({
+					role: "mask",
+					kind: "image",
+					source: { type: "workspace-file", path: input.maskImagePath.trim() },
+				});
+			}
+
 			let generated: { blob: PluginStoredBlobRef; providerId: string };
 			try {
-				generated = await generateThroughMedia(ctx, {
-					prompt: input.prompt,
-					size: input.size,
-				}, source);
+				generated = await generateThroughMedia(
+					ctx,
+					{
+						prompt: input.prompt,
+						size: input.size,
+						aspectRatio: input.aspectRatio,
+						quality: input.quality,
+						background: input.background,
+						outputFormat: input.outputFormat,
+						inputFidelity: input.inputFidelity,
+					},
+					sources,
+				);
 			} catch (error) {
 				if (error instanceof PluginMediaError) return mediaFailure(error);
 				throw error;
 			}
-			const sourceLineage = input.sourceImageId
-				? await repository.lineage(input.sourceImageId)
-				: [];
+			const primarySourceId = imageIds[0];
+			const sourceLineage = primarySourceId ? await repository.lineage(primarySourceId) : [];
 			const rootId = sourceLineage[0]?.rootId;
 			const image = await repository.persist(generated.blob, {
 				rootId,
-				parent: input.sourceImageId,
+				parent: primarySourceId,
 				providerId: generated.providerId,
 				sessionId: session.id,
 			});

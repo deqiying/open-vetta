@@ -34,6 +34,11 @@ export const MEDIA_GENERATION_MODES = {
 	REFERENCE_TO_VIDEO: "reference-to-video",
 } as const;
 
+export const MEDIA_IMAGE_QUALITIES = ["auto", "low", "medium", "high", "xhigh", "max"] as const;
+export const MEDIA_IMAGE_BACKGROUNDS = ["auto", "transparent", "opaque"] as const;
+export const MEDIA_IMAGE_OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const;
+export const MEDIA_IMAGE_INPUT_FIDELITIES = ["low", "high"] as const;
+
 export const MEDIA_ERROR_CODES = {
 	UNAUTHENTICATED: "unauthenticated",
 	PROVIDER_UNAVAILABLE: "provider-unavailable",
@@ -53,6 +58,10 @@ const mediaKindType = Type.Union(Object.values(MEDIA_KINDS).map((kind) => Type.L
 const mediaGenerationKindType = Type.Union([Type.Literal(MEDIA_KINDS.IMAGE), Type.Literal(MEDIA_KINDS.VIDEO)]);
 const mediaInputKindType = Type.Union(Object.values(MEDIA_INPUT_KINDS).map((kind) => Type.Literal(kind)));
 const mediaGenerationModeType = Type.Union(Object.values(MEDIA_GENERATION_MODES).map((mode) => Type.Literal(mode)));
+const mediaImageQualityType = Type.Union(MEDIA_IMAGE_QUALITIES.map((value) => Type.Literal(value)));
+const mediaImageBackgroundType = Type.Union(MEDIA_IMAGE_BACKGROUNDS.map((value) => Type.Literal(value)));
+const mediaImageOutputFormatType = Type.Union(MEDIA_IMAGE_OUTPUT_FORMATS.map((value) => Type.Literal(value)));
+const mediaImageInputFidelityType = Type.Union(MEDIA_IMAGE_INPUT_FIDELITIES.map((value) => Type.Literal(value)));
 const mediaErrorCodeType = Type.Union(Object.values(MEDIA_ERROR_CODES).map((code) => Type.Literal(code)));
 const mediaDimensionsType = Type.Object(
 	{ width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }) },
@@ -214,6 +223,10 @@ const mediaGenerateInputType = Type.Object(
 		dimensions: Type.Optional(mediaDimensionsType),
 		aspectRatio: Type.Optional(requiredStringType),
 		resolution: Type.Optional(requiredStringType),
+		quality: Type.Optional(mediaImageQualityType),
+		background: Type.Optional(mediaImageBackgroundType),
+		outputFormat: Type.Optional(mediaImageOutputFormatType),
+		inputFidelity: Type.Optional(mediaImageInputFidelityType),
 		durationSeconds: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
 	},
 	{ additionalProperties: false },
@@ -264,6 +277,10 @@ export type MediaOperation = Static<typeof mediaSubmitInputType>["operation"];
 export type MediaKind = Static<typeof mediaKindType>;
 export type MediaInputKind = Static<typeof mediaInputKindType>;
 export type MediaGenerationMode = Static<typeof mediaGenerationModeType>;
+export type MediaImageQuality = Static<typeof mediaImageQualityType>;
+export type MediaImageBackground = Static<typeof mediaImageBackgroundType>;
+export type MediaImageOutputFormat = Static<typeof mediaImageOutputFormatType>;
+export type MediaImageInputFidelity = Static<typeof mediaImageInputFidelityType>;
 export type MediaErrorCode = Static<typeof mediaErrorCodeType>;
 export type MediaDimensions = Readonly<Static<typeof mediaDimensionsType>>;
 export type MediaInputSource = Readonly<Static<typeof mediaInputSourceType>>;

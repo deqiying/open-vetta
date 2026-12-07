@@ -1,4 +1,5 @@
 import type { MediaProviderDescriptor } from "@vetta-org/capability-sdk";
+import type { ImageGenerationProtocol } from "./models.js";
 
 export interface AudioMetadata {
 	/** 内嵌标签标题，无则渲染端回退文件名 */
@@ -8,10 +9,11 @@ export interface AudioMetadata {
 	coverDataUrl?: string;
 }
 
-/** 自定义 OpenAI 兼容图片服务（ADR-0141）。渲染进程只看得到 `hasApiKey`，读不到 key 本身。 */
+/** 自定义图片服务（ADR-0151 修订，支持多协议）。渲染进程只看得到 `hasApiKey`，读不到 key 本身。 */
 export interface CustomImageProviderSummary {
 	id: string;
 	name: string;
+	protocol: ImageGenerationProtocol;
 	baseUrl: string;
 	model: string;
 	supportsTextToImage: boolean;
@@ -23,6 +25,7 @@ export interface CustomImageProviderInput {
 	/** 缺省表示新增。 */
 	id?: string;
 	name: string;
+	protocol?: ImageGenerationProtocol;
 	baseUrl: string;
 	model: string;
 	supportsTextToImage: boolean;
