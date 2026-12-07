@@ -124,6 +124,15 @@ export function parseAnthropicModel(raw: AnthropicModel): ModelDefinition | null
 	};
 }
 
+function buildAnthropicModelsUrl(baseUrl: string, afterId?: string): string {
+	const url = new URL(baseUrl);
+	const trimmedPath = url.pathname.replace(/\/+$/, "");
+	url.pathname = trimmedPath.endsWith("/v1") ? `${trimmedPath}/models` : `${trimmedPath}/v1/models`;
+	url.searchParams.set("limit", "1000");
+	if (afterId) url.searchParams.set("after_id", afterId);
+	return url.toString();
+}
+
 async function fetchAnthropicModels(
 	baseUrl: string,
 	apiKey: string,
@@ -133,7 +142,7 @@ async function fetchAnthropicModels(
 	const models: ModelDefinition[] = [];
 	let afterId: string | undefined;
 	for (let page = 0; page < MAX_PAGES; page++) {
-		const url = `${trimSlash(baseUrl)}/v1/models?limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ""}`;
+		const url = buildAnthropicModelsUrl(baseUrl, afterId);
 		const response = await fetchImpl(url, {
 			method: "GET",
 			signal,

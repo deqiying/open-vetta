@@ -4,6 +4,25 @@ import { resolveProviderMaxRetries } from "../retry-policy.js";
 
 const claudeCodeVersion = "2.1.2";
 
+export function normalizeAnthropicBaseUrl(baseUrl: string | undefined): string | undefined {
+	if (!baseUrl) return undefined;
+	const trimmed = baseUrl.trim();
+	if (!trimmed) return undefined;
+	try {
+		const parsed = new URL(trimmed);
+		const trimmedPath = parsed.pathname.replace(/\/+$/, "");
+		if (!trimmedPath.endsWith("/v1")) return trimmed;
+		// @anthropic-ai/sdk 会在所有资源路径前固定拼接 `/v1/...`，仅剥离末尾独立的 `/v1`
+		// 路径段，避免 `/v1/v1/messages`，同时不影响 `/v1beta` 或中间段 `/v1/anthropic`。
+		const strippedPath = trimmedPath.slice(0, -"/v1".length);
+		parsed.pathname = strippedPath || "/";
+		const normalized = parsed.toString();
+		return strippedPath === "" && !parsed.search && !parsed.hash ? normalized.replace(/\/$/, "") : normalized;
+	} catch {
+		return trimmed;
+	}
+}
+
 export function createAnthropicClient(
 	model: Model<"anthropic-messages">,
 	apiKey: string,
@@ -14,13 +33,14 @@ export function createAnthropicClient(
 	maxRetries?: number,
 ): { client: Anthropic; isOAuthToken: boolean } {
 	const resolvedMaxRetries = resolveProviderMaxRetries(maxRetries);
+	const baseURL = normalizeAnthropicBaseUrl(model.gatewayUrl || model.baseUrl);
 	if (model.provider === "github-copilot") {
 		const betaFeatures = interleavedThinking ? ["interleaved-thinking-2025-05-14"] : [];
 		return {
 			client: new Anthropic({
 				apiKey: null,
 				authToken: apiKey,
-				baseURL: model.gatewayUrl || model.baseUrl,
+				baseURL,
 				dangerouslyAllowBrowser: true,
 				defaultHeaders: mergeHeaders(
 					{
@@ -47,7 +67,7 @@ export function createAnthropicClient(
 			client: new Anthropic({
 				apiKey: null,
 				authToken: apiKey,
-				baseURL: model.gatewayUrl || model.baseUrl,
+				baseURL,
 				dangerouslyAllowBrowser: true,
 				defaultHeaders: mergeHeaders(
 					{
@@ -70,7 +90,7 @@ export function createAnthropicClient(
 	return {
 		client: new Anthropic({
 			apiKey,
-			baseURL: model.gatewayUrl || model.baseUrl,
+			baseURL,
 			dangerouslyAllowBrowser: true,
 			defaultHeaders: mergeHeaders(
 				{

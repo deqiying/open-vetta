@@ -66,6 +66,24 @@ describe("fetchPresetModels", () => {
 		expect(opus?.cost).toBeUndefined();
 	});
 
+	it.each([
+		["https://api.anthropic.com", "https://api.anthropic.com/v1/models?limit=1000"],
+		["https://proxy.example.com/v1", "https://proxy.example.com/v1/models?limit=1000"],
+		["https://proxy.example.com/v1/", "https://proxy.example.com/v1/models?limit=1000"],
+		["https://proxy.example.com/anthropic/v1", "https://proxy.example.com/anthropic/v1/models?limit=1000"],
+		["https://proxy.example.com/v1beta", "https://proxy.example.com/v1beta/v1/models?limit=1000"],
+	] as const)("Anthropic 预设覆写 baseUrl 为 %s 时避免重复拼接 /v1", async (baseUrl, expectedUrl) => {
+		const calls: string[] = [];
+		const result = await fetchPresetModels({ ...def("claude"), baseUrl }, "sk-test", async (url) => {
+			calls.push(url);
+			return jsonResponse({ data: [{ id: "claude-sonnet-4-5" }], has_more: false });
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(calls).toEqual([expectedUrl]);
+		expect(result.models.map((model) => model.id)).toEqual(["claude-sonnet-4-5"]);
+	});
+
 	it("过滤 OpenAI 的非对话模型", async () => {
 		const fetchImpl = stubFetch(() => ({
 			data: [

@@ -197,6 +197,43 @@ describe("Anthropic native adapter", () => {
 		expect(events.at(-1)).toMatchObject({ type: "error", reason: "error" });
 		expect((await stream.result()).errorMessage).toContain("message_stop");
 	});
+
+	it.each([
+		["https://proxy.example.com/v1", "https://proxy.example.com/v1/messages"],
+		["https://proxy.example.com/v1/", "https://proxy.example.com/v1/messages"],
+		["https://proxy.example.com/gateway/anthropic/v1", "https://proxy.example.com/gateway/anthropic/v1/messages"],
+		["https://proxy.example.com/gateway/anthropic/v1/", "https://proxy.example.com/gateway/anthropic/v1/messages"],
+		["https://proxy.example.com", "https://proxy.example.com/v1/messages"],
+		["https://proxy.example.com/", "https://proxy.example.com/v1/messages"],
+		["https://proxy.example.com/v1beta", "https://proxy.example.com/v1beta/v1/messages"],
+		["https://proxy.example.com/v1/anthropic", "https://proxy.example.com/v1/anthropic/v1/messages"],
+	] as const)("normalizes baseUrl %s to request %s without duplicating /v1", async (baseUrl, expectedUrl) => {
+		const transport = createProviderTestTransport([anthropicSse(anthropicSuccessfulRecords())]);
+		const response = await anthropicAdapter.stream({
+			model: { ...anthropicModel, baseUrl },
+			context,
+			options: { apiKey: "test", fetch: transport.fetch },
+		});
+
+		await collectNative(response);
+		expect(transport.requests[0]?.url).toBe(expectedUrl);
+	});
+
+	it("normalizes gatewayUrl and OAuth client baseUrl with trailing /v1", async () => {
+		const transport = createProviderTestTransport([anthropicSse(anthropicSuccessfulRecords())]);
+		const response = await anthropicAdapter.stream({
+			model: {
+				...anthropicModel,
+				baseUrl: "https://api.anthropic.com",
+				gatewayUrl: "https://relay.example.com/v1/",
+			},
+			context,
+			options: { apiKey: "sk-ant-oat-test-token", fetch: transport.fetch },
+		});
+
+		await collectNative(response);
+		expect(transport.requests[0]?.url).toBe("https://relay.example.com/v1/messages");
+	});
 });
 
 describe("Amazon Bedrock native adapter", () => {
