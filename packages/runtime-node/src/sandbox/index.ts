@@ -22,6 +22,7 @@ export {
 	resolveMacosSandboxExecPath,
 } from "./commands/macos-seatbelt.js";
 export {
+	buildWindowsSandboxEnvArgs,
 	createWindowsSandboxCommandOperations,
 	resolveWindowsSandboxHostPath,
 } from "./commands/windows-host.js";

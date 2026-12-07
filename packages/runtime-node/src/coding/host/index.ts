@@ -20,7 +20,10 @@ export {
 } from "./doc-to-pdf-operations.js";
 export {
 	createLocalCodingToolExecutableResolver,
+	findExecutablesOnPath,
+	isShimExecutablePath,
 	type LocalCodingToolExecutableResolverOptions,
+	probeExecutableVersion,
 } from "./executable-resolver.js";
 export {
 	createNodeFileInspectionOperations,

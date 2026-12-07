@@ -4,6 +4,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import type { SandboxShellGrant } from "@vetta/runtime-core/sandbox";
 import type { ForegroundCommandOperations } from "@vetta/runtime-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildWindowsSandboxEnvArgs } from "./commands/windows-host.js";
 import { buildWindowsSandboxPolicy } from "./commands/windows-policy.js";
 import { findLinuxBubblewrapBinary, resolveLinuxBubblewrapPath } from "./executables.js";
 import { createNodeSandboxHost } from "./node-sandbox-host.js";
@@ -100,6 +101,80 @@ describe("Node sandbox host", () => {
 		expect(policy.allowReadRoots).toContain(
 			dirname(resolve("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")),
 		);
+		expect(policy.allowReadRoots.some((root) => root.toLowerCase().includes("mise"))).toBe(false);
+	});
+
+	it("grants read-only Windows sandbox access to mise and Scoop mise roots without expanding write roots or removing deny roots", () => {
+		const cwd = resolve("C:/workspace");
+		const tempRoot = resolve("C:/temp/sandbox");
+		const homeDir = "C:\\Users\\xiao";
+		const miseInstalls = "C:\\mise";
+		const miseShims = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims";
+		const miseConfig = "C:\\Users\\xiao\\.config\\mise";
+		const scoopShims = "C:\\Users\\xiao\\scoop\\shims";
+		const scoopMiseShim = `${scoopShims}\\mise.shim`;
+		const scoopMiseRoot = "C:\\Users\\xiao\\scoop\\apps\\mise";
+		const existingPaths = new Set([miseInstalls, miseShims, miseConfig, scoopShims, scoopMiseShim, scoopMiseRoot]);
+
+		const policy = buildWindowsSandboxPolicy({
+			cwd,
+			tempRoot,
+			shellCommandPath: resolve("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"),
+			homeDir,
+			env: {
+				SystemRoot: resolve("C:/Windows"),
+				APPDATA: "C:\\Users\\xiao\\AppData\\Roaming",
+				LOCALAPPDATA: "C:\\Users\\xiao\\AppData\\Local",
+				MISE_INSTALLS_DIR: miseInstalls,
+				Path: `${scoopShims};${miseShims}`,
+			},
+			fileExists: (path) => existingPaths.has(path),
+			readTextFile: () => 'path = "C:\\Users\\xiao\\scoop\\apps\\mise\\current\\bin\\mise.exe"\n',
+		});
+
+		expect(policy.allowReadRoots).toEqual(
+			expect.arrayContaining([
+				resolve(miseInstalls),
+				resolve(miseShims),
+				resolve(miseConfig),
+				resolve(scoopShims),
+				resolve(scoopMiseRoot),
+			]),
+		);
+		// mise / scoop 目录仅允许只读，绝不进入可写目录；敏感拒绝目录保持完整。
+		expect(policy.allowWriteRoots).not.toContain(resolve(miseInstalls));
+		expect(policy.allowWriteRoots).not.toContain(resolve(miseShims));
+		expect(policy.allowWriteRoots).not.toContain(resolve(scoopMiseRoot));
+		expect(policy.denyReadRoots).toContain(resolve("C:/Users/xiao/AppData/Roaming/Vetta"));
+	});
+
+	it("forwards mise configuration env vars and redirects mise cache/state to sandbox tempRoot", () => {
+		const tempRoot = resolve("C:/temp/sandbox");
+		const miseEnvArgs = buildWindowsSandboxEnvArgs(
+			{
+				Path: "C:\\Users\\xiao\\scoop\\apps\\mise\\current\\bin;C:\\Users\\xiao\\AppData\\Local\\mise\\shims",
+				MISE_INSTALLS_DIR: "C:\\mise",
+				MISE_CONFIG_DIR: "C:\\Users\\xiao\\.config\\mise",
+				SCOOP: "C:\\Users\\xiao\\scoop",
+				SECRET_TOKEN: "must-not-leak",
+			},
+			tempRoot,
+			undefined,
+		);
+
+		expect(miseEnvArgs).toContain("MISE_INSTALLS_DIR=C:\\mise");
+		expect(miseEnvArgs).toContain("MISE_CONFIG_DIR=C:\\Users\\xiao\\.config\\mise");
+		expect(miseEnvArgs).toContain("SCOOP=C:\\Users\\xiao\\scoop");
+		expect(miseEnvArgs).toContain(`MISE_CACHE_DIR=${join(tempRoot, "mise-cache")}`);
+		expect(miseEnvArgs).toContain(`MISE_STATE_DIR=${join(tempRoot, "mise-state")}`);
+		expect(miseEnvArgs.some((arg) => arg.startsWith("PATH=C:\\Users\\xiao\\scoop\\apps\\mise\\current\\bin"))).toBe(
+			true,
+		);
+		expect(miseEnvArgs.some((arg) => arg.includes("SECRET_TOKEN"))).toBe(false);
+
+		const plainEnvArgs = buildWindowsSandboxEnvArgs({ PATH: "C:\\Windows\\System32" }, tempRoot, undefined);
+		expect(plainEnvArgs.some((arg) => arg.startsWith("MISE_CACHE_DIR="))).toBe(false);
+		expect(plainEnvArgs.some((arg) => arg.startsWith("MISE_STATE_DIR="))).toBe(false);
 	});
 });
 

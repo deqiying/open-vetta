@@ -1,12 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
 	createGlobTool,
 	createGlobToolRegistration,
 	GLOB_TOOL_DESCRIPTION,
 	GlobToolInputSchema,
+	type ToolProcessSpawner,
 } from "../../../src/coding/index.js";
 
 // A drive-letter path is not absolute on posix, so the tool resolves it against the process
@@ -162,5 +164,47 @@ describe("runtime glob tool", () => {
 		} finally {
 			rmSync(directory, { recursive: true, force: true });
 		}
+	});
+
+	it("surfaces shim failures that exit with code 1 and stderr instead of reporting no files", async () => {
+		const fakeSpawner = (stderrText: string): ToolProcessSpawner => {
+			return () => {
+				const stdout = new PassThrough();
+				const stderr = new PassThrough();
+				let closeListener: ((code: number | null) => void) | undefined;
+				queueMicrotask(() => {
+					if (stderrText) stderr.write(stderrText);
+					stdout.end();
+					stderr.end();
+					closeListener?.(1);
+				});
+				return {
+					stdout,
+					stderr,
+					kill: () => {},
+					onClose: (listener) => {
+						closeListener = listener;
+					},
+					onError: () => {},
+				};
+			};
+		};
+
+		const shimError = "Shim: Could not create process with command 'mise.exe x -- rg'.";
+		const brokenRuntime = createGlobTool(WORKSPACE, {
+			operations: { isDirectory: () => true },
+			rgPath: "rg",
+			spawnProcess: fakeSpawner(shimError),
+		});
+		await expect(execute(brokenRuntime, { pattern: "**/*.ts" })).rejects.toThrow(shimError);
+
+		const emptyRuntime = createGlobTool(WORKSPACE, {
+			operations: { isDirectory: () => true },
+			rgPath: "rg",
+			spawnProcess: fakeSpawner(""),
+		});
+		await expect(execute(emptyRuntime, { pattern: "**/*.ts" })).resolves.toMatchObject({
+			content: [{ type: "text", text: "No files found matching pattern" }],
+		});
 	});
 });

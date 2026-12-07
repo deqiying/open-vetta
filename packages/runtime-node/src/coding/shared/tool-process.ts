@@ -22,7 +22,7 @@ export interface ToolProcess {
 export type ToolProcessSpawner = (executable: string, args: readonly string[]) => ToolProcess;
 
 export const spawnLocalToolProcess: ToolProcessSpawner = (executable, args) => {
-	const child = spawn(executable, [...args], { stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawn(executable, [...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 	return {
 		stdout: child.stdout,
 		stderr: child.stderr,

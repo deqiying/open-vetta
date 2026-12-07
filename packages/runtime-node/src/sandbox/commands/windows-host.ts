@@ -33,12 +33,27 @@ const ENV_WHITELIST = [
 	"PIP_TRUSTED_HOST",
 	"PIP_CONFIG_FILE",
 	"PIP_CACHE_DIR",
+	"MISE_INSTALLS_DIR",
+	"MISE_DATA_DIR",
+	"MISE_CONFIG_DIR",
+	"MISE_SHIMS_DIR",
+	"MISE_GLOBAL_CONFIG_FILE",
+	"SCOOP",
+	"SCOOP_GLOBAL",
 	"VETTA_MANAGED_PYTHON_SITE_PACKAGES",
 	"VETTA_MANAGED_PYTHON_SCRIPTS",
 	"VETTA_HOME",
 	"VETTA_ACTION_RPC_ENDPOINT_FILE",
 	"VETTA_DESKTOP_EXE",
 	"VETTA_CLI_APP_PATH",
+] as const;
+
+const MISE_ENV_KEYS = [
+	"MISE_INSTALLS_DIR",
+	"MISE_DATA_DIR",
+	"MISE_CONFIG_DIR",
+	"MISE_SHIMS_DIR",
+	"MISE_GLOBAL_CONFIG_FILE",
 ] as const;
 
 type WindowsSandboxBackend = "auto" | "elevated" | "unelevated";
@@ -91,7 +106,32 @@ async function createVettaCliShim(
 	return shimDir;
 }
 
-function buildSandboxEnv(
+function readEnvIgnoreCase(env: NodeSandboxEnvironment, key: string): string | undefined {
+	const target = key.toLowerCase();
+	for (const [entryKey, value] of Object.entries(env)) {
+		if (entryKey.toLowerCase() === target && typeof value === "string" && value.length > 0) {
+			return value;
+		}
+	}
+	return undefined;
+}
+
+function hasMiseEnvironment(env: NodeSandboxEnvironment): boolean {
+	for (const key of MISE_ENV_KEYS) {
+		if (readEnvIgnoreCase(env, key)) return true;
+	}
+	const pathValue = readEnvIgnoreCase(env, "PATH") ?? "";
+	return pathValue.split(";").some((entry) => {
+		const normalized = entry
+			.trim()
+			.replace(/^"(.*)"$/, "$1")
+			.replaceAll("/", "\\")
+			.toLowerCase();
+		return normalized.includes("\\mise\\") || normalized.endsWith("\\mise");
+	});
+}
+
+export function buildWindowsSandboxEnvArgs(
 	sourceEnv: NodeSandboxEnvironment | undefined,
 	tempRoot: string,
 	vettaShimDir: string | undefined,
@@ -99,13 +139,23 @@ function buildSandboxEnv(
 	const baseEnv = sourceEnv ?? process.env;
 	const args: string[] = ["--clear-env"];
 	for (const key of ENV_WHITELIST) {
+		const rawValue = readEnvIgnoreCase(baseEnv, key);
 		const value =
 			key === "PATH" && vettaShimDir
-				? [vettaShimDir, baseEnv.PATH].filter((item): item is string => Boolean(item)).join(delimiter)
+				? [vettaShimDir, rawValue].filter((item): item is string => Boolean(item)).join(delimiter)
 				: key === "VETTA_CLI_APP_PATH"
 					? resolveVettaCliAppPath(sourceEnv)
-					: baseEnv[key];
+					: rawValue;
 		if (typeof value === "string" && value.length > 0) args.push("--env", `${key}=${value}`);
+	}
+	if (hasMiseEnvironment(baseEnv)) {
+		// 沙箱内将 mise 缓存与状态目录重定向到 tempRoot，避免尝试写宿主目录失败。
+		args.push(
+			"--env",
+			`MISE_CACHE_DIR=${join(tempRoot, "mise-cache")}`,
+			"--env",
+			`MISE_STATE_DIR=${join(tempRoot, "mise-state")}`,
+		);
 	}
 	args.push("--env", `TEMP=${tempRoot}`, "--env", `TMP=${tempRoot}`, "--env", "VETTA_WINDOWS_SANDBOX=1");
 	return args;
@@ -149,7 +199,11 @@ export function createWindowsSandboxCommandOperations(sandboxHostPath?: string):
 			new Promise<{ exitCode: number | null }>((resolve, reject) => {
 				void (async () => {
 					const tempRoot = await mkdtemp(join(tmpdir(), "vetta-windows-sandbox-"));
-					await mkdir(join(tempRoot, "home"), { recursive: true });
+					await Promise.all([
+						mkdir(join(tempRoot, "home"), { recursive: true }),
+						mkdir(join(tempRoot, "mise-cache"), { recursive: true }),
+						mkdir(join(tempRoot, "mise-state"), { recursive: true }),
+					]);
 					const vettaShimDir = await createVettaCliShim(tempRoot, env);
 					const shellCommand = resolveWindowsShellCommand();
 					const policy = buildWindowsSandboxPolicy({
@@ -172,7 +226,7 @@ export function createWindowsSandboxCommandOperations(sandboxHostPath?: string):
 						policy.tempRoot,
 						"--network",
 						policy.allowNetwork ? "default" : "none",
-						...buildSandboxEnv(env, policy.tempRoot, vettaShimDir),
+						...buildWindowsSandboxEnvArgs(env, policy.tempRoot, vettaShimDir),
 					];
 					for (const root of policy.allowReadRoots) args.push("--read-root", root);
 					for (const root of policy.allowWriteRoots) args.push("--write-root", root);

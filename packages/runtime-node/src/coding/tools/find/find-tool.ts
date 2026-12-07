@@ -124,7 +124,8 @@ async function runFd(input: RunFdInput): Promise<RuntimeToolResult> {
 		throw new Error(`Failed to run fd: ${error.message}`);
 	});
 	const output = result.stdout.split(/\r?\n/).filter(Boolean);
-	if (result.code !== 0 && result.code !== 1 && output.length === 0) {
+	// fd 无匹配时退出码为 0；退出码非 0（包含 shim 失败返回的 1）且无结果时视为真实错误。
+	if (result.code !== 0 && output.length === 0) {
 		throw new Error(result.stderr.trim() || `fd exited with code ${result.code}`);
 	}
 	return formatResults(output, input.searchPath, input.limit, input.path);

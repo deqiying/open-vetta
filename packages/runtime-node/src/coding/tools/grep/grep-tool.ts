@@ -287,7 +287,9 @@ function runRipgrep(input: RunRipgrepInput): Promise<RuntimeToolResult> {
 				settle(() => reject(new Error("Operation aborted")));
 				return;
 			}
-			if (!killedDueToLimit && code !== 0 && code !== 1) {
+			// ripgrep 无匹配时退出码为 1 且 stderr 为空；退出码 1 且无命中但有 stderr 说明是 shim/包装器失败。
+			const hasWrapperFailure = code === 1 && matchCount === 0 && stderr.trim().length > 0;
+			if (!killedDueToLimit && ((code !== 0 && code !== 1) || hasWrapperFailure)) {
 				settle(() => reject(new Error(stderr.trim() || `ripgrep exited with code ${code}`)));
 				return;
 			}

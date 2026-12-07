@@ -1,10 +1,12 @@
 import { resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
 	createFindTool,
 	createFindToolRegistration,
 	FIND_TOOL_DESCRIPTION,
 	FindToolInputSchema,
+	type ToolProcessSpawner,
 } from "../../../src/coding/index.js";
 
 const files = ["visible.txt", ".secret/hidden.txt", "src/index.ts"];
@@ -102,5 +104,59 @@ describe("runtime find tool", () => {
 				text: files.join("\n"),
 			},
 		]);
+	});
+
+	it("surfaces fd or shim failures exiting with code 1 instead of returning no files", async () => {
+		const fakeSpawner = (code: number, stderrText: string): ToolProcessSpawner => {
+			return () => {
+				const stdout = new PassThrough();
+				const stderr = new PassThrough();
+				let closeListener: ((exitCode: number | null) => void) | undefined;
+				queueMicrotask(() => {
+					if (stderrText) stderr.write(stderrText);
+					stdout.end();
+					stderr.end();
+					closeListener?.(code);
+				});
+				return {
+					stdout,
+					stderr,
+					kill: () => {},
+					onClose: (listener) => {
+						closeListener = listener;
+					},
+					onError: () => {},
+				};
+			};
+		};
+
+		const shimError = "Shim: Could not create process with command 'mise.exe x -- fd'.";
+		const brokenRuntime = createFindTool(process.cwd(), {
+			fdPath: "fd",
+			spawnProcess: fakeSpawner(1, shimError),
+		});
+		await expect(
+			brokenRuntime.execute({
+				sessionId: "session-1",
+				turnId: "turn-1",
+				toolCallId: "runtime-find-shim-error",
+				input: { pattern: "*.ts" },
+				signal: new AbortController().signal,
+			}),
+		).rejects.toThrow(shimError);
+
+		const emptyRuntime = createFindTool(process.cwd(), {
+			fdPath: "fd",
+			spawnProcess: fakeSpawner(0, ""),
+		});
+		await expect(
+			emptyRuntime.execute({
+				sessionId: "session-1",
+				turnId: "turn-2",
+				toolCallId: "runtime-find-empty",
+				input: { pattern: "*.ts" },
+				signal: new AbortController().signal,
+			}),
+		).resolves.toEqual({ content: [{ type: "text", text: "No files found matching pattern" }] });
 	});
 });

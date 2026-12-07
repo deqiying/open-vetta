@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { delimiter } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { delimiter, win32 } from "node:path";
 import { getAppLogger } from "./logger.js";
 
 const log = getAppLogger("fix-path");
@@ -7,19 +8,97 @@ const log = getAppLogger("fix-path");
 // 唯一标记,把 $PATH 从登录 shell 的输出里精确截出来,规避 profile 里的 banner/echo 污染。
 const MARKER = "__VETTA_PATH_MARKER__";
 
+export interface FixWindowsMisePathOptions {
+	readonly env?: NodeJS.ProcessEnv;
+	readonly fileExists?: (path: string) => boolean;
+	readonly readTextFile?: (path: string) => string;
+}
+
+function normalizeWindowsDirKey(directory: string): string {
+	const unquoted = directory.trim().replace(/^"(.*)"$/, "$1");
+	return win32
+		.normalize(unquoted)
+		.replace(/[\\/]+$/, "")
+		.toLowerCase();
+}
+
+/** 解析 Scoop `.shim` 文件中的 `path = "..."` 目标可执行文件路径。 */
+export function parseScoopShimTarget(content: string): string | undefined {
+	for (const line of content.split(/\r?\n/)) {
+		const match = /^\s*path\s*=\s*(.+?)\s*$/i.exec(line);
+		if (!match) continue;
+		const raw = match[1].trim();
+		const unquoted =
+			(raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
+				? raw.slice(1, -1).trim()
+				: raw;
+		if (unquoted.length > 0) return unquoted;
+	}
+	return undefined;
+}
+
 /**
- * 修复 macOS/Linux GUI 进程的 PATH。
+ * Windows 下把 Scoop `mise.shim` 指向的真实 `mise.exe` 目录前置到 `scoop\shims` 之前。
  *
- * 从 Finder/Dock 启动的 GUI 应用不会继承终端 shell 的 PATH,只拿到系统精简 PATH
- * (/usr/bin:/bin:/usr/sbin:/sbin),不含 homebrew(/opt/homebrew/bin)等用户安装路径。
- * 而 coding-agent 的 bash 工具用的是 `bash -c`(非登录非交互),不会 source 任何
- * profile,也补不回这些路径,导致 brew 及一切 brew 安装的命令找不到。
+ * Scoop 默认只把 `~\scoop\shims` 写入用户 PATH。GUI 进程未经过登录 shell 激活时，
+ * `bash -c`（经 `BASH_ENV` 执行 `mise activate bash`）与 `mise\shims` 内部转发都会命中
+ * Scoop shim；前置真实 `bin` 目录后即可直接调用 `mise.exe`，绕开 Scoop shim 转发故障，
+ * 且纯文件系统读取无子进程开销、重复调用幂等。
+ */
+export function fixWindowsScoopMisePath(options: FixWindowsMisePathOptions = {}): string | undefined {
+	const env = options.env ?? process.env;
+	const fileExists = options.fileExists ?? existsSync;
+	const readTextFile = options.readTextFile ?? ((path) => readFileSync(path, "utf-8"));
+
+	const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+	const rawPath = env[pathKey];
+	if (!rawPath) return undefined;
+
+	const entries = rawPath.split(";").filter((entry) => entry.trim().length > 0);
+	const shimIndex = entries.findIndex((entry) => {
+		const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+		const normalized = normalizeWindowsDirKey(dir);
+		if (!normalized.endsWith("\\shims")) return false;
+		return fileExists(win32.join(dir, "mise.shim"));
+	});
+	if (shimIndex === -1) return undefined;
+
+	const shimDir = entries[shimIndex].trim().replace(/^"(.*)"$/, "$1");
+	const shimFile = win32.join(shimDir, "mise.shim");
+	let content: string;
+	try {
+		content = readTextFile(shimFile);
+	} catch {
+		return undefined;
+	}
+	const rawTarget = parseScoopShimTarget(content);
+	if (!rawTarget) return undefined;
+
+	const targetPath = win32.isAbsolute(rawTarget) ? rawTarget : win32.resolve(shimDir, rawTarget);
+	if (!fileExists(targetPath)) return undefined;
+
+	const targetDir = win32.dirname(targetPath);
+	const targetKey = normalizeWindowsDirKey(targetDir);
+	const existingIndex = entries.findIndex((entry) => normalizeWindowsDirKey(entry) === targetKey);
+	if (existingIndex !== -1 && existingIndex < shimIndex) return undefined;
+
+	const nextEntries = entries.filter((_, index) => index !== existingIndex);
+	nextEntries.splice(shimIndex, 0, targetDir);
+	env[pathKey] = nextEntries.join(";");
+	return targetDir;
+}
+
+/**
+ * 修复桌面 GUI 进程的 PATH。
  *
- * 这里跑一次用户登录交互 shell(`-ilc`,确保 .zprofile/.zshrc/.bash_profile 都被
- * source),解析出真实 PATH,把缺失的项**追加**到 process.env.PATH 末尾。
+ * - Windows: GUI 进程能继承系统/用户 PATH，但 Scoop 安装的 mise 默认只暴露 `scoop\shims`；
+ *   解析 `mise.shim` 并把真实 `mise.exe` 目录前置到 `scoop\shims` 之前，避免经过 Scoop shim。
+ * - macOS/Linux: 从 Finder/Dock 启动的 GUI 应用不会继承终端 shell 的 PATH，只拿到系统精简
+ *   PATH（不含 homebrew 等用户安装路径）；跑一次用户登录交互 shell（`-ilc`）把缺失项追加到
+ *   process.env.PATH 末尾。
  *
  * 设计取舍:
- * - 追加而非前置:保留 RuntimeManager.applyEnv() 注入的托管运行时优先级,不让
+ * - macOS/Linux 追加而非前置:保留 RuntimeManager.applyEnv() 注入的托管运行时优先级,不让
  *   homebrew 的 node/python 抢在托管版前面。
  * - 不在 runtimes/manager.ts 的 SYSTEM_PATH_SNAPSHOT 之前注入:那份快照专用于
  *   探测「系统运行时」,保持纯净以免改变运行时探测行为。bash 在用户交互时才执行,
@@ -28,8 +107,15 @@ const MARKER = "__VETTA_PATH_MARKER__";
  * 幂等:重复调用安全(已存在的路径不会重复追加)。失败静默,不影响启动。
  */
 export function fixPath(): void {
-	// Windows GUI 进程能正常继承系统 PATH,无需修复。
-	if (process.platform === "win32") return;
+	if (process.platform === "win32") {
+		try {
+			const added = fixWindowsScoopMisePath();
+			if (added) log.info("PATH fixed for Windows Scoop mise shim", { added });
+		} catch (err) {
+			log.warn("fixWindowsScoopMisePath failed", err);
+		}
+		return;
+	}
 
 	const shell = process.env.SHELL || "/bin/zsh";
 	try {
