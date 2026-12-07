@@ -647,13 +647,14 @@ describe("affected package selection", () => {
 		]);
 	});
 
-	it("maps packaged updater E2E spec to SettingsModal and UpdateChecker desktop tests", () => {
+	it("maps packaged updater E2E spec to SettingsModal, AboutSettings and UpdateChecker desktop tests", () => {
 		const plan = createImpactTestPlan(["apps/desktop/e2e/updater.e2e.ts"]);
 		expect(plan.selectionErrors).toEqual([]);
 		expect(plan.targets).toMatchObject([
 			{
 				key: "desktop",
 				directTests: [
+					"src/renderer/domains/settings/components/AboutSettings.test.tsx",
 					"src/renderer/domains/settings/components/SettingsModal.test.tsx",
 					"src/renderer/shared/components/UpdateChecker.test.tsx",
 				],

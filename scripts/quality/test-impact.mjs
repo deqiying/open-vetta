@@ -348,10 +348,11 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		},
 	],
 	// `updater.e2e.ts` 由 packaged Electron WDIO 流水线执行，不在 Desktop Vitest 依赖图内；
-	// 在 `quality` 门禁下映射到其依赖的设置弹窗与更新检查器组件测试。
+	// 在 `quality` 门禁下映射到其依赖的设置弹窗、关于页与更新检查器组件测试。
 	[
 		"apps/desktop/e2e/updater.e2e.ts",
 		desktopTests(
+			"src/renderer/domains/settings/components/AboutSettings.test.tsx",
 			"src/renderer/domains/settings/components/SettingsModal.test.tsx",
 			"src/renderer/shared/components/UpdateChecker.test.tsx",
 		),
