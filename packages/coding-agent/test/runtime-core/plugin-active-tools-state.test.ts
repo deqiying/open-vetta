@@ -28,11 +28,12 @@ const MODEL: Model<Api> = {
 
 function modelRegistry(): CodingAgentRuntimeModelSource {
 	return {
-		refresh: () => {},
-		getAll: () => [MODEL],
+		refresh() {},
 		getAvailable: () => [MODEL],
 		find: (provider, modelId) => (provider === MODEL.provider && modelId === MODEL.id ? MODEL : undefined),
 		getApiKey: async () => "test-key",
+		setServerToken() {},
+		loadRemoteModels: async () => undefined,
 	};
 }
 
