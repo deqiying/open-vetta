@@ -98,5 +98,10 @@ export interface DesktopBatchTasksApi {
 	deleteSession(sessionPath: string): Promise<void>;
 	resumeTask(projectId: string, taskId: string): Promise<void>;
 	resumeTaskWithText(projectId: string, taskId: string, text: string): Promise<void>;
+	/**
+	 * Resumes a failed or paused task from where its session stopped, without sending
+	 * a new prompt. Goes through the project scheduler like any other resume.
+	 */
+	resumeTaskAfterFailure(projectId: string, taskId: string): Promise<void>;
 	onTaskEvent(handler: (event: BatchTaskEvent) => void): () => void;
 }

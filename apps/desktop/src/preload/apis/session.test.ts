@@ -36,6 +36,16 @@ describe("createSessionApi trace propagation", () => {
 		expect(invoke).toHaveBeenNthCalledWith(3, "vetta:session:mcp-tasks-clear-finished", "session-1");
 	});
 
+	it("resumes after a failed reply through its own channel instead of the plain continue path", async () => {
+		const ipc = { invoke: async (...args: unknown[]) => args } as unknown as IpcRenderer;
+		const session = createSessionApi(ipc).session;
+
+		await expect(session.resumeAfterFailure("session-1")).resolves.toEqual([
+			"vetta:session:resume-after-failure",
+			"session-1",
+		]);
+	});
+
 	it("exposes queued context compaction without using the interrupting prompt path", async () => {
 		const invoke = vi.fn(async () => ({ status: "queued", id: "compact-1", pendingCount: 1 }));
 		const ipc = { invoke } as unknown as IpcRenderer;

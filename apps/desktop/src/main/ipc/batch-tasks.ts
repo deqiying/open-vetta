@@ -23,6 +23,7 @@ const CHANNELS = {
 	DELETE_SESSION: "vetta:batch-tasks:delete-session",
 	RESUME_TASK: "vetta:batch-tasks:resume-task",
 	RESUME_TASK_WITH_TEXT: "vetta:batch-tasks:resume-task-with-text",
+	RESUME_TASK_AFTER_FAILURE: "vetta:batch-tasks:resume-task-after-failure",
 	EVENT: "vetta:batch-tasks:event",
 } as const;
 
@@ -106,6 +107,10 @@ export function registerBatchTasksIpc(
 	ipcMain.handle(
 		CHANNELS.RESUME_TASK_WITH_TEXT,
 		afterReady((projectId: string, taskId: string, text: string) => service.resumeTask(projectId, taskId, text)),
+	);
+	ipcMain.handle(
+		CHANNELS.RESUME_TASK_AFTER_FAILURE,
+		afterReady((projectId: string, taskId: string) => service.resumeTaskAfterFailure(projectId, taskId)),
 	);
 
 	return () => {
