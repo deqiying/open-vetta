@@ -434,18 +434,25 @@
 		}
 	},
 	"browser": {
-		"addressPlaceholder": "Enter a URL and press Enter",
+		"addressPlaceholder": "Enter a URL or local file path and press Enter",
 		"back": "Back",
+		"closeTab": "Close tab",
 		"empty": "Click a link in the conversation, or type a URL above",
 		"failed": "Failed to load page",
 		"forward": "Forward",
 		"loading": "Loading…",
+		"localFileNotAllowed": "Only existing local files can be opened",
+		"mute": "Mute tab",
+		"newTab": "New tab",
 		"noSession": "No active session",
 		"openExternal": "Open in system browser",
 		"reload": "Reload",
 		"retry": "Retry",
 		"stop": "Stop",
-		"tab": "Browser"
+		"stopped": "Loading stopped",
+		"tab": "Browser",
+		"unmute": "Unmute tab",
+		"untitledTab": "New tab"
 	},
 	"capability": {
 		"network": "Network",

@@ -54,6 +54,7 @@ import { loadVettaCredentials } from "@vetta/runtime-node/mcp";
 import { setSandboxSessionReadRootResolver } from "@vetta/runtime-node/sandbox";
 import { getModePrompt } from "../agent-modes/index.js";
 import { createDesktopAgentObservability } from "../agent-observability/composition.js";
+import { createBuiltinBrowserAgentToolSource, getBuiltinBrowserHost } from "../builtin-browser/index.js";
 import {
 	DEFAULT_CONVERSATION_CWD,
 	DEFAULT_IM_CONVERSATION_SESSION_DIR,
@@ -200,6 +201,7 @@ export function createDesktopRuntimeComposition(): DesktopRuntimeComposition {
 				// 槽位，正文由这里按会话固化的 agentMode 解析注入。
 				resolveModePrompt: getModePrompt,
 				sessionExtensionFunctions,
+				extensionTools: [createBuiltinBrowserAgentToolSource(getBuiltinBrowserHost())],
 				knowledgeRuntime:
 					process.env.VETTA_KNOWLEDGE_DISABLED === "1"
 						? undefined

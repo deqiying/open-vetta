@@ -1,35 +1,41 @@
 import { useShortcutScope } from "@shared/shortcuts";
 import { activeInputDraftKeyAtom, browserCapturesAtom, selectedSpaceAtom, showToast } from "@shared/store/atoms";
 import { useAtomValue, useSetAtom } from "jotai";
-import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type BrowserCapture,
 	type BrowserCaptureApi,
+	type BrowserCaptureFrame,
+	type BrowserCaptureTarget,
 	browserCaptureSchema,
 	type CaptureRect,
 } from "../../../../shared/browser-capture";
 import { frameBrowserScreenshot } from "../services/capture-image";
 
 type Inspection = Awaited<ReturnType<BrowserCaptureApi["inspect"]>>;
-export interface CaptureGuest extends HTMLElement {
-	getWebContentsId(): number;
-	getURL(): string;
+
+export interface BrowserCaptureTargetContext {
+	workspaceId: string;
+	tabId: string | null;
+	url: string;
 }
 
-export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, workspaceId: string) {
+export function useBrowserCapture(target: BrowserCaptureTargetContext) {
+	const { workspaceId, tabId, url } = target;
 	const { t } = useTranslation("chat");
 	const draftKey = useAtomValue(activeInputDraftKeyAtom);
 	const space = useAtomValue(selectedSpaceAtom);
 	const addCaptures = useSetAtom(browserCapturesAtom);
 	const [mode, setMode] = useState<"element" | "region" | null>(null);
 	const [inspection, setInspection] = useState<Inspection | null>(null);
+	const [frozenFrame, setFrozenFrame] = useState<BrowserCaptureFrame | null>(null);
 	const [level, setLevel] = useState(0);
 	const [locked, setLocked] = useState(false);
 	const [region, setRegion] = useState<CaptureRect | null>(null);
 	const [preview, setPreview] = useState<BrowserCapture | null>(null);
 	const [busy, setBusy] = useState(false);
+
 	const generation = useRef(0);
 	const query = useRef(0);
 	const pendingInspection = useRef<{ x: number; y: number; lock: boolean } | null>(null);
@@ -37,6 +43,9 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 	const inspectionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const lastInspectionStartedAt = useRef<number | null>(null);
 	const flushInspectionRef = useRef<() => void>(() => {});
+	const targetRef = useRef<BrowserCaptureTarget | null>(tabId ? { workspaceId, tabId } : null);
+	targetRef.current = tabId ? { workspaceId, tabId } : null;
+
 	const clearPendingInspection = useCallback(() => {
 		pendingInspection.current = null;
 		if (inspectionTimer.current !== null) {
@@ -44,12 +53,15 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 			inspectionTimer.current = null;
 		}
 	}, []);
-	const currentOwner = `${workspaceId}:${space}:${draftKey}`;
+
+	const currentOwner = `${workspaceId}:${tabId ?? ""}:${space}:${draftKey}`;
 	const ownerRef = useRef(currentOwner);
 	ownerRef.current = currentOwner;
 	const selectionRef = useRef({ mode, preview });
 	selectionRef.current = { mode, preview };
+
 	const fail = useCallback(() => showToast({ variant: "error", message: t("browserCapture.failed") }), [t]);
+
 	const flushInspection = useCallback(() => {
 		if (inspectionInFlight.current) return;
 		const request = pendingInspection.current;
@@ -74,15 +86,15 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 		pendingInspection.current = null;
 		inspectionInFlight.current = true;
 		lastInspectionStartedAt.current = Date.now();
-		const guest = guestRef.current;
+		const activeTarget = targetRef.current;
 		const sequence = ++query.current;
 		const token = generation.current;
-		if (!guest) {
+		if (!activeTarget) {
 			inspectionInFlight.current = false;
 			return;
 		}
 		void Promise.resolve()
-			.then(() => window.vetta.browserCapture.inspect(guest.getWebContentsId(), { x: request.x, y: request.y }))
+			.then(() => window.vetta.browserCapture.inspect(activeTarget, { x: request.x, y: request.y }))
 			.then((result) => {
 				if (token !== generation.current || sequence !== query.current) return;
 				setInspection(result);
@@ -96,8 +108,9 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 				inspectionInFlight.current = false;
 				if (pendingInspection.current) flushInspectionRef.current();
 			});
-	}, [busy, fail, guestRef, locked, mode]);
+	}, [busy, fail, locked, mode]);
 	flushInspectionRef.current = () => flushInspection();
+
 	const cancel = useCallback(() => {
 		generation.current++;
 		query.current++;
@@ -105,10 +118,12 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 		setMode(null);
 		setPreview(null);
 		setInspection(null);
+		setFrozenFrame(null);
 		setRegion(null);
 		setBusy(false);
 		setLocked(false);
 	}, [clearPendingInspection]);
+
 	useEffect(() => {
 		void currentOwner;
 		if (selectionRef.current.mode || selectionRef.current.preview) {
@@ -116,6 +131,18 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 			showToast({ message: t("browserCapture.cancelled") });
 		}
 	}, [currentOwner, cancel, t]);
+
+	// 页面导航到新 URL 时取消正在进行的选区，避免选框与页面内容脱节。
+	const prevUrlRef = useRef(url);
+	useEffect(() => {
+		const changed = prevUrlRef.current !== url;
+		prevUrlRef.current = url;
+		if (changed && selectionRef.current.mode) {
+			cancel();
+			showToast({ message: t("browserCapture.changed") });
+		}
+	}, [url, cancel, t]);
+
 	useEffect(
 		() => () => {
 			generation.current++;
@@ -123,22 +150,7 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 		},
 		[clearPendingInspection],
 	);
-	useEffect(() => {
-		const guest = guestRef.current;
-		if (!guest || !mode) return;
-		const invalidate = () => {
-			cancel();
-			showToast({ message: t("browserCapture.changed") });
-		};
-		const navigate = (event: Event) => {
-			if ("isMainFrame" in event && event.isMainFrame === false) return;
-			invalidate();
-		};
-		guest.addEventListener("did-start-navigation", navigate);
-		return () => {
-			guest.removeEventListener("did-start-navigation", navigate);
-		};
-	}, [guestRef, mode, cancel, t]);
+
 	useShortcutScope({
 		id: "browser-capture",
 		kind: "overlay",
@@ -146,23 +158,33 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 		exclusive: true,
 		bindings: [{ key: "escape", run: cancel }],
 	});
+
 	const start = () => {
+		const activeTarget = targetRef.current;
+		if (!activeTarget) return;
 		cancel();
 		setMode("element");
 		const token = generation.current;
-		// Commit the selection surface before asking the guest process for its viewport.
+		// 先提交选区态（触发原生 WebContentsView park 并展示冻结帧），再向后台访客页取冻结帧与视口信息。
 		requestAnimationFrame(() => {
 			requestAnimationFrame(() => {
-				const guest = guestRef.current;
-				if (!guest || token !== generation.current) return;
-				// Renderer HMR can run ahead of the preload loaded by the current window.
-				if (!window.vetta.browserCapture?.inspect) {
+				const currentTarget = targetRef.current;
+				if (!currentTarget || token !== generation.current) return;
+				if (!window.vetta?.browserCapture?.inspect) {
 					cancel();
 					showToast({ variant: "error", message: t("browserCapture.restartRequired") });
 					return;
 				}
+				if (window.vetta?.browser?.captureSnapshot) {
+					void window.vetta.browser
+						.captureSnapshot(currentTarget.workspaceId, currentTarget.tabId)
+						.then((frame) => {
+							if (token === generation.current && frame) setFrozenFrame(frame);
+						})
+						.catch(() => undefined);
+				}
 				void Promise.resolve()
-					.then(() => window.vetta.browserCapture.inspect(guest.getWebContentsId(), { x: 0, y: 0 }))
+					.then(() => window.vetta.browserCapture.inspect(currentTarget, { x: 0, y: 0 }))
 					.then((result) => {
 						if (token === generation.current) setInspection({ ...result, elements: [] });
 					})
@@ -175,6 +197,7 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 			});
 		});
 	};
+
 	const inspect = (x: number, y: number, lock: boolean) => {
 		if (mode !== "element" || (locked && !lock) || busy) return;
 		if (pendingInspection.current?.lock && !lock) return;
@@ -185,17 +208,18 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 		}
 		flushInspectionRef.current();
 	};
+
 	const confirm = async () => {
 		const selected = mode === "element" ? inspection?.elements[level] : null;
 		const rect = selected?.rect ?? region;
-		const guest = guestRef.current;
-		if (!rect || !inspection || !guest || busy) return;
+		const activeTarget = targetRef.current;
+		if (!rect || !inspection || !activeTarget || busy) return;
 		query.current++;
 		setBusy(true);
-		const token = generation.current,
-			owner = ownerRef.current;
+		const token = generation.current;
+		const owner = ownerRef.current;
 		try {
-			const captured = await window.vetta.browserCapture.capture(guest.getWebContentsId(), inspection.url);
+			const captured = await window.vetta.browserCapture.capture(activeTarget, inspection.url);
 			const framed = await frameBrowserScreenshot(captured.data, rect, inspection.viewport);
 			if (token !== generation.current || owner !== ownerRef.current) return;
 			const id = crypto.randomUUID();
@@ -220,6 +244,7 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 				}),
 			);
 			setMode(null);
+			setFrozenFrame(null);
 			setBusy(false);
 		} catch {
 			if (token === generation.current) {
@@ -228,9 +253,11 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 			}
 		}
 	};
+
 	return {
 		mode,
 		preview,
+		frozenFrame,
 		busy,
 		inspection,
 		locked,
@@ -256,12 +283,21 @@ export function useBrowserCapture(guestRef: RefObject<CaptureGuest | null>, work
 			}
 		},
 		scroll: (x: number, y: number, point: { x: number; y: number }) => {
-			if (mode !== "element" || busy || !guestRef.current) return;
+			const activeTarget = targetRef.current;
+			if (mode !== "element" || busy || !activeTarget) return;
+			const token = generation.current;
 			query.current++;
 			clearPendingInspection();
 			setLocked(false);
 			setInspection((value) => (value ? { ...value, elements: [] } : value));
-			void window.vetta.browserCapture.scroll(guestRef.current.getWebContentsId(), { x, y, point }).catch(fail);
+			void window.vetta.browserCapture
+				.scroll(activeTarget, { x, y, point })
+				.then((frame) => {
+					if (token === generation.current && frame) {
+						setFrozenFrame(frame);
+					}
+				})
+				.catch(fail);
 		},
 	};
 }

@@ -226,7 +226,7 @@ export const resetActivityPanelWidthAtom = atom(null, (get, set) => {
 	writeUserWidth(get, set, null);
 });
 
-const activityPanelTabDraggingAtom = atom(false);
+export const activityPanelTabDraggingAtom = atom(false);
 const pendingActivityPanelWidthAtom = atom<number | "max" | null>(null);
 
 /** 拖拽中的瞬时宽度：实时更新布局，但不改任何记录。 */

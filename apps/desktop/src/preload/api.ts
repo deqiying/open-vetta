@@ -1,4 +1,5 @@
 import type { BrowserCaptureApi } from "../shared/browser-capture.js";
+import type { BuiltinBrowserApi } from "../shared/builtin-browser.js";
 import type { DesktopMarkdownApi } from "../shared/markdown-ipc.js";
 import type { MessageAnnotationsApi } from "../shared/message-annotations.js";
 import type { DesktopTurnChangesApi } from "../shared/turn-changes.js";
@@ -95,6 +96,7 @@ export interface DesktopHostAccessApi {
 }
 
 export interface DesktopApi {
+	browser: BuiltinBrowserApi;
 	browserCapture: BrowserCaptureApi;
 	markdown: DesktopMarkdownApi;
 	messageAnnotations: MessageAnnotationsApi;

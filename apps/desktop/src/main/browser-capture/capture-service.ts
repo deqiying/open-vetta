@@ -1,6 +1,13 @@
-import { type WebContents, webContents } from "electron";
+import type { WebContents } from "electron";
 import { z } from "zod";
-import { type BrowserCaptureApi, captureElementSchema, captureRectSchema } from "../../shared/browser-capture.js";
+import {
+	type BrowserCaptureApi,
+	type BrowserCaptureFrame,
+	browserCaptureTargetSchema,
+	captureElementSchema,
+	captureRectSchema,
+} from "../../shared/browser-capture.js";
+import { captureWebContentsBitmap } from "../builtin-browser/capture-bitmap.js";
 
 const pointSchema = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() });
 const scrollSchema = z.object({
@@ -14,6 +21,12 @@ const inspectionSchema = z.object({
 	viewport: z.object({ width: z.number().positive().max(12000), height: z.number().positive().max(12000) }),
 	elements: z.array(z.object({ rect: captureRectSchema, element: captureElementSchema })).max(64),
 });
+
+export interface BrowserCaptureHostPort {
+	resolveWebContents(workspaceId: string, tabId: string): WebContents | null;
+	withStableViewport<T>(workspaceId: string, tabId: string, operation: (wc: WebContents) => Promise<T>): Promise<T>;
+	captureFrozenFrame(workspaceId: string, tabId: string, format?: "png" | "jpeg"): Promise<BrowserCaptureFrame | null>;
+}
 
 /** Runs only in an isolated guest world; no Node or host bridge is exposed to the page. */
 function inspectPage(x: number, y: number) {
@@ -72,47 +85,90 @@ function inspectPage(x: number, y: number) {
 	};
 }
 
+function waitGuestAnimationFrame(): Promise<void> {
+	return new Promise((resolve) => {
+		let done = false;
+		const finish = () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			resolve();
+		};
+		const timer = setTimeout(finish, 120);
+		requestAnimationFrame(() => requestAnimationFrame(finish));
+	});
+}
+
 export class BrowserCaptureService implements BrowserCaptureApi {
-	constructor(
-		private readonly owner: WebContents,
-		private readonly resolve = webContents.fromId,
-	) {}
-	private guest(id: unknown): WebContents {
-		if (typeof id !== "number" || !Number.isSafeInteger(id)) throw new Error("Invalid browser guest");
-		const guest = this.resolve(id);
-		if (!guest || guest.isDestroyed() || guest.hostWebContents !== this.owner || guest.getType() !== "webview")
-			throw new Error("Untrusted browser guest");
+	constructor(private readonly host: BrowserCaptureHostPort) {}
+
+	private parseTarget(raw: unknown): { workspaceId: string; tabId: string } {
+		const parsed = browserCaptureTargetSchema.safeParse(raw);
+		if (!parsed.success) throw new Error("Invalid browser capture target");
+		return parsed.data;
+	}
+
+	private resolveGuest(workspaceId: string, tabId: string): WebContents {
+		const guest = this.host.resolveWebContents(workspaceId, tabId);
+		if (!guest || guest.isDestroyed()) throw new Error("Untrusted or unavailable browser tab");
 		return guest;
 	}
-	async inspect(id: unknown, point: unknown) {
+
+	async inspect(rawTarget: unknown, point: unknown) {
+		const { workspaceId, tabId } = this.parseTarget(rawTarget);
 		const { x, y } = pointSchema.parse(point);
-		const guest = this.guest(id);
+		const guest = this.resolveGuest(workspaceId, tabId);
 		const result: unknown = await guest.executeJavaScriptInIsolatedWorld(999, [
 			{ code: `(${inspectPage.toString()})(${x},${y})` },
 		]);
 		return inspectionSchema.parse(result);
 	}
-	async capture(id: unknown, expectedUrl: unknown) {
-		const guest = this.guest(id);
-		if (typeof expectedUrl !== "string" || guest.getURL() !== expectedUrl) throw new Error("Browser page changed");
-		const image = await guest.capturePage();
-		if (guest.isDestroyed() || guest.getURL() !== expectedUrl) throw new Error("Browser page changed");
-		const size = image.getSize();
-		if (image.isEmpty() || size.width > 12000 || size.height > 12000 || size.width * size.height > 64_000_000)
-			throw new Error("Browser screenshot is too large or empty");
-		return { data: image.toPNG().toString("base64"), ...size };
+
+	async capture(rawTarget: unknown, expectedUrl: unknown) {
+		const { workspaceId, tabId } = this.parseTarget(rawTarget);
+		if (typeof expectedUrl !== "string") throw new Error("Browser page changed");
+		return this.host.withStableViewport(workspaceId, tabId, async (guest) => {
+			if (guest.isDestroyed() || guest.getURL() !== expectedUrl) throw new Error("Browser page changed");
+			const captured = await captureWebContentsBitmap(guest, "png");
+			if (guest.isDestroyed() || guest.getURL() !== expectedUrl) throw new Error("Browser page changed");
+			if (
+				!captured ||
+				captured.width > 12000 ||
+				captured.height > 12000 ||
+				captured.width * captured.height > 64_000_000
+			) {
+				throw new Error("Browser screenshot is too large or empty");
+			}
+			return { data: captured.base64, width: captured.width, height: captured.height };
+		});
 	}
-	async scroll(id: unknown, delta: unknown) {
+
+	async scroll(rawTarget: unknown, delta: unknown): Promise<BrowserCaptureFrame | null> {
+		const { workspaceId, tabId } = this.parseTarget(rawTarget);
 		const { x, y, point } = scrollSchema.parse(delta);
-		const guest = this.guest(id);
-		const zoom = guest.getZoomFactor();
-		guest.sendInputEvent({
-			type: "mouseWheel",
-			x: Math.round(point.x * zoom),
-			y: Math.round(point.y * zoom),
-			deltaX: -x,
-			deltaY: -y,
-			canScroll: true,
+		return this.host.withStableViewport(workspaceId, tabId, async (guest) => {
+			if (guest.isDestroyed()) throw new Error("Untrusted or unavailable browser tab");
+			const zoom = guest.getZoomFactor();
+			guest.sendInputEvent({
+				type: "mouseWheel",
+				x: Math.round(point.x * zoom),
+				y: Math.round(point.y * zoom),
+				deltaX: -x,
+				deltaY: -y,
+				canScroll: true,
+			});
+			await guest
+				.executeJavaScriptInIsolatedWorld(999, [{ code: `(${waitGuestAnimationFrame.toString()})()` }])
+				.catch(() => undefined);
+			if (guest.isDestroyed()) return null;
+			const captured = await captureWebContentsBitmap(guest, "jpeg", { quality: 80 });
+			if (guest.isDestroyed() || !captured) return null;
+			return {
+				dataUrl: `data:image/jpeg;base64,${captured.base64}`,
+				width: captured.width,
+				height: captured.height,
+				url: guest.getURL(),
+			};
 		});
 	}
 }

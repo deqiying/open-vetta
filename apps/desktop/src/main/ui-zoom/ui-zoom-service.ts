@@ -11,6 +11,7 @@ import {
 	trafficLightPositionFor,
 	UI_ZOOM_DEFAULT,
 } from "../../shared/ui-zoom.js";
+import { peekBuiltinBrowserHost } from "../builtin-browser/index.js";
 import { readConfigSync, updateDesktopConfig } from "../config/desktop-config-store.js";
 
 export const UI_ZOOM_CHANGED_CHANNEL = "vetta:ui-zoom:changed";
@@ -67,6 +68,7 @@ export async function setUiZoomFactor(value: unknown): Promise<number> {
 	if (next === getUiZoomFactor()) return next;
 	currentFactor = next;
 	if (mainContents) applyUiZoomToWebContents(mainContents);
+	peekBuiltinBrowserHost()?.reapplyBounds();
 	for (const win of BrowserWindow.getAllWindows()) {
 		if (!win.isDestroyed()) win.webContents.send(UI_ZOOM_CHANGED_CHANNEL, next);
 	}

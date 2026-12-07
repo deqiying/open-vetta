@@ -44,8 +44,8 @@ export function resolveLinkOpenTarget(preference: LinkOpenTarget, alternate: boo
 }
 
 /**
- * 工作空间级内置浏览器：每个 workspace.id 当前预览的 URL。
- * 仅内存存活——切走再切回同一工作空间仍在（webview 跨活动 tab 保活），App 重启清空。
+ * 工作空间级内置浏览器当前活跃 URL 镜像：真相源位于 Electron Main 的 `BuiltinBrowserHost`，
+ * 这里保留同步镜像供面板入口、状态判断与现有消费者读取。
  */
 export const browserUrlByWorkspaceAtom = atom<Map<string, string>>(new Map<string, string>());
 
@@ -59,30 +59,55 @@ export function getBrowserUrlForWorkspace(map: Map<string, string>, workspaceId:
 /** @deprecated Use getBrowserUrlForWorkspace. */
 export const getBrowserUrlForSession = getBrowserUrlForWorkspace;
 
-/** 在显式工作空间打开 URL：写入预览地址 + 展开面板 + 切到浏览器 tab。 */
-export const openUrlInActivityWorkspaceAtom = atom(null, (get, set, input: { workspaceId: string; url: string }) => {
+export interface OpenUrlInWorkspaceInput {
+	workspaceId: string;
+	url: string;
+	newTab?: boolean;
+	reuseMatchingOrigin?: boolean;
+}
+
+/** 仅展开活动面板并切到浏览器页签（供主进程 reveal-requested 或链接点击复用）。 */
+export const revealBrowserTabForWorkspaceAtom = atom(null, (get, set, workspaceId: string) => {
+	set(setActivityPanelWidthTabAtom, BROWSER_TAB_KEY);
+	set(activityPanelOpenAtom, true);
+	const hiddenMap = get(hiddenActivityTabsAtom);
+	const hidden = hiddenMap.get(workspaceId);
+	if (hidden?.includes(BROWSER_TAB_KEY)) {
+		const next = new Map(hiddenMap);
+		next.set(
+			workspaceId,
+			hidden.filter((key) => key !== BROWSER_TAB_KEY),
+		);
+		set(hiddenActivityTabsAtom, next);
+	}
+	set(activityPanelTabByProjectAtom, (prev) => new Map(prev).set(workspaceId, BROWSER_TAB_KEY));
+});
+
+/**
+ * 在显式工作空间打开 URL：
+ * 1. 先同步提交面板可见状态（UI 优先，不阻塞导航）；
+ * 2. 随即通知主进程 `BuiltinBrowserHost` 开始加载，无需等待浏览器面板组件挂载。
+ */
+export const openUrlInActivityWorkspaceAtom = atom(null, (_get, set, input: OpenUrlInWorkspaceInput) => {
 	set(browserUrlByWorkspaceAtom, (prev) => {
 		const next = new Map(prev);
 		next.set(input.workspaceId, input.url);
 		return next;
 	});
-	// 先按浏览器这张卡定宽度再翻开面板：浏览器默认拉满（用户拖过就用拖过的），
-	// 两次写入落在同一帧，面板一步以最终宽度滑出。不改用户给别的卡定的宽度。
-	set(setActivityPanelWidthTabAtom, BROWSER_TAB_KEY);
-	set(activityPanelOpenAtom, true);
-	// 用户把浏览器页签关进「+」之后，链接/端口预览仍要能把它带回来：
-	// 否则这里把激活 tab 设成 browser，面板打开了却看不到这个 tab。
-	const hiddenMap = get(hiddenActivityTabsAtom);
-	const hidden = hiddenMap.get(input.workspaceId);
-	if (hidden?.includes(BROWSER_TAB_KEY)) {
-		const next = new Map(hiddenMap);
-		next.set(
-			input.workspaceId,
-			hidden.filter((key) => key !== BROWSER_TAB_KEY),
-		);
-		set(hiddenActivityTabsAtom, next);
+	set(revealBrowserTabForWorkspaceAtom, input.workspaceId);
+
+	const browserApi = typeof window !== "undefined" ? window.vetta?.browser : undefined;
+	if (browserApi?.navigate) {
+		void browserApi
+			.navigate({
+				workspaceId: input.workspaceId,
+				url: input.url,
+				newTab: input.newTab,
+				reuseMatchingOrigin: input.reuseMatchingOrigin,
+				activate: true,
+			})
+			.catch(() => undefined);
 	}
-	set(activityPanelTabByProjectAtom, (prev) => new Map(prev).set(input.workspaceId, BROWSER_TAB_KEY));
 });
 
 /** Ordinary-conversation adapter retained for callers that intentionally use activeSessionAtom. */
@@ -92,14 +117,18 @@ export const openUrlInBrowserAtom = atom(null, (get, set, url: string) => {
 	set(openUrlInActivityWorkspaceAtom, { workspaceId: session.cwd, url });
 });
 
-/** 回写某工作空间浏览器实际导航到的 URL（webview 内部跳转后同步，用于地址栏与工作空间记忆）。 */
-export const setBrowserUrlForWorkspaceAtom = atom(null, (_get, set, payload: { workspaceId: string; url: string }) => {
-	set(browserUrlByWorkspaceAtom, (prev) => {
-		const next = new Map(prev);
-		next.set(payload.workspaceId, payload.url);
-		return next;
-	});
-});
+/** 回写某工作空间浏览器当前活跃标签的 URL 镜像。 */
+export const setBrowserUrlForWorkspaceAtom = atom(
+	null,
+	(_get, set, payload: { workspaceId: string; url: string | null }) => {
+		set(browserUrlByWorkspaceAtom, (prev) => {
+			const next = new Map(prev);
+			if (payload.url) next.set(payload.workspaceId, payload.url);
+			else next.delete(payload.workspaceId);
+			return next;
+		});
+	},
+);
 
 /** @deprecated Use setBrowserUrlForWorkspaceAtom. */
 export const setBrowserUrlForSessionAtom = atom(null, (_get, set, payload: { sessionPath: string; url: string }) => {

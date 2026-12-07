@@ -16,6 +16,11 @@ const labels: BrowserPanelLabels = {
 	loading: "loading",
 	failed: "failed",
 	retry: "retry",
+	newTab: "new-tab",
+	closeTab: "close-tab",
+	untitledTab: "untitled-tab",
+	mute: "mute-tab",
+	unmute: "unmute-tab",
 };
 
 function elementByLabel(label: string): HTMLButtonElement {
@@ -33,8 +38,7 @@ function renderView(overrides: Partial<BrowserPanelViewProps> = {}): void {
 		failed: false,
 		hasPage: true,
 		currentUrl: "https://example.com/",
-		partition: "persist:vetta-browser",
-		webviewRef: () => undefined,
+		viewportRef: () => undefined,
 		onAddressChange: () => undefined,
 		onAddressSubmit: () => undefined,
 		onBack: () => undefined,
@@ -71,6 +75,7 @@ describe("browser panel toolbar", () => {
 		fireEvent.click(capture);
 		expect(captureStarts).toBe(1);
 	});
+
 	// 工具条必须复用设计系统的按钮组，而不是各画一套图标按钮。
 	it("builds navigation and actions from the shared button groups", () => {
 		renderView();
@@ -132,6 +137,84 @@ describe("browser panel toolbar", () => {
 		fireEvent.submit(input.closest("form") as HTMLFormElement);
 		expect(onAddressSubmit).toHaveBeenCalledTimes(1);
 	});
+
+	it("renders a host-managed viewport hole without <webview> and displays a frozen frame when provided", () => {
+		const { container } = render(
+			<BrowserPanelView
+				workspaceId="/work/project"
+				labels={labels}
+				address="https://example.com/"
+				canBack={false}
+				canForward={false}
+				loading={false}
+				failed={false}
+				hasPage
+				currentUrl="https://example.com/"
+				viewportRef={() => undefined}
+				frozenFrame={{ dataUrl: "data:image/jpeg;base64,ZmFrZQ==", width: 800, height: 600 }}
+				onAddressChange={() => undefined}
+				onAddressSubmit={() => undefined}
+				onBack={() => undefined}
+				onForward={() => undefined}
+				onStop={() => undefined}
+				onReload={() => undefined}
+				onOpenExternal={() => undefined}
+				onRetry={() => undefined}
+			/>,
+		);
+		expect(container.querySelector("webview")).toBeNull();
+		expect(container.querySelector('[data-browser-viewport="true"]')).not.toBeNull();
+		const img = container.querySelector("img");
+		expect(img?.getAttribute("src")).toBe("data:image/jpeg;base64,ZmFrZQ==");
+	});
+
+	it("renders Scheme A inner multi-tab strip and audio mute toggle", () => {
+		let selectedTab: string | null = "tab-1";
+		const closedTabs: string[] = [];
+		let createdTabs = 0;
+		let muteToggles = 0;
+		renderView({
+			tabs: [
+				{ tabId: "tab-1", title: "Docs", url: "https://docs.example.com" },
+				{ tabId: "tab-2", title: "", url: "http://localhost:3000/app", audible: true },
+			],
+			activeTabId: "tab-1",
+			onSelectTab: (tabId) => {
+				selectedTab = tabId;
+			},
+			onCloseTab: (tabId) => {
+				closedTabs.push(tabId);
+			},
+			onCreateTab: () => {
+				createdTabs += 1;
+			},
+			audio: {
+				muted: false,
+				audible: true,
+				disabled: false,
+				onToggle: () => {
+					muteToggles += 1;
+				},
+			},
+		});
+
+		const tabs = screen.getAllByRole("tab");
+		expect(tabs).toHaveLength(2);
+		expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+		expect(tabs[1]?.textContent).toContain("localhost:3000");
+
+		fireEvent.click(tabs[1]!);
+		expect(selectedTab).toBe("tab-2");
+
+		fireEvent.click(screen.getByRole("button", { name: "close-tab: Docs" }));
+		expect(closedTabs).toEqual(["tab-1"]);
+
+		fireEvent.click(elementByLabel("new-tab"));
+		expect(createdTabs).toBe(1);
+
+		fireEvent.click(elementByLabel("mute-tab"));
+		expect(muteToggles).toBe(1);
+	});
 });
 
 describe("browser panel states", () => {
@@ -141,11 +224,11 @@ describe("browser panel states", () => {
 		expect(elementByLabel("open-external").disabled).toBe(true);
 	});
 
-	it("offers retry in the failed state", () => {
+	it("offers retry in the failed state with custom error detail when provided", () => {
 		const onRetry = vi.fn();
-		renderView({ failed: true, onRetry });
+		renderView({ failed: true, failedMessage: "Only existing local files", onRetry });
 
-		expect(screen.getByText("failed")).toBeTruthy();
+		expect(screen.getByText("Only existing local files")).toBeTruthy();
 		fireEvent.click(elementByLabel("retry"));
 		expect(onRetry).toHaveBeenCalledTimes(1);
 	});

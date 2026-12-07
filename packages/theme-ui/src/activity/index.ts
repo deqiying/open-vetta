@@ -39,7 +39,13 @@ export type {
 export { BackgroundTasksTabPanelView } from "./BackgroundTasksTabPanelView";
 export type { BatchProgressTabPanelViewProps } from "./BatchProgressTabPanelView";
 export { BatchProgressTabPanelView } from "./BatchProgressTabPanelView";
-export type { BrowserPanelLabels, BrowserPanelViewProps } from "./BrowserPanelView";
+export type {
+	BrowserPanelAudioControl,
+	BrowserPanelFrozenFrame,
+	BrowserPanelLabels,
+	BrowserPanelTabItem,
+	BrowserPanelViewProps,
+} from "./BrowserPanelView";
 export { BrowserPanelView } from "./BrowserPanelView";
 export { BrowserSelectionView } from "./BrowserSelectionView.js";
 export type { ChatTabPanelViewProps } from "./ChatTabPanelView";

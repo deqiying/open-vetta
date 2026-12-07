@@ -434,18 +434,25 @@
 		}
 	},
 	"browser": {
-		"addressPlaceholder": "输入网址并回车",
+		"addressPlaceholder": "输入网址或本地文件路径并回车",
 		"back": "后退",
+		"closeTab": "关闭标签页",
 		"empty": "点击会话中的链接，或在地址栏输入网址",
 		"failed": "页面加载失败",
 		"forward": "前进",
 		"loading": "加载中…",
+		"localFileNotAllowed": "只能打开已存在的本地文件",
+		"mute": "静音此标签页",
+		"newTab": "新建标签页",
 		"noSession": "暂无活动会话",
 		"openExternal": "用系统浏览器打开",
 		"reload": "刷新",
 		"retry": "重试",
 		"stop": "停止",
-		"tab": "浏览器"
+		"stopped": "已停止加载",
+		"tab": "浏览器",
+		"unmute": "取消静音",
+		"untitledTab": "新标签页"
 	},
 	"capability": {
 		"network": "网络",

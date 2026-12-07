@@ -19,6 +19,7 @@ import { initializeAppMonitor, shutdownAppMonitor } from "./app-monitor/app-moni
 import { shutdownBatchTaskExecutor } from "./batch-tasks/batch-task-executor.js";
 import { initializeDesktopBatchTaskService } from "./batch-tasks/batch-task-service.js";
 import { shutdownBrowserAutomationService } from "./browser-automation/index.js";
+import { disposeBuiltinBrowserHost, peekBuiltinBrowserHost } from "./builtin-browser/index.js";
 import { parseActionCliCommand, runActionCliCommand } from "./cli/action-command.js";
 import { parseAgentRpcCommand, runAgentRpcCommand } from "./cli/agent-rpc-command.js";
 import { parseHelpCliCommand, runHelpCliCommand } from "./cli/help-command.js";
@@ -515,8 +516,9 @@ if (!gotSingleLock) {
 		ipcMain.handle("vetta:theme:set", (_event, mode: string) => {
 			nativeTheme.themeSource = mode as "system" | "light" | "dark";
 			const mainWindow = getMainWindow();
+			const isDark = mode === "dark" || (mode === "system" && nativeTheme.shouldUseDarkColors);
+			peekBuiltinBrowserHost()?.setTheme(isDark ? "dark" : "light");
 			if (mainWindow) {
-				const isDark = mode === "dark" || (mode === "system" && nativeTheme.shouldUseDarkColors);
 				mainWindow.setVibrancy(isDark ? "sidebar" : "sidebar");
 			}
 		});
@@ -529,6 +531,7 @@ if (!gotSingleLock) {
 		});
 
 		nativeTheme.on("updated", () => {
+			peekBuiltinBrowserHost()?.setTheme(nativeTheme.shouldUseDarkColors ? "dark" : "light");
 			const mainWindow = getMainWindow();
 			if (mainWindow) {
 				if (!isMac) {
@@ -906,6 +909,7 @@ setQuitCleanup(async () => {
 	// 面板没了，dev server 还占着端口在后台跑。同步、且排在所有 await 之前——后面任何
 	// 一步卡住，都不该连累到「关掉我启动的进程」这件事。
 	disposeAllTerminals();
+	disposeBuiltinBrowserHost();
 
 	const consumerShutdownResults = await Promise.allSettled([
 		shutdownScheduler(),
