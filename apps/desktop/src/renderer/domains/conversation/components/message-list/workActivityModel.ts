@@ -5,9 +5,19 @@ export const WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS = 80;
 
 export type WorkGroupActivity = { type: "tool"; block: ToolCallBlock } | { type: "thinking"; preview: string };
 
+/** Strip lightweight inline Markdown syntax for single-line plain-text previews. */
+function stripInlineMarkdown(text: string): string {
+	return text
+		.replace(/^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+)/gm, "")
+		.replace(/\*\*([^*]+)\*\*/g, "$1")
+		.replace(/__([^_]+)__/g, "$1")
+		.replace(/`([^`]+)`/g, "$1")
+		.replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,!?:;])/g, "$1$2");
+}
+
 /** Collapse streamed prose into one stable-width line while retaining its latest content. */
 export function compactWorkActivityText(text: string, maxCharacters = WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS): string {
-	const normalized = text.replace(/\s+/g, " ").trim();
+	const normalized = stripInlineMarkdown(text).replace(/\s+/g, " ").trim();
 	if (!normalized || maxCharacters <= 0) return "";
 	const characters = Array.from(normalized);
 	if (characters.length <= maxCharacters) return normalized;

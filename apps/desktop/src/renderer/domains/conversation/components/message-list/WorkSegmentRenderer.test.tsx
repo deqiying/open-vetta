@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { Provider, createStore } from "jotai";
-import { render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from "react";
 import type * as ThemeChat from "@vetta-org/theme-ui/chat";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
@@ -50,7 +51,16 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 		RowFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowStatus: () => null,
-		RowText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+		RowText: forwardRef<HTMLSpanElement, ComponentPropsWithoutRef<"span">>(function MockRowText(
+			{ children, ...props },
+			ref,
+		) {
+			return (
+				<span ref={ref} {...props}>
+					{children}
+				</span>
+			);
+		}),
 		RowChevron: () => null,
 		RowContent: ({ children }: { children: ReactNode }) => <>{children}</>,
 	},
@@ -62,6 +72,7 @@ vi.mock("../blocks/ErrorBlock", () => ({ ErrorBlockView: () => null }));
 vi.mock("../blocks/TextBlock", () => ({ TextBlockView: () => null }));
 vi.mock("../blocks/ThinkingBlock", () => ({
 	ConciseThinkingBlockView: ({ title }: { title?: string }) => <span data-testid="thinking-title">{title}</span>,
+	LiveThinkingBlock: ({ text }: { text: string }) => <span data-testid="live-thinking">{text}</span>,
 }));
 vi.mock("../blocks/ToolCallBlock", () => ({
 	ToolCallBlockView: () => <span data-testid="tool-details" data-embedded="no" />,
@@ -78,16 +89,16 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 				: block.toolName === "glob"
 					? "匹配文件"
 					: `工具 ${block.toolName}`;
-		const primaryArg =
-			typeof block.args.path === "string"
-				? block.args.path
-				: typeof block.args.pattern === "string"
-					? block.args.pattern
-					: "";
+		const rawPath = typeof block.args.path === "string" ? block.args.path : "";
+		const fileName = rawPath ? (rawPath.split(/[/\\]/).filter(Boolean).pop() ?? rawPath) : "";
+		const primaryArg = fileName || (typeof block.args.pattern === "string" ? block.args.pattern : "");
+		const fullPath = rawPath || undefined;
 		return {
 			name,
 			detail: description || primaryArg,
+			...(!description && fullPath ? { detailTitle: fullPath } : {}),
 			...(description && primaryArg ? { secondary: primaryArg } : {}),
+			...(description && fullPath ? { secondaryTitle: fullPath } : {}),
 		};
 	},
 	toolAlias: (name: string) => (name === "bash" || name === "shell" ? "执行命令" : name),
@@ -139,10 +150,12 @@ function stage(
 	};
 }
 
-function renderSegment(segment: ProgressGroupSegment, isLiveActivity = true): void {
+afterEach(cleanup);
+
+function renderSegment(segment: ProgressGroupSegment, isLiveActivity = true, exportMode = false): void {
 	render(
 		<Provider store={createStore()}>
-			<WorkSegmentRenderer segment={segment} isLiveActivity={isLiveActivity} />
+			<WorkSegmentRenderer segment={segment} isLiveActivity={isLiveActivity} exportMode={exportMode} />
 		</Provider>,
 	);
 }
@@ -366,6 +379,51 @@ describe("WorkSegmentRenderer live activity", () => {
 		);
 
 		expect(screen.queryByText(/项异常/)).toBeNull();
+	});
+
+	it("文件读取阶段行只展示文件名，鼠标悬浮弹出 Radix Tooltip 显示完整绝对路径", async () => {
+		const user = userEvent.setup();
+		renderSegment(
+			stage(
+				[
+					tool("read", {
+						toolCallId: "read-abs",
+						status: "success",
+						args: { path: "E:/Projects/open-vetta/resources/responses/responses.d.ts" },
+					}),
+				],
+				{ closed: true, summary: "确认 SDK 定义" },
+			),
+			false,
+		);
+
+		const fileNameEl = screen.getByText("responses.d.ts");
+		expect(fileNameEl.getAttribute("title")).toBeNull();
+		expect(screen.queryByText(/resources\/responses\/responses\.d\.ts/)).toBeNull();
+
+		await user.hover(fileNameEl);
+		const tooltip = await screen.findByRole("tooltip");
+		expect(tooltip.textContent).toBe("E:/Projects/open-vetta/resources/responses/responses.d.ts");
+	});
+
+	it("导出模式下文件操作行回退为原生 title 属性保存完整路径", () => {
+		renderSegment(
+			stage(
+				[
+					tool("read", {
+						toolCallId: "read-export",
+						status: "success",
+						args: { path: "E:/Projects/open-vetta/providers/events.ts" },
+					}),
+				],
+				{ closed: true, summary: "导出测试" },
+			),
+			false,
+			true,
+		);
+
+		const fileNameEl = screen.getByText("events.ts");
+		expect(fileNameEl.getAttribute("title")).toBe("E:/Projects/open-vetta/providers/events.ts");
 	});
 });
 

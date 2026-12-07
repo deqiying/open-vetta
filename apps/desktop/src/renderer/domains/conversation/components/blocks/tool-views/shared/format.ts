@@ -1,9 +1,43 @@
 import { i18n } from "@shared/i18n";
+import { resolveLocalFilePath } from "@shared/lib/resolve-local-file-path";
+import { pathBasename } from "@shared/lib/utils";
 import type { ToolPhaseInfo } from "@shared/store/atoms";
+import { isSshProjectUri, parseProjectLocation } from "@vetta/ssh-transport/project-uri";
+
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//;
 
 export function shortenPath(path: string): string {
 	const parts = path.replace(/\\/g, "/").split("/");
 	return parts.length > 3 ? `.../${parts.slice(-3).join("/")}` : path;
+}
+
+/** 提取带扩展名的文件名（如 `responses.d.ts`）；根目录与相对占位符保持原样。 */
+export function formatFileName(rawPath: string): string {
+	const trimmed = rawPath.trim();
+	if (!trimmed) return "";
+	if (trimmed === "." || trimmed === ".." || /^[/\\]+$/.test(trimmed) || /^[A-Za-z]:[/\\]*$/.test(trimmed)) {
+		return trimmed;
+	}
+	return pathBasename(trimmed);
+}
+
+/**
+ * 将工具参数里的路径解析为面向用户展示的完整绝对路径：
+ * 相对路径按当前会话 `cwd` 拼接规范化；SSH 远程项目展示远端绝对路径；
+ * URL 协议或缺少 `cwd` 的相对路径回退原串，不做 `.../` 截断。
+ */
+export function resolveToolAbsolutePath(rawPath: string, cwd?: string | null): string {
+	const trimmed = rawPath.trim();
+	if (!trimmed) return "";
+	if (URL_SCHEME_RE.test(trimmed) && !isSshProjectUri(trimmed)) {
+		return trimmed;
+	}
+	const resolved = resolveLocalFilePath(trimmed, cwd ?? null);
+	if (isSshProjectUri(resolved)) {
+		const location = parseProjectLocation(resolved);
+		if (location.kind === "ssh") return location.remotePath;
+	}
+	return resolved;
 }
 
 export function formatBytes(bytes: number | undefined): string {

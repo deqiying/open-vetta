@@ -10,21 +10,24 @@ import {
 } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import { formatDurationCompact } from "../components/blocks/tool-views/shared/format";
 import {
 	getShellCommand,
 	getStringArg,
 	getToolSkillName,
 	parseMcpTool,
+	type ToolLabelResult,
 	toolCallDurationMs,
 	toolCallIconColorClass,
 	toolIcon,
 	toolLabel,
 } from "../components/blocks/tool-views/shared/parse-tool";
 import { useElapsedWhilePending } from "../components/blocks/tool-views/shared/use-elapsed";
+import { ConversationFeedContext } from "../conversation-view/feed";
 
 const activeRuntimeIdAtom = selectAtom(activeSessionAtom, (session) => session?.runtimeId ?? null);
+const activeCwdAtom = selectAtom(activeSessionAtom, (session) => session?.cwd ?? null);
 
 export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 	const hasResult = block.result !== undefined;
@@ -60,12 +63,19 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 	};
 }
 
-export function useToolCallLabel(block: ToolCallBlock, aliased = false) {
-	// Work-mode labels depend on the active language and plugin catalogs.
+export function useToolLabelCwd(): string | null {
+	const feed = useContext(ConversationFeedContext);
+	const activeCwd = useAtomValue(activeCwdAtom);
+	return feed?.workspace.cwd ?? activeCwd;
+}
+
+export function useToolCallLabel(block: ToolCallBlock, aliased = false): ToolLabelResult {
+	// Work-mode labels depend on the active language, plugin catalogs, and workspace cwd.
 	useAtomValue(languageAtom);
 	useAtomValue(pluginAgentToolLabelsAtom);
 	useAtomValue(pluginI18nByIdAtom);
-	return toolLabel(block, aliased);
+	const cwd = useToolLabelCwd();
+	return toolLabel(block, aliased, cwd);
 }
 
 export function useToolCallPluginSlot(toolName: string) {

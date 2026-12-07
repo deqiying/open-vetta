@@ -1,11 +1,10 @@
-import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
 import { SegmentShell, ToolCallGroupView } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { CompactionBlockView } from "../blocks/CompactionBlock";
 import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
-import { ThinkingBlockView } from "../blocks/ThinkingBlock";
+import { LiveThinkingBlock, ThinkingBlockView } from "../blocks/ThinkingBlock";
 import { ToolCallBlockView } from "../blocks/ToolCallBlock";
 import type { BlockSegment } from "./messageBlockModel";
 import type { ChatToolCallPresentationViewModel } from "@shared/store/atoms";
@@ -66,7 +65,7 @@ const ToolCallGroup = memo(function ToolCallGroup({
 					{block.type === "tool_call" ? (
 						<ToolCallBlockView block={block} exportMode={exportMode} />
 					) : liveThinkingId === block.id ? (
-						<LiveThinkingView key={`thinking-${block.id}`} text={block.text} />
+						<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
 					) : (
 						<ThinkingBlockView key={`thinking-${block.id}`} text={block.text} exportMode={exportMode} />
 					)}
@@ -153,7 +152,7 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 				// 正在追加的那条就地展示实时滚动卡片，结束后回到折叠条。
 				content =
 					liveThinkingId === segment.block.id ? (
-						<LiveThinkingView text={segment.block.text} />
+						<LiveThinkingBlock text={segment.block.text} />
 					) : (
 						<ThinkingBlockView text={segment.block.text} exportMode={exportMode} />
 					);

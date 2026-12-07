@@ -1,6 +1,7 @@
 import type { ChatTimelineEventViewModel } from "@shared/store/atoms";
 import { TeamMemberReplyCardView } from "@vetta-org/theme-ui/chat/TeamMemberReplyCardView";
 import { useTranslation } from "react-i18next";
+import { ThinkingMarkdown } from "../blocks/ThinkingBlock";
 import { formatTurnDuration } from "./turnDuration";
 
 type TeamMemberSummaryEvent = Extract<ChatTimelineEventViewModel, { kind: "team-member-summary" }>;
@@ -57,7 +58,9 @@ export function TeamMemberReplyCard({ event, onOpen }: TeamMemberReplyCardProps)
 				? { durationLabel: formatTurnDuration(event.durationSeconds, tChat) }
 				: {})}
 			activity={primaryActivity || status}
-			{...(event.currentKind === "thinking" && event.current ? { thinking: event.current } : {})}
+			{...(event.currentKind === "thinking" && event.current
+				? { thinking: event.current, thinkingContent: <ThinkingMarkdown text={event.current} live /> }
+				: {})}
 			{...(event.recent.length > 0
 				? { recentLabel: t("chat.memberActivity.recent", { text: event.recent.join(" · ") }) }
 				: {})}

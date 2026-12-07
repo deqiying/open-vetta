@@ -1,4 +1,8 @@
+import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
+import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
 import { ThinkingBlock } from "@vetta-org/theme-ui/chat/ThinkingBlockView";
+import { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "@vetta-org/theme-ui/markdown";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 interface ThinkingBlockProps {
@@ -6,6 +10,31 @@ interface ThinkingBlockProps {
 	readonly defaultExpanded?: boolean;
 	readonly exportMode?: boolean;
 	readonly title?: string;
+}
+
+/** 思考正文按紧凑弱化 Markdown 渲染；流式态跳过 Shiki 与延迟放出，避免滚动视口测高滞后。 */
+export const ThinkingMarkdown = memo(function ThinkingMarkdown({
+	text,
+	live = false,
+}: {
+	readonly text: string;
+	readonly live?: boolean;
+}): JSX.Element {
+	return (
+		<RendererMarkdownContent
+			text={text}
+			isStreamingTail={false}
+			definition={live ? liveThinkingMarkdownDefinition : thinkingMarkdownDefinition}
+		/>
+	);
+});
+
+export function LiveThinkingBlock({ text }: { readonly text: string }): JSX.Element {
+	return (
+		<LiveThinkingView text={text}>
+			<ThinkingMarkdown text={text} live />
+		</LiveThinkingView>
+	);
 }
 
 export function ThinkingBlockView({
@@ -30,7 +59,9 @@ export function ThinkingBlockView({
 					</ThinkingBlock.LineCount>
 					<ThinkingBlock.Chevron />
 				</ThinkingBlock.Trigger>
-				<ThinkingBlock.Content>{text}</ThinkingBlock.Content>
+				<ThinkingBlock.Content>
+					<ThinkingMarkdown text={text} />
+				</ThinkingBlock.Content>
 			</ThinkingBlock.Frame>
 		</ThinkingBlock.Root>
 	);
@@ -56,7 +87,9 @@ export function ConciseThinkingBlockView({
 					<ThinkingBlock.Title>{resolvedTitle}</ThinkingBlock.Title>
 					<ThinkingBlock.Chevron />
 				</ThinkingBlock.Trigger>
-				<ThinkingBlock.Content>{text}</ThinkingBlock.Content>
+				<ThinkingBlock.Content>
+					<ThinkingMarkdown text={text} />
+				</ThinkingBlock.Content>
 			</ThinkingBlock.Frame>
 		</ThinkingBlock.Root>
 	);

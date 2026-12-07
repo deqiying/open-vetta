@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from "react";
+import type { CSSProperties, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 /** 卡片内滚动窗口高度，按思考字号动态保持约 3 行正文 + 上下内边距。 */
@@ -63,8 +63,10 @@ function useTrailingScrollToBottom(el: HTMLDivElement | null, text: string): boo
 }
 
 export interface LiveThinkingViewProps {
-	/** 正在追加的思考正文。 */
+	/** 正在追加的思考正文（也作为滚底追随的变更信号）。 */
 	readonly text: string;
+	/** 可选自定义渲染内容（如 Markdown 视图）；不传时以纯文本展示 `text`。 */
+	readonly children?: ReactNode;
 }
 
 /**
@@ -75,11 +77,12 @@ export interface LiveThinkingViewProps {
  * 入场用 CSS `grid-template-rows` 过渡，避免 motion 的 `height: auto` 每帧写内联高度、
  * 再触发消息列表 ResizeObserver。
  */
-export function LiveThinkingView({ text }: LiveThinkingViewProps): JSX.Element {
+export function LiveThinkingView({ text, children }: LiveThinkingViewProps): JSX.Element {
 	const [el, setEl] = useState<HTMLDivElement | null>(null);
 	const [expanded, setExpanded] = useState(false);
 	const setRef = useCallback((node: HTMLDivElement | null) => setEl(node), []);
 	const overflowing = useTrailingScrollToBottom(el, text);
+	const hasCustomContent = children !== undefined;
 
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => setExpanded(true));
@@ -107,8 +110,12 @@ export function LiveThinkingView({ text }: LiveThinkingViewProps): JSX.Element {
 					className="min-w-0 max-w-full overflow-hidden rounded-xl bg-muted/25 px-3 py-2"
 					style={viewportStyle}
 				>
-					<div className="whitespace-pre-wrap break-words text-[12px] leading-[1.6] text-muted-foreground/55">
-						{text}
+					<div
+						className={`min-w-0 break-words text-[12px] leading-[1.6] text-muted-foreground/55${
+							hasCustomContent ? "" : " whitespace-pre-wrap"
+						}`}
+					>
+						{hasCustomContent ? children : text}
 					</div>
 				</div>
 			</div>

@@ -24,6 +24,7 @@ import { ReadImageView } from "./tool-views/ReadImageView";
 import { WriteContentView } from "./tool-views/WriteContentView";
 import { formatDurationPrecise, formatPhases, formatStartedAt } from "./tool-views/shared/format";
 import { getStringArg, parseMcpTool } from "./tool-views/shared/parse-tool";
+import { ToolPathTooltip } from "./tool-views/shared/ToolPathTooltip";
 
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
@@ -369,14 +370,30 @@ export function ToolCallBlockViewHost({
 						<ToolCall.Server>{`MCP · ${projection.mcpServer}`}</ToolCall.Server>
 					) : null}
 					<ToolCall.Name>{label.name}</ToolCall.Name>
-					{label.detail ? <ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail> : null}
+					{label.detail ? (
+						label.detailTitle ? (
+							<ToolPathTooltip path={label.detailTitle} exportMode={exportMode}>
+								<ToolCall.Detail>{label.detail}</ToolCall.Detail>
+							</ToolPathTooltip>
+						) : (
+							<ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail>
+						)
+					) : null}
 					{label.secondary ? (
-						<span
-							title={label.secondary}
-							className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
-						>
-							{label.secondary}
-						</span>
+						label.secondaryTitle ? (
+							<ToolPathTooltip path={label.secondaryTitle} exportMode={exportMode}>
+								<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
+									{label.secondary}
+								</span>
+							</ToolPathTooltip>
+						) : (
+							<span
+								title={label.secondary}
+								className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
+							>
+								{label.secondary}
+							</span>
+						)
 					) : null}
 					{projection.isPending && projection.currentPhase ? (
 						<ToolCall.Phase>{projection.currentPhase}</ToolCall.Phase>

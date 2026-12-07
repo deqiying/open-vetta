@@ -5,27 +5,29 @@ import {
 	pluginAgentToolLabelsAtom,
 	pluginI18nByIdAtom,
 } from "@shared/store/atoms";
-import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
 import { SegmentShell } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
 import { useAtomValue } from "jotai";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import { useToolCallLabel } from "../../hooks/useToolCallBlockCapabilities";
 import { CompactionBlockView } from "../blocks/CompactionBlock";
 import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
-import { ConciseThinkingBlockView } from "../blocks/ThinkingBlock";
+import { ConciseThinkingBlockView, LiveThinkingBlock } from "../blocks/ThinkingBlock";
 import { EmbeddedToolCallBlockView, ToolCallBlockView } from "../blocks/ToolCallBlock";
 import { formatDurationCompact } from "../blocks/tool-views/shared/format";
 import {
 	getShellCommand,
 	getToolSkillName,
 	parseMcpTool,
+	type ToolLabelResult,
 	toolAlias,
 	toolIcon,
 	toolLabel,
 	truncateFirstLine,
 } from "../blocks/tool-views/shared/parse-tool";
+import { ToolPathTooltip } from "../blocks/tool-views/shared/ToolPathTooltip";
 import { ContentRenderer } from "./ContentRendering";
 import { useExpansion } from "./expansionStore";
 import { buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
@@ -74,7 +76,16 @@ function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: s
 }
 
 /** Row text: always keep tool alias/identity as prefix, with description primary and arg preview secondary. */
-function rowText(block: ToolCallBlock): { prefix?: string; text: string; secondary?: string } {
+function rowText(
+	block: ToolCallBlock,
+	label: ToolLabelResult,
+): {
+	prefix?: string;
+	text: string;
+	textTooltip?: string;
+	secondary?: string;
+	secondaryTooltip?: string;
+} {
 	const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
 	const shellCommand = getShellCommand(block);
 	const skillName = getToolSkillName(block);
@@ -95,11 +106,12 @@ function rowText(block: ToolCallBlock): { prefix?: string; text: string; seconda
 		};
 	}
 
-	const { name, detail, secondary } = toolLabel(block, true);
 	return {
-		prefix: name,
-		text: detail,
-		...(secondary ? { secondary } : {}),
+		prefix: label.name,
+		text: label.detail,
+		...(label.detailTitle ? { textTooltip: label.detailTitle } : {}),
+		...(label.secondary ? { secondary: label.secondary } : {}),
+		...(label.secondaryTitle ? { secondaryTooltip: label.secondaryTitle } : {}),
 	};
 }
 
@@ -111,8 +123,8 @@ interface StageRowProps {
 const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`);
 	const { t } = useTranslation("chat");
-	useToolLabelInputs();
-	const { prefix, text, secondary } = rowText(block);
+	const label = useToolCallLabel(block, true);
+	const { prefix, text, textTooltip, secondary, secondaryTooltip } = rowText(block, label);
 	const mcp = parseMcpTool(block.toolName);
 	const skillName = getToolSkillName(block);
 	const semantic = getRowSemanticIcon(block);
@@ -136,14 +148,30 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 					{prefix ? (
 						<span className="shrink-0 text-[12px] font-medium text-foreground/75">{prefix}</span>
 					) : null}
-					{text ? <ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText> : null}
+					{text ? (
+						textTooltip ? (
+							<ToolPathTooltip path={textTooltip} exportMode={exportMode}>
+								<ProgressGroup.RowText>{text}</ProgressGroup.RowText>
+							</ToolPathTooltip>
+						) : (
+							<ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText>
+						)
+					) : null}
 					{secondary ? (
-						<span
-							title={secondary}
-							className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
-						>
-							{secondary}
-						</span>
+						secondaryTooltip ? (
+							<ToolPathTooltip path={secondaryTooltip} exportMode={exportMode}>
+								<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
+									{secondary}
+								</span>
+							</ToolPathTooltip>
+						) : (
+							<span
+								title={secondary}
+								className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
+							>
+								{secondary}
+							</span>
+						)
 					) : null}
 					<span className="ml-auto flex shrink-0 items-center gap-1.5">
 						{durationLabel ? (
@@ -244,7 +272,7 @@ const StageGroup = memo(function StageGroup({
 							<ContentRenderer key={block.id} block={block} exportMode={exportMode}>
 								{liveThinkingId === block.id ? (
 									// 进行中的思考就地展示实时滚动卡片，不脱离所属阶段组。
-									<LiveThinkingView key={`thinking-${block.id}`} text={block.text} />
+									<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
 								) : (
 									<ConciseThinkingBlockView
 										key={`thinking-${block.id}`}
@@ -405,7 +433,7 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 			case "thinking":
 				content =
 					liveThinkingId === segment.block.id ? (
-						<LiveThinkingView text={segment.block.text} />
+						<LiveThinkingBlock text={segment.block.text} />
 					) : (
 						<ConciseThinkingBlockView
 							text={segment.block.text}

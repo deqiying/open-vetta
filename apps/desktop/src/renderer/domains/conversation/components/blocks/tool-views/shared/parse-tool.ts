@@ -1,8 +1,9 @@
 import { i18n } from "@shared/i18n";
 import { languageAtom, pluginAgentToolLabelsAtom, pluginI18nByIdAtom, type ToolCallBlock } from "@shared/store/atoms";
+import { isSshProjectUri } from "@vetta/ssh-transport/project-uri";
 import { resolvePluginText } from "@vetta-org/plugin-sdk";
 import { getDefaultStore } from "jotai";
-import { shortenPath } from "./format";
+import { formatFileName, resolveToolAbsolutePath, shortenPath } from "./format";
 
 /** Collapsed-row icon color: success and error keep a status, pending stays quiet. */
 export function toolCallIconColorClass(status: ToolCallBlock["status"], isError?: boolean): string {
@@ -56,22 +57,34 @@ function getToolCallDescription(args: Record<string, unknown>): string {
 export interface ToolLabelResult {
 	readonly name: string;
 	readonly detail: string;
+	readonly detailTitle?: string;
 	readonly secondary?: string;
+	readonly secondaryTitle?: string;
 }
 
-function composeToolLabel(displayName: string, primaryArg: string, description: string): ToolLabelResult {
+function composeToolLabel(
+	displayName: string,
+	primaryArg: string,
+	description: string,
+	primaryArgTitle?: string,
+): ToolLabelResult {
 	if (description) {
 		return {
 			name: displayName,
 			detail: description,
 			...(primaryArg ? { secondary: primaryArg } : {}),
+			...(primaryArg && primaryArgTitle ? { secondaryTitle: primaryArgTitle } : {}),
 		};
 	}
 	return {
 		name: displayName,
 		detail: primaryArg,
+		...(primaryArg && primaryArgTitle ? { detailTitle: primaryArgTitle } : {}),
 	};
 }
+
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//;
+const FILE_EXTENSION_RE = /\.[^./\\\s]{1,16}$/;
 
 /**
  * Resolve a plugin-registered tool UI label (supports `%catalogKey%`).
@@ -177,20 +190,36 @@ export function toolIcon(name: string): string {
  * Format the tool header label.
  * @param aliased Work 模式传 true：工具名走语义别名或插件注册 label；始终保留工具名，
  *   `description` 作为主说明、主参数作为宽屏次要预览，避免退化成无法识别工具的纯文本。
+ * @param cwd 当前会话工作目录：用于将相对路径解析为悬浮展示的绝对路径。
  */
-export function toolLabel(block: ToolCallBlock, aliased = false): ToolLabelResult {
+export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | null): ToolLabelResult {
 	const mcp = parseMcpTool(block.toolName);
 	const args = block.args;
 	const description = getToolCallDescription(args);
 
 	if (mcp) {
-		const path = args.path || args.uri || args.url || args.file_path;
-		return composeToolLabel(mcp.tool, path ? shortenPath(String(path)) : "", description);
+		const filePath = getStringArg(args, "file_path");
+		const rawPath = filePath ?? args.path ?? args.uri ?? args.url;
+		if (typeof rawPath === "string" && rawPath.trim().length > 0) {
+			const trimmed = rawPath.trim();
+			const isUrl = URL_SCHEME_RE.test(trimmed) && !isSshProjectUri(trimmed);
+			if (isUrl) {
+				return composeToolLabel(mcp.tool, shortenPath(trimmed), description, trimmed);
+			}
+			const fileName = formatFileName(trimmed);
+			const looksLikeFile = filePath !== null || FILE_EXTENSION_RE.test(fileName);
+			const display = looksLikeFile ? fileName : shortenPath(trimmed);
+			const resolved = resolveToolAbsolutePath(trimmed, cwd);
+			const tooltip = looksLikeFile || resolved !== display ? resolved : undefined;
+			return composeToolLabel(mcp.tool, display, description, tooltip);
+		}
+		return composeToolLabel(mcp.tool, "", description);
 	}
 
 	const name = block.toolName;
 	let displayName = aliased ? toolAlias(name) : name;
 	let detail = "";
+	let detailTitle: string | undefined;
 
 	if (name === "invoke_skill") {
 		const skillName = getToolSkillName(block);
@@ -198,8 +227,11 @@ export function toolLabel(block: ToolCallBlock, aliased = false): ToolLabelResul
 		detail = [skillName, skillArgs].filter(Boolean).join(" · ");
 	} else if (name === "read" || name === "write" || name === "edit") {
 		const path = args.file_path ?? args.path;
-		if (typeof path === "string") detail = shortenPath(path);
-		if (name === "edit" && block.uiDetails?.firstChangedLine !== undefined) {
+		if (typeof path === "string" && path.trim().length > 0) {
+			detail = formatFileName(path);
+			detailTitle = resolveToolAbsolutePath(path, cwd);
+		}
+		if (name === "edit" && detail && block.uiDetails?.firstChangedLine !== undefined) {
 			detail += `:${block.uiDetails.firstChangedLine}`;
 		}
 	} else if (name === "bash" || name === "shell") {
@@ -213,27 +245,46 @@ export function toolLabel(block: ToolCallBlock, aliased = false): ToolLabelResul
 		const path = typeof args.path === "string" ? args.path.trim() : "";
 		if (pattern && path && path !== ".") {
 			detail = `${shortenPath(path)} · ${pattern}`;
+			const resolved = resolveToolAbsolutePath(path, cwd);
+			if (resolved !== path) detailTitle = resolved;
 		} else if (pattern) {
 			detail = pattern;
 		} else if (path) {
 			detail = shortenPath(path);
+			const resolved = resolveToolAbsolutePath(path, cwd);
+			if (resolved !== detail) detailTitle = resolved;
 		}
 	} else if (name === "find" || name === "ls" || name === "dir_tree" || name === "tree") {
 		const path = args.path ?? args.pattern;
-		if (typeof path === "string") detail = shortenPath(path);
-		else if (name === "dir_tree" || name === "tree") detail = ".";
+		if (typeof path === "string" && path.trim().length > 0) {
+			detail = shortenPath(path);
+			if (typeof args.path === "string" && args.path.trim().length > 0) {
+				const resolved = resolveToolAbsolutePath(args.path, cwd);
+				if (resolved !== detail) detailTitle = resolved;
+			}
+		} else if (name === "dir_tree" || name === "tree") {
+			detail = ".";
+			if (cwd) detailTitle = resolveToolAbsolutePath(".", cwd);
+		}
 	} else if (name === "extract_text_from_img" || name === "extract_text_from_pdf" || name === "html_to_pdf") {
 		const input = args.input;
-		if (typeof input === "string") detail = shortenPath(input);
+		if (typeof input === "string" && input.trim().length > 0) {
+			detail = formatFileName(input);
+			detailTitle = resolveToolAbsolutePath(input, cwd);
+		}
 	} else if (name === "render_pdf_page") {
 		const input = args.input;
-		if (typeof input === "string") {
-			detail = shortenPath(input);
+		if (typeof input === "string" && input.trim().length > 0) {
+			detail = formatFileName(input);
+			detailTitle = resolveToolAbsolutePath(input, cwd);
 			if (typeof args.page === "number") detail += `:p${args.page}`;
 		}
-	} else if (name === "doc_to_pdf") {
+	} else if (name === "doc_to_pdf" || name === "im_send_attachment") {
 		const path = args.path;
-		if (typeof path === "string") detail = shortenPath(path);
+		if (typeof path === "string" && path.trim().length > 0) {
+			detail = formatFileName(path);
+			detailTitle = resolveToolAbsolutePath(path, cwd);
+		}
 	} else if (name === "ask_user_question") {
 		const questions = args.questions;
 		if (Array.isArray(questions) && questions.length > 0) {
@@ -275,7 +326,7 @@ export function toolLabel(block: ToolCallBlock, aliased = false): ToolLabelResul
 		}
 	}
 
-	return composeToolLabel(displayName, detail, description);
+	return composeToolLabel(displayName, detail, description, detailTitle);
 }
 
 export function truncateFirstLine(cmd: string, maxLen = 40): string {

@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { useState } from "react";
 import { AgentAvatarView } from "./AgentAvatarView";
 import { LiveThinkingView } from "./LiveThinkingView";
@@ -15,6 +15,8 @@ export interface TeamMemberReplyCardViewProps {
 	readonly activity: string;
 	/** Live reasoning text; replaces `activity` while the member is thinking. */
 	readonly thinking?: string;
+	/** Optional pre-rendered reasoning content (e.g. Markdown) passed inside `LiveThinkingView`. */
+	readonly thinkingContent?: ReactNode;
 	readonly recentLabel?: string;
 	readonly openLabel: string;
 	/** Opens the member's conversation; without it the card has no open button. */
@@ -59,6 +61,7 @@ export function TeamMemberReplyCardView({
 	durationLabel,
 	activity,
 	thinking,
+	thinkingContent,
 	recentLabel,
 	openLabel,
 	onOpen,
@@ -114,9 +117,9 @@ export function TeamMemberReplyCardView({
 					className="flex max-h-[240px] min-h-0 flex-col gap-2 border-t border-border/30 px-3.5 py-3"
 				>
 					{thinking ? (
-						<span className="min-h-0 overflow-y-auto">
-							<LiveThinkingView text={thinking} />
-						</span>
+						<div className="min-h-0 overflow-y-auto">
+							<LiveThinkingView text={thinking}>{thinkingContent}</LiveThinkingView>
+						</div>
 					) : (
 						<span
 							className={`min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-6 ${state === "streaming" ? "tool-call-shimmer-text" : "text-muted-foreground/75"}`}
