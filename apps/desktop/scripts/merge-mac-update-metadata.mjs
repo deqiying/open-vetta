@@ -29,6 +29,7 @@ export async function mergeMacUpdateMetadata({ releaseDir = defaultReleaseDir } 
 		mergedFileName: "latest-mac.yml",
 		compareFiles,
 		label: "merge-mac-update",
+		platformFamily: "darwin",
 	});
 }
 

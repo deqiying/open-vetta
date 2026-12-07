@@ -37,12 +37,29 @@ test("merges per-architecture Windows metadata into latest.yml with x64 as the p
 
 	const written = parse(await readFile(join(releaseDir, "latest.yml"), "utf8"));
 	assert.equal(written.version, "1.2.3");
+	assert.deepEqual(written.platforms, ["win32-x64", "win32-arm64"]);
 	assert.deepEqual(
 		written.files.map((file) => file.url),
 		["Vetta-1.2.3-win-x64.exe", "Vetta-1.2.3-win-arm64.exe"],
 	);
 	assert.equal(written.path, "Vetta-1.2.3-win-x64.exe");
 	assert.equal(written.sha512, "Vetta-1.2.3-win-x64.exe-hash");
+	assert.deepEqual(await readdir(releaseDir), ["latest.yml"]);
+});
+
+test("records only the built Windows platform when a single architecture succeeds", async () => {
+	const releaseDir = await mkdtemp(join(tmpdir(), "vetta-win-merge-test-"));
+	temporaryRoots.push(releaseDir);
+	await writeFile(join(releaseDir, "latest-win-x64.yml"), metadata("1.2.3", "Vetta-1.2.3-win-x64.exe"));
+
+	await mergeWindowsUpdateMetadata({ releaseDir });
+
+	const written = parse(await readFile(join(releaseDir, "latest.yml"), "utf8"));
+	assert.deepEqual(written.platforms, ["win32-x64"]);
+	assert.deepEqual(
+		written.files.map((file) => file.url),
+		["Vetta-1.2.3-win-x64.exe"],
+	);
 	assert.deepEqual(await readdir(releaseDir), ["latest.yml"]);
 });
 

@@ -26,11 +26,18 @@ const updater = {
 	getCurrentReleaseNote: vi.fn(),
 	install: vi.fn(),
 };
+const openedUrls: string[] = [];
+const shell = {
+	openExternal: async (url: string) => {
+		openedUrls.push(url);
+	},
+};
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	openedUrls.length = 0;
 	updater.getCurrentReleaseNote.mockResolvedValue("## 新增\n\n- A");
-	Object.defineProperty(window, "vetta", { configurable: true, value: { updater } });
+	Object.defineProperty(window, "vetta", { configurable: true, value: { updater, shell } });
 });
 
 function setup() {
@@ -137,10 +144,18 @@ describe("useUpdateRestartDialogModel", () => {
 		expect(result.current.updateOpen).toBe(false);
 	});
 
-	it("出错：显示原因，主按钮重试", () => {
+	it("出错：显示原因，主按钮重试，并提供前往 GitHub 下载入口", () => {
 		const { result } = setup();
-		open(result, { phase: "error", currentVersion: "1.0.0", error: "boom" });
+		open(result, {
+			phase: "error",
+			currentVersion: "1.0.0",
+			error: "boom",
+			releasePageUrl: "https://github.com/deqiying/open-vetta/releases",
+		});
 		expect(result.current.model.status).toEqual({ kind: "error", text: "boom" });
+		expect(result.current.model.viewAll?.label).toBe("updateDialog.openReleases");
+		act(() => result.current.model.viewAll?.onClick());
+		expect(openedUrls).toEqual(["https://github.com/deqiying/open-vetta/releases"]);
 		act(() => result.current.model.primary?.onClick());
 		expect(updater.check).toHaveBeenCalledTimes(1);
 	});

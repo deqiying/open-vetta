@@ -1089,6 +1089,7 @@
 		"earlierTitle": "更早的版本",
 		"versionHeading": "Vetta {{version}}",
 		"viewAll": "查看全部更新记录",
+		"openReleases": "前往 GitHub 下载",
 		"updateNow": "立即更新"
 	},
 	"magpieHandover": {

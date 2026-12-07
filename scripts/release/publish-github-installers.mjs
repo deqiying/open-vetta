@@ -15,7 +15,15 @@ function runGh(args) {
 	return result.status === 0;
 }
 
-export function publishGithubInstallers({ version, sha, platform, directory, root = repoRoot, github = runGh }) {
+export function publishGithubInstallers({
+	version,
+	sha,
+	platform,
+	directory,
+	prerelease = false,
+	root = repoRoot,
+	github = runGh,
+}) {
 	const notes = requireReleaseNotes(version, root);
 	if (!/^[a-f0-9]{40}$/i.test(sha ?? "")) throw new Error("GITHUB_SHA must identify the release commit.");
 	if (platform !== "desktop" && platform !== "android")
@@ -29,20 +37,21 @@ export function publishGithubInstallers({ version, sha, platform, directory, roo
 	const tag = `v${version}`;
 	if (!github(["release", "view", tag])) {
 		// Platform jobs can finish together; another job may create the release first.
-		if (
-			!github([
-				"release",
-				"create",
-				tag,
-				"--notes-file",
-				join(root, notes),
-				"--title",
-				`Vetta ${version}`,
-				"--target",
-				sha,
-			]) &&
-			!github(["release", "view", tag])
-		) {
+		// Using --prerelease for GitHub-hosted auto-updates keeps /releases/latest on
+		// the previous complete release until latest*.yml has been uploaded.
+		const createArgs = [
+			"release",
+			"create",
+			tag,
+			"--notes-file",
+			join(root, notes),
+			"--title",
+			`Vetta ${version}`,
+			"--target",
+			sha,
+			...(prerelease ? ["--prerelease"] : []),
+		];
+		if (!github(createArgs) && !github(["release", "view", tag])) {
 			throw new Error(`Could not create GitHub Release ${tag}.`);
 		}
 	}
@@ -52,17 +61,47 @@ export function publishGithubInstallers({ version, sha, platform, directory, roo
 	return installers;
 }
 
+export function parsePublishGithubInstallersArgs(args) {
+	let platform;
+	let directory;
+	let prerelease = false;
+	for (let index = 0; index < args.length; index += 1) {
+		const arg = args[index];
+		if (arg === "--platform") {
+			platform = args[index + 1];
+			index += 1;
+			continue;
+		}
+		if (arg === "--directory") {
+			directory = args[index + 1];
+			index += 1;
+			continue;
+		}
+		if (arg === "--prerelease") {
+			prerelease = true;
+			continue;
+		}
+		throw new Error(
+			"Usage: publish-github-installers.mjs --platform <desktop|android> --directory <path> [--prerelease]",
+		);
+	}
+	if (!platform || !directory) {
+		throw new Error(
+			"Usage: publish-github-installers.mjs --platform <desktop|android> --directory <path> [--prerelease]",
+		);
+	}
+	return { platform, directory, prerelease };
+}
+
 if (isDirectRun(import.meta.url)) {
 	try {
-		const args = process.argv.slice(2);
-		if (args.length !== 4 || args[0] !== "--platform" || args[2] !== "--directory") {
-			throw new Error("Usage: publish-github-installers.mjs --platform <desktop|android> --directory <path>");
-		}
+		const { platform, directory, prerelease } = parsePublishGithubInstallersArgs(process.argv.slice(2));
 		publishGithubInstallers({
 			version: process.env.RELEASE_VERSION || desktopVersion(),
 			sha: process.env.GITHUB_SHA,
-			platform: args[1],
-			directory: resolve(args[3]),
+			platform,
+			directory: resolve(directory),
+			prerelease,
 		});
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));

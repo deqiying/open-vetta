@@ -128,6 +128,51 @@ describe("UpdaterService", () => {
 		expect(service.getState()).toMatchObject({ phase: "error", error: "updater.errors.checkFailed" });
 	});
 
+	it.each([
+		[
+			"missing latest.yml (ERR_UPDATER_CHANNEL_FILE_NOT_FOUND)",
+			Object.assign(new Error("Cannot find latest.yml in the latest release artifacts: HttpError: 404"), {
+				code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+			}),
+			"updater.errors.metadataUnavailable",
+		],
+		[
+			"HTTP 404 for latest.yml without custom code",
+			Object.assign(
+				new Error("HttpError: 404 https://github.com/example/repo/releases/download/v1.0.0/latest.yml"),
+				{
+					statusCode: 404,
+				},
+			),
+			"updater.errors.metadataUnavailable",
+		],
+		[
+			"GitHub rate limiting (429)",
+			Object.assign(new Error("HttpError: 429 Too Many Requests"), { statusCode: 429 }),
+			"updater.errors.rateLimited",
+		],
+		[
+			"upstream server error (502)",
+			Object.assign(new Error("HttpError: 502 Bad Gateway"), { statusCode: 502 }),
+			"updater.errors.serverError",
+		],
+		[
+			"invalid release feed",
+			Object.assign(new Error("Cannot parse releases feed"), { code: "ERR_UPDATER_INVALID_RELEASE_FEED" }),
+			"updater.errors.serverError",
+		],
+	])("classifies %s separately from network failures", async (_label, failure, expectedErrorKey) => {
+		const engine = new FakeUpdateEngine();
+		engine.checkForUpdates = async () => {
+			throw failure;
+		};
+		const service = new UpdaterService(engine, "0.6.47", "in-app", translate);
+
+		await service.check();
+
+		expect(service.getState()).toMatchObject({ phase: "error", error: expectedErrorKey });
+	});
+
 	it("reports a missing update configuration as an error instead of up to date", async () => {
 		const service = new UpdaterService(new FakeUpdateEngine(), "0.6.31", "in-app", translate);
 

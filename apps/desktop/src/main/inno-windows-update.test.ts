@@ -71,10 +71,12 @@ describe("InnoWindowsUpdateController", () => {
 			assetFileName: "Vetta-1.2.3-win-x64.exe",
 			totalBytes: 10,
 		});
-		// 只发了 x64 的旧版本清单：arm64 机器退回第一个安装包，与 electron-updater 的下载选择一致。
-		expect(controllerFor("arm64").select(createUpdateInfo(), files.slice(0, 1))).toEqual({
-			assetFileName: "Vetta-1.2.3-win-x64.exe",
-			totalBytes: 10,
+		// 单架构发布只含 x64 安装包时，arm64 机器不得回退误选 x64 安装包。
+		expect(controllerFor("arm64").select(createUpdateInfo(), files.slice(0, 1))).toBeNull();
+		// 未携带架构名的通用测试安装包仍允许匹配。
+		expect(controllerFor("arm64").select(createUpdateInfo(), [resolvedFile("Vetta-1.2.3.exe", 15)])).toEqual({
+			assetFileName: "Vetta-1.2.3.exe",
+			totalBytes: 15,
 		});
 	});
 

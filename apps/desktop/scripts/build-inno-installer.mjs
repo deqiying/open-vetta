@@ -75,6 +75,32 @@ async function collectVerificationFiles(root, relativeRoot = "") {
 	return files;
 }
 
+export function buildWindowsUpdateMetadata({
+	version,
+	arch,
+	fileName,
+	sha512,
+	size,
+	releaseDate = new Date().toISOString(),
+	releaseNotes,
+}) {
+	return {
+		version,
+		platforms: [`win32-${arch}`],
+		files: [
+			{
+				url: fileName,
+				sha512,
+				size,
+			},
+		],
+		path: fileName,
+		sha512,
+		releaseDate,
+		...(typeof releaseNotes === "string" ? { releaseNotes } : {}),
+	};
+}
+
 export async function writeInnoVerificationManifest(sourceVersionDir, manifestPath, version) {
 	const files = await collectVerificationFiles(sourceVersionDir);
 	files.sort((left, right) => left.path.localeCompare(right.path));
@@ -140,22 +166,14 @@ async function main() {
 		throw new Error("[build-inno] app-builder returned invalid installer metadata");
 	}
 
-	const metadata = {
+	const metadata = buildWindowsUpdateMetadata({
 		version,
-		files: [
-			{
-				url: fileName,
-				sha512: blockmapMetadata.sha512,
-				size: installerStat.size,
-			},
-		],
-		path: fileName,
+		arch,
+		fileName,
 		sha512: blockmapMetadata.sha512,
-		releaseDate: new Date().toISOString(),
-		...(typeof builderConfig.releaseInfo?.releaseNotes === "string"
-			? { releaseNotes: builderConfig.releaseInfo.releaseNotes }
-			: {}),
-	};
+		size: installerStat.size,
+		releaseNotes: builderConfig.releaseInfo?.releaseNotes,
+	});
 	await writeFile(join(releaseDir, "latest.yml"), stringify(metadata), "utf8");
 	console.log(`[build-inno] created ${fileName}, ${fileName}.blockmap, ${fileName}.files.json, latest.yml`);
 }

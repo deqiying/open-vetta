@@ -454,4 +454,95 @@ describe("ElectronUpdaterEngine", () => {
 		await expect(engine.downloadUpdate(vi.fn()).promise).rejects.toThrow("Inno Setup interrupted");
 		expect(prepareDownloadedInstaller).toHaveBeenCalledOnce();
 	});
+
+	it("checks declared platforms in latest.yml so partial builds only offer updates to built platforms", async () => {
+		const updateInfo = {
+			version: "0.6.48",
+			platforms: ["win32-x64"],
+			files: [{ url: "Vetta-0.6.48-win-x64.exe", sha512: "hash", size: 42 }],
+			path: "Vetta-0.6.48-win-x64.exe",
+			sha512: "hash",
+			releaseDate: new Date().toISOString(),
+		} as unknown as UpdateInfo;
+		const resolvedFiles: Array<ResolvedUpdateFileInfo> = [
+			{
+				url: new URL("https://github.com/deqiying/open-vetta/releases/download/v0.6.48/Vetta-0.6.48-win-x64.exe"),
+				info: updateInfo.files[0],
+			},
+		];
+		const createUpdater = () =>
+			({
+				on: vi.fn(),
+				off: vi.fn(),
+				checkForUpdates: vi.fn().mockResolvedValue({ isUpdateAvailable: true, updateInfo }),
+				updateInfoAndProvider: { provider: { resolveFiles: vi.fn().mockReturnValue(resolvedFiles) } },
+				downloadedUpdateHelper: null,
+			}) as unknown as AppUpdater;
+		const selectedFor: string[] = [];
+		const innoUpdate = {
+			select: (info: UpdateInfo) => {
+				selectedFor.push(info.version);
+				return { assetFileName: "Vetta-0.6.48-win-x64.exe", totalBytes: 42 };
+			},
+			prepareDownloadedInstaller: vi.fn(),
+			activate: vi.fn(),
+		} as unknown as InnoWindowsUpdateController;
+
+		const arm64Engine = new ElectronUpdaterEngine(createUpdater(), innoUpdate, undefined, undefined, undefined, {
+			platform: "win32",
+			arch: "arm64",
+		});
+		const arm64Result = await arm64Engine.checkForUpdates();
+		expect(arm64Result?.hasUpdate).toBe(false);
+		expect(selectedFor).toEqual([]);
+
+		const x64Engine = new ElectronUpdaterEngine(createUpdater(), innoUpdate, undefined, undefined, undefined, {
+			platform: "win32",
+			arch: "x64",
+		});
+		const x64Result = await x64Engine.checkForUpdates();
+		expect(x64Result).toEqual({
+			hasUpdate: true,
+			info: {
+				version: "0.6.48",
+				assetFileName: "Vetta-0.6.48-win-x64.exe",
+				totalBytes: 42,
+			},
+		});
+		expect(selectedFor).toEqual(["0.6.48"]);
+	});
+
+	it("rejects mismatched architectures even when legacy latest.yml omits platforms", async () => {
+		const updateInfo: UpdateInfo = {
+			version: "0.6.48",
+			files: [{ url: "Vetta-0.6.48-win-x64.exe", sha512: "hash", size: 42 }],
+			path: "Vetta-0.6.48-win-x64.exe",
+			sha512: "hash",
+			releaseDate: new Date().toISOString(),
+		};
+		const updater = {
+			on: vi.fn(),
+			off: vi.fn(),
+			checkForUpdates: vi.fn().mockResolvedValue({ isUpdateAvailable: true, updateInfo }),
+			updateInfoAndProvider: {
+				provider: {
+					resolveFiles: vi.fn().mockReturnValue([
+						{
+							url: new URL(
+								"https://github.com/deqiying/open-vetta/releases/download/v0.6.48/Vetta-0.6.48-win-x64.exe",
+							),
+							info: updateInfo.files[0],
+						},
+					]),
+				},
+			},
+		} as unknown as AppUpdater;
+
+		const arm64Engine = new ElectronUpdaterEngine(updater, undefined, undefined, undefined, undefined, {
+			platform: "win32",
+			arch: "arm64",
+		});
+		const result = await arm64Engine.checkForUpdates();
+		expect(result?.hasUpdate).toBe(false);
+	});
 });

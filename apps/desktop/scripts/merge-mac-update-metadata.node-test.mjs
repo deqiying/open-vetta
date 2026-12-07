@@ -42,6 +42,7 @@ test("merges per-architecture metadata into a single latest-mac.yml", async () =
 	);
 	assert.equal(merged.path, "Vetta-1.2.3-mac.zip");
 	const written = parse(await readFile(join(releaseDir, "latest-mac.yml"), "utf8"));
+	assert.deepEqual(written.platforms, ["darwin-x64", "darwin-arm64"]);
 	assert.equal(written.files.length, 2);
 	const remaining = await readdir(releaseDir);
 	assert.deepEqual(remaining, ["latest-mac.yml"]);

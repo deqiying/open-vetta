@@ -175,6 +175,12 @@ export function useUpdateRestartDialogModel(): UpdateRestartDialogModel {
 				status: { kind: "error", text: state.error ?? t("updateDialog.errorFallback") },
 				subtitle: t("updateDialog.currentVersion", { version: state.currentVersion }),
 				title: t("updateDialog.errorTitle"),
+				viewAll: releasePageUrl
+					? {
+							label: t("updateDialog.openReleases"),
+							onClick: () => void window.vetta.shell.openExternal(releasePageUrl),
+						}
+					: undefined,
 			};
 		default:
 			return {

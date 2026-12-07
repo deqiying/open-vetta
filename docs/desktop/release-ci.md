@@ -42,8 +42,7 @@ R2 目标在**所选桌面平台全部构建成功后**由 `promote` 任务自�
 - 任一平台失败时 `promote` 跳过，线上清单保持旧版本；修好后在原运行里 **Re-run failed jobs**，
   失败的平台和 `promote` 会一起重跑。也可以先手动运行 desktop-promote，只上线已经成功的平台。
 - 手动发版（`workflow_dispatch`）可取消勾选 `auto_promote`，构建完只暂存清单，之后再手动上线。
-- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：所选桌面平台都成功后由 `publish-github-metadata` 合并并上传清单到 `v<版本>` 的 Release。
-  `desktop-only` 只上传双架构 Windows 的 `latest.yml`，`full` 继续上传全平台清单。清单在安装包之后上传，客户端读不到半成品。
+- 发布目标为 `github` 时没有 R2 暂存目录，也不经过 `promote`：各平台构建完成后先以 Pre-release 创建并追加安装包到 `v<版本>` Release（此时 `/releases/latest` 仍指向旧版，避免存量客户端 404）；随后 `publish-github-metadata` 合并已成功架构的清单并写入 `platforms` 字段，上传 `latest*.yml` 后再将 Release 转为正式 Latest。单一架构失败时，已成功的架构（如 Windows x64）可立即收到更新，未构建成功的架构客户端会依据 `platforms` 字段安全跳过；同时该任务会以失败状态收尾，修好失败平台后在原运行中 **Re-run failed jobs** 会一并重跑缺失平台与元数据合并，自动补齐完整清单。
 
 ### 从商业版（R2）迁移到开源版（GitHub）
 
