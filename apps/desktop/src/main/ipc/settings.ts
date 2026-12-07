@@ -9,6 +9,7 @@ import {
 	refreshPresetModels,
 	startPresetModelsAutoSync,
 } from "../models/presets/sync.js";
+import { getModelHttp3Settings, setModelHttp3 } from "../network/model-http3.js";
 
 export function readSettings(): Record<string, unknown> {
 	return readAgentSettingsDocument();
@@ -41,6 +42,10 @@ export function registerSettingsIpc(): () => void {
 	ipcMain.handle("vetta:settings:get-model-transport", () => getModelTransport());
 
 	ipcMain.handle("vetta:settings:set-model-transport", (_event, value: unknown) => setModelTransport(value));
+
+	ipcMain.handle("vetta:settings:get-model-http3", () => getModelHttp3Settings());
+
+	ipcMain.handle("vetta:settings:set-model-http3", (_event, value: unknown) => setModelHttp3(value));
 
 	// 预设服务商目录内置在客户端(见 ADR-0050);模型清单取自 models.dev 公共目录,免 key 可见。
 	ipcMain.handle("vetta:models:list-presets", async () => {
@@ -86,5 +91,7 @@ export function registerSettingsIpc(): () => void {
 		ipcMain.removeHandler("vetta:models:refresh-preset-models");
 		ipcMain.removeHandler("vetta:settings:get-model-transport");
 		ipcMain.removeHandler("vetta:settings:set-model-transport");
+		ipcMain.removeHandler("vetta:settings:get-model-http3");
+		ipcMain.removeHandler("vetta:settings:set-model-http3");
 	};
 }

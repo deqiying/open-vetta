@@ -55,6 +55,7 @@ import { getLocalRpcServerEndpointFilePath } from "./local-rpc/endpoint-file.js"
 import { type DesktopLocalRpcServerHandle, startDesktopLocalRpcServer } from "./local-rpc/server.js";
 import { getAppLogger } from "./logger.js";
 import { MEDIA_PROTOCOL_PRIVILEGE, registerMediaProtocolHandler } from "./media-protocol.js";
+import { applyModelHttp3Preference } from "./network/model-http3.js";
 import { openExternalUrl } from "./open-external.js";
 import { startPetIdleGuard } from "./pet/pet-idle-guard.js";
 import { initializePetWindow } from "./pet-window.js";
@@ -238,6 +239,10 @@ if (isCliMode) {
 	// NDJSON progress + errors only.
 	process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true";
 }
+
+// 模型请求走 Chromium 网络栈，HTTP/3 偏好只能在 ready 之前以进程级开关生效。
+// agent-rpc 子进程同样发模型请求，走的也是这里。
+applyModelHttp3Preference(app.commandLine);
 
 // app 名字必须在任何 safeStorage 调用之前固定，且开发态与打包版取同一个值：
 // safeStorage 按 app 名字定位主密钥，名字分叉会让两侧各持一把密钥，
