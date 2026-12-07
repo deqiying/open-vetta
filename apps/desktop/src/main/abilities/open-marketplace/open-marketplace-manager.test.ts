@@ -63,7 +63,9 @@ function memoryCredentialStore() {
 
 afterEach(async () => {
 	marketplaceLog.error.mockClear();
-	await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+	await Promise.all(
+		temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })),
+	);
 });
 
 describe("OpenMarketplaceManager", () => {
