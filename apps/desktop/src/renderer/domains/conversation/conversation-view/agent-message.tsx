@@ -14,6 +14,7 @@ import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
 import {
 	AssistantMessage as AssistantMessagePrimitive,
 	type AssistantMessageFoldChip,
+	type AssistantMessageFoldMetric,
 } from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { Message } from "@vetta-org/theme-ui/chat/MessageView";
 import { MessageLayout } from "@vetta-org/theme-ui/chat/MessageLayoutView";
@@ -61,6 +62,7 @@ type FoldState =
 			readonly kind: "complete";
 			readonly count: number;
 			readonly exportPanelId: string | undefined;
+			readonly metrics: readonly AssistantMessageFoldMetric[];
 			readonly summaryParts: readonly string[];
 			readonly chips: readonly AssistantMessageFoldChip[];
 			readonly hasError: boolean;
@@ -181,6 +183,7 @@ function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState 
 					kind: "complete",
 					count: model.workFoldCount,
 					exportPanelId: exportFoldPanelId,
+					metrics: summaryView?.metrics ?? [],
 					summaryParts: summaryView?.summaryParts ?? [],
 					chips: summaryView?.chips ?? [],
 					hasError: summaryView?.hasError ?? false,
@@ -338,6 +341,7 @@ function AgentMessageFold() {
 				expanded={expanded}
 				onToggle={toggleExpanded}
 				exportPanelId={fold.exportPanelId}
+				metrics={fold.metrics}
 				summaryParts={fold.summaryParts}
 				chips={fold.chips}
 				hasError={fold.hasError}

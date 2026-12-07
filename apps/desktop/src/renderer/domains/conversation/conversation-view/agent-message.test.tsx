@@ -175,11 +175,11 @@ describe("AgentMessage parts", () => {
 			</Provider>,
 		);
 
-		// 总耗时只出现在过程摘要栏一次，不在消息头重复
+		// 总耗时只出现在过程摘要栏一次，不在消息头重复；命令执行数从工具数中单独剥离
 		expect(screen.getAllByText("43秒")).toHaveLength(1);
-		expect(screen.getByText("3 个工具")).toBeTruthy();
-		expect(screen.getByText("1 条命令")).toBeTruthy();
-		expect(screen.getByText("含思考")).toBeTruthy();
+		expect(screen.getByLabelText("2 个工具").textContent).toBe("2");
+		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
+		expect(screen.getByLabelText("含思考").textContent).toBe("1");
 		expect(screen.getByText("技能: pdf")).toBeTruthy();
 		expect(screen.getByText("MCP: github")).toBeTruthy();
 

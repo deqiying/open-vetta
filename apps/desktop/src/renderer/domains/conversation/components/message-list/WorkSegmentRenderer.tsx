@@ -73,45 +73,34 @@ function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: s
 	};
 }
 
-/** Row text: prefer the agent-authored per-call reason, fall back to tool name + main arg. */
+/** Row text: always keep tool alias/identity as prefix, with description primary and arg preview secondary. */
 function rowText(block: ToolCallBlock): { prefix?: string; text: string; secondary?: string } {
 	const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
 	const shellCommand = getShellCommand(block);
-	const mcp = parseMcpTool(block.toolName);
 	const skillName = getToolSkillName(block);
 
 	if (skillName) {
 		const skillArgs = typeof block.args.args === "string" ? block.args.args.trim() : "";
 		const text = description || skillArgs || toolAlias(block.toolName);
-		return { text };
-	}
-
-	if (mcp) {
-		const text = description || mcp.tool;
-		const secondary = description ? mcp.tool : undefined;
+		const secondary = description && skillArgs ? skillArgs : undefined;
 		return { text, ...(secondary ? { secondary } : {}) };
 	}
 
 	if (shellCommand) {
 		const commandPreview = `$ ${truncateFirstLine(shellCommand, 48)}`;
-		if (description) {
-			return {
-				prefix: toolAlias(block.toolName),
-				text: description,
-				secondary: commandPreview,
-			};
-		}
 		return {
 			prefix: toolAlias(block.toolName),
-			text: commandPreview,
+			text: description || commandPreview,
+			...(description ? { secondary: commandPreview } : {}),
 		};
 	}
 
-	if (description) {
-		return { text: description };
-	}
-	const { name, detail } = toolLabel(block, true);
-	return { text: detail ? `${name} · ${detail}` : name };
+	const { name, detail, secondary } = toolLabel(block, true);
+	return {
+		prefix: name,
+		text: detail,
+		...(secondary ? { secondary } : {}),
+	};
 }
 
 interface StageRowProps {
@@ -145,11 +134,14 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 						</span>
 					) : null}
 					{prefix ? (
-						<span className="shrink-0 text-[11.5px] font-medium text-foreground/75">{prefix}</span>
+						<span className="shrink-0 text-[12px] font-medium text-foreground/75">{prefix}</span>
 					) : null}
-					<ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText>
+					{text ? <ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText> : null}
 					{secondary ? (
-						<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
+						<span
+							title={secondary}
+							className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
+						>
 							{secondary}
 						</span>
 					) : null}
@@ -214,6 +206,9 @@ const StageGroup = memo(function StageGroup({
 	}
 
 	const toolCount = segment.blocks.filter((block) => block.type === "tool_call").length;
+	const errorCount = segment.blocks.filter(
+		(block) => block.type === "tool_call" && (block.status === "error" || block.isError === true),
+	).length;
 	const resolvedMeta =
 		metaLabel ??
 		(toolCount > 0 ? t("messageList.progressGroup.actionCount", { count: toolCount }) : undefined);
@@ -233,6 +228,11 @@ const StageGroup = memo(function StageGroup({
 						{liveTitle ?? segment.summary ?? segment.label ?? fallbackTitle}
 					</ProgressGroup.Title>
 					{resolvedMeta ? <ProgressGroup.Meta>{`· ${resolvedMeta}`}</ProgressGroup.Meta> : null}
+					{errorCount > 0 ? (
+						<span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-1.5 py-px text-[10px] font-medium leading-4 text-amber-400">
+							{t("messageList.processSummary.errorCount", { count: errorCount })}
+						</span>
+					) : null}
 					<ProgressGroup.Chevron />
 				</ProgressGroup.Trigger>
 				<ProgressGroup.Content>

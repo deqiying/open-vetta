@@ -52,57 +52,63 @@ describe("AssistantMessage primitives", () => {
 		expect(onToggle).toHaveBeenCalledOnce();
 	});
 
-	it("renders fold toggle with bold foreground text and without divider", () => {
+	it("renders streaming fold with spinning refresh indicator", () => {
+		const { container } = render(
+			<AssistantMessage.Fold
+				state="streaming"
+				count={2}
+				expanded
+				startedAt={Date.now() - 5_000}
+				onToggle={vi.fn()}
+				labels={labels}
+			/>,
+		);
+		expect(container.querySelector(".icon-\\[solar--refresh-linear\\].animate-spin")).toBeTruthy();
+		expect(container.querySelector(".icon-\\[solar--stars-minimalistic-linear\\]")).toBeNull();
+	});
+
+	it("renders complete fold with green circle-check, icon+count metrics, and error chip without warning icon", () => {
 		const { container } = render(
 			<AssistantMessage.Fold
 				state="complete"
 				count={3}
 				expanded={false}
+				hasError
+				metrics={[
+					{ kind: "duration", icon: "icon-[solar--clock-circle-linear]", value: "1分 33秒", label: "1分 33秒" },
+					{ kind: "tool", icon: "icon-[mdi--wrench-outline]", value: "54", label: "54 个工具" },
+					{ kind: "shell", icon: "icon-[solar--programming-linear]", value: "2", label: "2 条命令" },
+					{ kind: "thinking", icon: "icon-[solar--lightbulb-bolt-linear]", value: "3", label: "含思考" },
+				]}
+				chips={[{ kind: "error", label: "1 项异常" }]}
 				onToggle={vi.fn()}
 				labels={{
 					...labels,
-					expandFold: () => "已完成",
+					expandFold: () => "运行完成",
 				}}
 			/>,
 		);
-		const button = screen.getByRole("button", { name: "已完成" });
-		const labelSpan = button.querySelector("[data-export-toggle-label]");
-		expect(button.className).toContain("text-foreground");
-		expect(button.className).toContain("font-bold");
-		expect(button.className).toContain("text-[14px]");
-		expect(button.className).not.toContain("border-dashed");
-		expect(labelSpan?.className).toContain("linear-gradient");
-		expect(container.querySelector(".h-px")).toBeNull();
-
-		// 展开后不要虚线
-		const { container: expandedContainer } = render(
-			<AssistantMessage.Fold
-				state="complete"
-				count={3}
-				expanded
-				onToggle={vi.fn()}
-				labels={{
-					...labels,
-					collapseFold: () => "已完成",
-				}}
-			/>,
-		);
-		const expandedLabelSpan = expandedContainer.querySelector("[data-export-toggle-label]");
-		expect(expandedLabelSpan?.className).toBe("");
+		const button = screen.getByRole("button", { name: /运行完成/ });
+		expect(button.querySelector(".icon-\\[solar--check-circle-linear\\].text-emerald-400")).toBeTruthy();
+		expect(button.querySelector(".icon-\\[solar--danger-circle-linear\\]")).toBeNull();
+		expect(button.querySelector(".icon-\\[solar--stars-minimalistic-linear\\]")).toBeNull();
+		expect(button.querySelector(".icon-\\[mdi--wrench-outline\\]")).toBeTruthy();
+		expect(button.querySelector(".icon-\\[solar--programming-linear\\]")).toBeTruthy();
+		expect(button.querySelector(".icon-\\[solar--lightbulb-bolt-linear\\]")).toBeTruthy();
+		expect(screen.getByLabelText("54 个工具").textContent).toBe("54");
+		expect(screen.getByLabelText("2 条命令").textContent).toBe("2");
+		expect(screen.getByLabelText("含思考").textContent).toBe("3");
+		expect(screen.getByText("1 项异常")).toBeTruthy();
+		expect(container.querySelector(".h-px")).toBeTruthy();
 	});
 
-	it("renders process container with vertical line and completed indicator", () => {
+	it("renders process container with children and subtle bottom divider", () => {
 		const { container } = render(
 			<AssistantMessage.ProcessContainer completedLabel="完成">
 				<div data-testid="step-item">Step 1</div>
 			</AssistantMessage.ProcessContainer>,
 		);
 		expect(screen.getByTestId("step-item")).toBeTruthy();
-		const endLabel = screen.getByText("完成");
-		expect(endLabel).toBeTruthy();
-		expect(endLabel.className).toContain("font-bold");
-		expect(endLabel.className).not.toContain("linear-gradient");
-		expect(container.querySelector(".bg-border\\/70")).toBeTruthy();
-		expect(container.querySelector(".icon-\\[solar--check-circle-linear\\]")).toBeTruthy();
+		expect(container.firstElementChild?.className).toContain("border-b");
 	});
 });

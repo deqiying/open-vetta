@@ -115,6 +115,15 @@ describe("TodoStatusBarView", () => {
 		view.cleanup();
 	});
 
+	it("caps the trigger width so it does not span the full input bar", () => {
+		const view = render(ITEMS);
+		const trigger = view.trigger();
+		expect(trigger?.className).toContain("max-w-[min(24rem,75%)]");
+		expect(trigger?.className).not.toContain("max-w-full");
+		expect(trigger?.className).not.toContain("w-full");
+		view.cleanup();
+	});
+
 	it("opens a popover listing every item and can jump to the activity panel", () => {
 		const onOpenPanel = vi.fn();
 		const view = render(ITEMS, onOpenPanel);

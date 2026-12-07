@@ -2,7 +2,7 @@ import { AgentMessage } from "../conversation-view";
 
 /**
  * A reply in the active session: its work and text, then copy, time, usage and
- * the next-prompt prediction status, then the cards it produced.
+ * the next-prompt prediction status, then per-turn file changes and plugin cards.
  */
 export function SessionAgentMessage() {
 	return (
@@ -21,6 +21,7 @@ export function SessionAgentMessage() {
 				</AgentMessage.ActionBar>
 				<AgentMessage.PredictingStatus />
 			</AgentMessage.Actions>
+			<AgentMessage.TurnChanges />
 			<AgentMessage.Cards />
 		</AgentMessage.Root>
 	);

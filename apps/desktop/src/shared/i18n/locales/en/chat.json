@@ -1185,6 +1185,7 @@
 		"title": "Thinking"
 	},
 	"toolCall": {
+		"args": "Input",
 		"error": "Error",
 		"meta": "meta",
 		"metaLabel": "Local metadata, UI only, not sent to the model",
