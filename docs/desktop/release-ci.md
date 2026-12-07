@@ -135,7 +135,7 @@ Mac Pre-release 若已创建专用 tag，按本文首节的说明处理。修复
 
 发版流水线不恢复也不保存任何 Actions 缓存，每次直接从源头下载：
 
-- Bun 包由共享安装 action 执行 `bun install --frozen-lockfile`；首次失败先保留本次已下载的内容重试，连续失败才清理 Bun 缓存兜底。
+- Bun 包由共享安装 action 执行 `bun install --frozen-lockfile`；失败重试前会先清理残留的 `node_modules/.bun` 虚拟存储避免半成品包被静默跳过，首次失败保留本次已下载的缓存重新物化，连续失败再清理 Bun 下载缓存兜底。
 - Electron 与 electron-builder 的工具由打包器按需下载。
 - 内置 Node/Python 归档、OCR 与语音模型由 `prepare:desktop-pack` 在打包时下载；运行时归档下载后检查可读性，语音模型保留 SHA-256 校验。
 - Go 工具链由 `actions/setup-go` 安装，关闭其内置的模块缓存。

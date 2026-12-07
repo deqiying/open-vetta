@@ -4,7 +4,9 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, readlink, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { availableParallelism as getAvailableParallelism } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadBuildEnv } from "./load-build-env.mjs";
 import {
 	devSystemPluginsDir,
@@ -14,9 +16,6 @@ import {
 	stageSystemPluginsFromArchives,
 } from "./stage-system-plugins.mjs";
 
-// 在读取 VETTA_TENANT 等构建期变量前，从 .env.<mode>/.env 注入（命令行内联优先）。
-loadBuildEnv();
-
 const desktopAppDir = join(import.meta.dirname, "..");
 const monorepoRoot = join(desktopAppDir, "..", "..");
 const monorepoPackagesDir = join(monorepoRoot, "packages");
@@ -24,9 +23,61 @@ const pluginsDir = dirname(presetsDir);
 const cachePath = join(desktopAppDir, ".desktop-dev", "preset-build-cache.json");
 const ignoredDirectoryNames = new Set(["dist", "node_modules", "release"]);
 
-if (!existsSync(presetsDir)) {
-	console.log(`[build-presets] 无 presets 目录，跳过：${presetsDir}`);
-	process.exit(0);
+export function shouldSkipWorkspaceInstall({
+	ci = process.env.CI,
+	cacheInstallHash,
+	installHash,
+	workspaceNodeModulesReady,
+}) {
+	if (!workspaceNodeModulesReady) return false;
+	if (cacheInstallHash === installHash) return true;
+	// CI 工作流前置已执行冻结安装，不再对已就绪的 node_modules 重复跑第二次 bun install，
+	// 避免 Windows isolated linker 重入导致依赖链异常或额外耗时。
+	return ci === true || ci === "true" || ci === "1";
+}
+
+export function resolvePresetBuildConcurrency({
+	platform = process.platform,
+	availableParallelism = getAvailableParallelism(),
+	envConcurrency = process.env.VETTA_PRESET_BUILD_CONCURRENCY,
+} = {}) {
+	if (envConcurrency !== undefined && envConcurrency !== "") {
+		const parsed = Number.parseInt(String(envConcurrency), 10);
+		if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+	}
+	const safeParallelism = Number.isFinite(availableParallelism) && availableParallelism >= 1 ? availableParallelism : 1;
+	// Windows（尤其是 ARM64 CI）同时拉起十余个 Vite/Rollup/Tailwind 进程容易触发句柄与 NTFS 争用，
+	// 限制并发度既避免解析抖动，也减少构建尾部孤儿进程竞争。
+	const cap = platform === "win32" ? 2 : 4;
+	return Math.max(1, Math.min(cap, safeParallelism));
+}
+
+export async function runPresetBuilds(entries, buildEntry, concurrency = resolvePresetBuildConcurrency()) {
+	if (entries.length === 0) return;
+	const workerCount = Math.max(1, Math.min(concurrency, entries.length));
+	const controller = new AbortController();
+	let nextIndex = 0;
+	let firstError = null;
+
+	const worker = async () => {
+		while (!controller.signal.aborted) {
+			const currentIndex = nextIndex;
+			nextIndex += 1;
+			if (currentIndex >= entries.length) return;
+			try {
+				await buildEntry(entries[currentIndex], controller.signal);
+			} catch (error) {
+				if (firstError === null) {
+					firstError = error;
+					controller.abort();
+				}
+				return;
+			}
+		}
+	};
+
+	await Promise.all(Array.from({ length: workerCount }, () => worker()));
+	if (firstError !== null) throw firstError;
 }
 
 async function readCache() {
@@ -133,124 +184,160 @@ async function hashPlugin(name, toolingHash, siblingWorkspacePackages) {
 	return hash.digest("hex");
 }
 
-function run(command, args, cwd, label) {
-	return new Promise((resolve, reject) => {
+function run(command, args, cwd, label, signal) {
+	return new Promise((resolvePromise, reject) => {
+		if (signal?.aborted) {
+			resolvePromise();
+			return;
+		}
 		console.log(`[build-presets] ${label} …`);
 		const child = spawn(command, args, { cwd, stdio: "inherit" });
-		child.once("error", reject);
-		child.once("exit", (code, signal) => {
-			if (code === 0) {
-				resolve();
+		const onAbort = () => {
+			if (!child.killed) child.kill();
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+		child.once("error", (error) => {
+			signal?.removeEventListener("abort", onAbort);
+			reject(error);
+		});
+		child.once("exit", (code, exitSignal) => {
+			signal?.removeEventListener("abort", onAbort);
+			if (code === 0 || signal?.aborted) {
+				resolvePromise();
 				return;
 			}
-			reject(new Error(`${label}失败（code=${code ?? "null"}, signal=${signal ?? "null"}）`));
+			reject(new Error(`${label}失败（code=${code ?? "null"}, signal=${exitSignal ?? "null"}）`));
 		});
 	});
 }
 
-const allEntries = (await readdir(presetsDir, { withFileTypes: true }))
-	.filter((entry) => entry.isDirectory() && existsSync(join(presetsDir, entry.name, "package.json")))
-	.map((entry) => entry.name)
-	.sort();
+async function main() {
+	// 在读取 VETTA_TENANT 等构建期变量前，从 .env.<mode>/.env 注入（命令行内联优先）。
+	loadBuildEnv();
 
-if (allEntries.length === 0) {
-	console.log("[build-presets] presets 目录为空，跳过");
-	process.exit(0);
-}
+	if (!existsSync(presetsDir)) {
+		console.log(`[build-presets] 无 presets 目录，跳过：${presetsDir}`);
+		return;
+	}
 
-// 按 profile + 租户筛选要构建/staging 的插件。
-const selection = resolveSystemPluginSelection();
-const entries = selection.pluginIds
-	? allEntries.filter((name) => selection.pluginIds.has(name))
-	: allEntries;
-console.log(
-	`[build-presets] profile=${selection.profile ?? "(未配置)"}，租户=${selection.name ?? "(未配置)"}，构建 ${entries.length}/${allEntries.length} 个插件：${entries.join(", ") || "(无)"}`,
-);
+	const allEntries = (await readdir(presetsDir, { withFileTypes: true }))
+		.filter((entry) => entry.isDirectory() && existsSync(join(presetsDir, entry.name, "package.json")))
+		.map((entry) => entry.name)
+		.sort();
 
-if (entries.length === 0) {
-	console.log("[build-presets] 当前租户无匹配插件，跳过");
-	process.exit(0);
-}
+	if (allEntries.length === 0) {
+		console.log("[build-presets] presets 目录为空，跳过");
+		return;
+	}
 
+	// 按 profile + 租户筛选要构建/staging 的插件。
+	const selection = resolveSystemPluginSelection();
+	const entries = selection.pluginIds
+		? allEntries.filter((name) => selection.pluginIds.has(name))
+		: allEntries;
+	console.log(
+		`[build-presets] profile=${selection.profile ?? "(未配置)"}，租户=${selection.name ?? "(未配置)"}，构建 ${entries.length}/${allEntries.length} 个插件：${entries.join(", ") || "(无)"}`,
+	);
 
-const cache = await readCache();
-const installHash = await hashFiles([join(monorepoRoot, "package.json"), join(monorepoRoot, "bun.lock")]);
-const workspaceNodeModulesDirs = [
-	join(monorepoRoot, "node_modules"),
-	...["plugin-sdk", "plugin-vite", "plugin-cli"].map((name) => join(pluginsDir, name, "node_modules")),
-	...entries.map((name) => join(presetsDir, name, "node_modules")),
-];
-if (cache.installHash === installHash && workspaceNodeModulesDirs.every((dir) => existsSync(dir))) {
-	console.log("[build-presets] 跳过根 workspace 依赖安装（无变更）");
-} else {
-	await run("bun", ["install", "--frozen-lockfile"], monorepoRoot, "安装根 workspace 依赖");
-	cache.installHash = installHash;
+	if (entries.length === 0) {
+		console.log("[build-presets] 当前租户无匹配插件，跳过");
+		return;
+	}
+
+	const cache = await readCache();
+	const installHash = await hashFiles([join(monorepoRoot, "package.json"), join(monorepoRoot, "bun.lock")]);
+	const workspaceNodeModulesDirs = [
+		join(monorepoRoot, "node_modules"),
+		...["plugin-sdk", "plugin-vite", "plugin-cli"].map((name) => join(pluginsDir, name, "node_modules")),
+		...entries.map((name) => join(presetsDir, name, "node_modules")),
+	];
+	const workspaceNodeModulesReady = workspaceNodeModulesDirs.every((dir) => existsSync(dir));
+	if (
+		shouldSkipWorkspaceInstall({
+			cacheInstallHash: cache.installHash,
+			installHash,
+			workspaceNodeModulesReady,
+		})
+	) {
+		const reason = cache.installHash === installHash ? "无变更" : "CI 已完成依赖安装";
+		console.log(`[build-presets] 跳过根 workspace 依赖安装（${reason}）`);
+	} else {
+		await run("bun", ["install", "--frozen-lockfile"], monorepoRoot, "安装根 workspace 依赖");
+		cache.installHash = installHash;
+		await writeCache(cache);
+	}
+
+	if (process.env.VETTA_SKIP_PLUGIN_TOOLING_BUILD === "1") {
+		console.log("[build-presets] 插件工具包已由 workspace 前置构建完成，跳过");
+	} else {
+		for (const name of ["plugin-sdk", "plugin-vite", "plugin-cli"]) {
+			await run("bun", ["run", "build"], join(pluginsDir, name), `构建插件工具包 ${name}`);
+		}
+	}
+
+	// 工具包构建完才能内置：工作台不再自带手册副本，改为内置 plugin-cli 的单文件产物，
+	// 由它的 `docs` 命令去解析被编辑工程自己的 node_modules 里那份手册——版本因此与工程
+	// 实际编译的 SDK 一致。内置结果参与下方 hashDirectory，CLI 变更会触发 rebuild。
+	const pluginWorkbenchDir = join(presetsDir, "plugin-workbench");
+	const pluginWorkbenchBundleScript = join(pluginWorkbenchDir, "scripts", "bundle-cli.mjs");
+	if (entries.includes("plugin-workbench") && existsSync(pluginWorkbenchBundleScript)) {
+		await run(
+			process.execPath,
+			[pluginWorkbenchBundleScript],
+			pluginWorkbenchDir,
+			"内置 plugin-cli 到 plugin-workbench (agent/cli)",
+		);
+	}
+
+	const toolingHash = createHash("sha256");
+	for (const name of ["plugin-sdk", "plugin-vite", "plugin-cli"]) {
+		toolingHash.update(name);
+		await hashDirectory(toolingHash, join(pluginsDir, name, "dist"));
+	}
+	const sharedBuildHash = toolingHash.digest("hex");
+	const siblingWorkspacePackages = await discoverSiblingWorkspacePackages();
+	const nextPresetHashes = {};
+	const changedEntries = [];
+
+	for (const name of entries) {
+		const hash = await hashPlugin(name, sharedBuildHash, siblingWorkspacePackages);
+		nextPresetHashes[name] = hash;
+		const manifest = JSON.parse(await readFile(join(presetsDir, name, "plugin.json"), "utf8"));
+		const archivePath = join(presetsDir, name, "release", `${manifest.id}-${manifest.version}.vettapkg`);
+		if (cache.presets?.[name] !== hash || !existsSync(archivePath)) {
+			changedEntries.push(name);
+		} else {
+			console.log(`[build-presets] 跳过 ${name}（无变更）`);
+		}
+	}
+
+	await runPresetBuilds(
+		changedEntries,
+		(name, signal) => run("bun", ["run", "build"], join(presetsDir, name), `构建 ${name}`, signal),
+		resolvePresetBuildConcurrency(),
+	);
+
+	const pluginsToStage = new Set(changedEntries);
+	for (const name of entries) {
+		if (!isSystemPluginStaged(devSystemPluginsDir, name)) {
+			pluginsToStage.add(name);
+		}
+	}
+
+	stageSystemPluginsFromArchives(devSystemPluginsDir, "build-presets", {
+		pluginIds: pluginsToStage,
+		keepPluginIds: entries,
+		preserveTarget: true,
+	});
+
+	// 仅更新本租户插件的缓存哈希，保留其他租户已缓存的条目，避免切换租户时全量重建。
+	cache.presets = { ...cache.presets, ...nextPresetHashes };
 	await writeCache(cache);
 }
 
-if (process.env.VETTA_SKIP_PLUGIN_TOOLING_BUILD === "1") {
-	console.log("[build-presets] 插件工具包已由 workspace 前置构建完成，跳过");
-} else {
-	for (const name of ["plugin-sdk", "plugin-vite", "plugin-cli"]) {
-		await run("bun", ["run", "build"], join(pluginsDir, name), `构建插件工具包 ${name}`);
-	}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	main().catch((error) => {
+		console.error(error);
+		process.exitCode = 1;
+	});
 }
-
-// 工具包构建完才能内置：工作台不再自带手册副本，改为内置 plugin-cli 的单文件产物，
-// 由它的 `docs` 命令去解析被编辑工程自己的 node_modules 里那份手册——版本因此与工程
-// 实际编译的 SDK 一致。内置结果参与下方 hashDirectory，CLI 变更会触发 rebuild。
-const pluginWorkbenchDir = join(presetsDir, "plugin-workbench");
-const pluginWorkbenchBundleScript = join(pluginWorkbenchDir, "scripts", "bundle-cli.mjs");
-if (entries.includes("plugin-workbench") && existsSync(pluginWorkbenchBundleScript)) {
-	await run(
-		process.execPath,
-		[pluginWorkbenchBundleScript],
-		pluginWorkbenchDir,
-		"内置 plugin-cli 到 plugin-workbench (agent/cli)",
-	);
-}
-
-const toolingHash = createHash("sha256");
-for (const name of ["plugin-sdk", "plugin-vite", "plugin-cli"]) {
-	toolingHash.update(name);
-	await hashDirectory(toolingHash, join(pluginsDir, name, "dist"));
-}
-const sharedBuildHash = toolingHash.digest("hex");
-const siblingWorkspacePackages = await discoverSiblingWorkspacePackages();
-const nextPresetHashes = {};
-const changedEntries = [];
-
-for (const name of entries) {
-	const hash = await hashPlugin(name, sharedBuildHash, siblingWorkspacePackages);
-	nextPresetHashes[name] = hash;
-	const manifest = JSON.parse(await readFile(join(presetsDir, name, "plugin.json"), "utf8"));
-	const archivePath = join(presetsDir, name, "release", `${manifest.id}-${manifest.version}.vettapkg`);
-	if (cache.presets?.[name] !== hash || !existsSync(archivePath)) {
-		changedEntries.push(name);
-	} else {
-		console.log(`[build-presets] 跳过 ${name}（无变更）`);
-	}
-}
-
-await Promise.all(
-	changedEntries.map((name) =>
-		run("bun", ["run", "build"], join(presetsDir, name), `构建 ${name}`),
-	),
-);
-
-const pluginsToStage = new Set(changedEntries);
-for (const name of entries) {
-	if (!isSystemPluginStaged(devSystemPluginsDir, name)) {
-		pluginsToStage.add(name);
-	}
-}
-
-stageSystemPluginsFromArchives(devSystemPluginsDir, "build-presets", {
-	pluginIds: pluginsToStage,
-	keepPluginIds: entries,
-	preserveTarget: true,
-});
-
-// 仅更新本租户插件的缓存哈希，保留其他租户已缓存的条目，避免切换租户时全量重建。
-cache.presets = { ...cache.presets, ...nextPresetHashes };
-await writeCache(cache);

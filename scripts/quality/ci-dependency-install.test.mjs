@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installCiDependencies } from "./install-ci-dependencies.mjs";
@@ -43,12 +44,17 @@ describe("CI dependency installation", () => {
 	it("reuses completed downloads when a transient frozen install fails", async () => {
 		const commands = [];
 		const delays = [];
+		const cleanedPaths = [];
 		const exitCodes = [1, 0];
 
 		await installCiDependencies({
+			cwd: "/repo",
 			runCommand: async (command, args) => {
 				commands.push([command, ...args]);
 				return exitCodes.shift();
+			},
+			cleanVirtualStore: async (virtualStoreDir) => {
+				cleanedPaths.push(virtualStoreDir);
 			},
 			delay: async (milliseconds) => delays.push(milliseconds),
 			log: () => undefined,
@@ -58,17 +64,51 @@ describe("CI dependency installation", () => {
 			["bun", "install", "--frozen-lockfile"],
 			["bun", "install", "--frozen-lockfile"],
 		]);
+		expect(cleanedPaths).toEqual([join("/repo", "node_modules", ".bun")]);
 		expect(delays).toEqual([2_000]);
+	});
+
+	it("removes a partially materialized node_modules/.bun store before retrying", async () => {
+		const workspaceDir = mkdtempSync(join(tmpdir(), "vetta-ci-install-"));
+		const partialPackageDir = join(workspaceDir, "node_modules", ".bun", "regex@6.1.0", "node_modules", "regex");
+		mkdirSync(partialPackageDir, { recursive: true });
+		writeFileSync(join(partialPackageDir, "package.json"), JSON.stringify({ name: "regex" }));
+
+		let storeExistedOnRetry = true;
+		const exitCodes = [1, 0];
+		try {
+			await installCiDependencies({
+				cwd: workspaceDir,
+				runCommand: async () => {
+					const code = exitCodes.shift();
+					if (code === 0) {
+						storeExistedOnRetry = existsSync(join(workspaceDir, "node_modules", ".bun"));
+					}
+					return code;
+				},
+				delay: async () => undefined,
+				log: () => undefined,
+			});
+
+			expect(storeExistedOnRetry).toBe(false);
+		} finally {
+			rmSync(workspaceDir, { recursive: true, force: true });
+		}
 	});
 
 	it("fails after three install attempts while allowing cache cleanup failures", async () => {
 		const commands = [];
+		const cleanedPaths = [];
 
 		await expect(
 			installCiDependencies({
+				cwd: "/repo",
 				runCommand: async (command, args) => {
 					commands.push([command, ...args]);
 					return 1;
+				},
+				cleanVirtualStore: async (virtualStoreDir) => {
+					cleanedPaths.push(virtualStoreDir);
 				},
 				delay: async () => undefined,
 				log: () => undefined,
@@ -76,6 +116,7 @@ describe("CI dependency installation", () => {
 		).rejects.toThrow("failed after 3 attempts");
 
 		expect(commands.filter(([, operation]) => operation === "install")).toHaveLength(3);
+		expect(cleanedPaths).toEqual([join("/repo", "node_modules", ".bun"), join("/repo", "node_modules", ".bun")]);
 		expect(commands).toEqual([
 			["bun", "install", "--frozen-lockfile"],
 			["bun", "install", "--frozen-lockfile"],
