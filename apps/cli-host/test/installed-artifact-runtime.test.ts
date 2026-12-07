@@ -250,12 +250,23 @@ describe("installed standalone CLI artifact", () => {
 		let workspaceFilePath = "";
 		providerServer = await startOpenAiResponsesTestServer((request) => {
 			if (request.rawBody.includes(MCP_PROMPT)) {
-				return request.rawBody.includes(MCP_RESULT)
-					? { kind: "events", events: textResponseEvents("MCP completed after restart.") }
-					: {
-							kind: "events",
-							events: toolCallResponseEvents(MCP_TOOL_NAME, { value: "restart" }, { callId: "call_mcp" }),
-						};
+				if (request.rawBody.includes(MCP_RESULT)) {
+					return { kind: "events", events: textResponseEvents("MCP completed after restart.") };
+				}
+				if (readToolDescription(request.body.tools, MCP_TOOL_NAME) === "") {
+					return {
+						kind: "events",
+						events: toolCallResponseEvents(
+							"tool_search",
+							{ query: `select:${MCP_TOOL_NAME}` },
+							{ callId: "call_mcp_search" },
+						),
+					};
+				}
+				return {
+					kind: "events",
+					events: toolCallResponseEvents(MCP_TOOL_NAME, { value: "restart" }, { callId: "call_mcp" }),
+				};
 			}
 			if (request.rawBody.includes(READ_PROMPT)) {
 				return request.rawBody.includes(FILE_CONTENT)
@@ -327,10 +338,20 @@ describe("installed standalone CLI artifact", () => {
 			message: `${MCP_PROMPT}: call the installed canary with restart`,
 		});
 		await activeProcess.waitFor((frame) => frame.type === "agent_end", secondTurnMark, 30_000);
-		expect(providerServer.requests).toHaveLength(4);
-		expect(readToolDescription(providerServer.requests[2]?.body.tools, MCP_TOOL_NAME)).toBe(MCP_DESCRIPTION);
+		expect(providerServer.requests).toHaveLength(5);
+		expect(readToolDescription(providerServer.requests[2]?.body.tools, MCP_TOOL_NAME)).toBe("");
+		expect(providerServer.requests[2]?.rawBody).toContain(MCP_TOOL_NAME);
 		expect(providerServer.requests[2]?.rawBody).toContain(SKILL_MARKER);
-		expect(JSON.stringify(providerServer.requests[3]?.body.input)).toContain(MCP_RESULT);
+		expect(readToolDescription(providerServer.requests[3]?.body.tools, MCP_TOOL_NAME)).toBe(MCP_DESCRIPTION);
+		expect(JSON.stringify(providerServer.requests[4]?.body.input)).toContain(MCP_RESULT);
+		expect(
+			activeProcess
+				.framesSince(secondTurnMark)
+				.some(
+					(frame) =>
+						frame.type === "tool_execution_end" && frame.toolName === "tool_search" && frame.isError !== true,
+				),
+		).toBe(true);
 		expect(
 			activeProcess
 				.framesSince(secondTurnMark)
@@ -647,10 +668,29 @@ describe("installed standalone CLI artifact", () => {
 	it("applies runtime Skill and MCP changes without rebuilding the installed session", async () => {
 		await expectStandaloneArtifact(artifact);
 
-		providerServer = await startOpenAiResponsesTestServer((_request, index) => ({
-			kind: "events",
-			events: textResponseEvents(`Installed dynamic capability turn ${index}.`),
-		}));
+		let requestedDynamicMcpLoad = false;
+		providerServer = await startOpenAiResponsesTestServer((request, index) => {
+			if (
+				!requestedDynamicMcpLoad &&
+				request.rawBody.includes("Observe added MCP capability") &&
+				readToolDescription(request.body.tools, MCP_TOOL_NAME) === "" &&
+				request.rawBody.includes(MCP_TOOL_NAME)
+			) {
+				requestedDynamicMcpLoad = true;
+				return {
+					kind: "events",
+					events: toolCallResponseEvents(
+						"tool_search",
+						{ query: `select:${MCP_TOOL_NAME}` },
+						{ callId: "call_dynamic_mcp_search" },
+					),
+				};
+			}
+			return {
+				kind: "events",
+				events: textResponseEvents(`Installed dynamic capability turn ${index}.`),
+			};
+		});
 		fixture = await createAgentRpcFixture({ baseUrl: providerServer.baseUrl });
 		const isolatedEnv = createIsolatedArtifactEnv(fixture);
 		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv);
@@ -681,9 +721,13 @@ describe("installed standalone CLI artifact", () => {
 
 		const dynamicMcpPidPath = join(fixture.root, "installed-dynamic-mcp.pid");
 		await writeInstalledMcpServer(fixture, dynamicMcpPidPath);
+		const mcpAddedTurnStart = providerServer.requests.length;
 		await promptInstalledTurn(activeProcess, "installed-dynamic-mcp-added", "Observe added MCP capability");
 		await waitForRpcProcessPid(activeProcess, dynamicMcpPidPath);
+		const mcpDeferredRequest = providerServer.requests[mcpAddedTurnStart];
 		const mcpAddedRequest = providerServer.requests.at(-1);
+		expect(readToolDescription(mcpDeferredRequest?.body.tools, MCP_TOOL_NAME)).toBe("");
+		expect(mcpDeferredRequest?.rawBody).toContain(MCP_TOOL_NAME);
 		expect(readToolDescription(mcpAddedRequest?.body.tools, MCP_TOOL_NAME)).toBe(MCP_DESCRIPTION);
 
 		await Promise.all([
