@@ -14,7 +14,10 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(scriptDir, "..", "..");
-const vitestEntry = join(repoRoot, "node_modules", "vitest", "vitest.mjs");
+// 优先使用当前目录自身的 vitest，使独立依赖目录（如 apps/remote-relay）无需安装根 node_modules 也可运行测试。
+const localVitestEntry = join(process.cwd(), "node_modules", "vitest", "vitest.mjs");
+const rootVitestEntry = join(repoRoot, "node_modules", "vitest", "vitest.mjs");
+const vitestEntry = existsSync(localVitestEntry) ? localVitestEntry : rootVitestEntry;
 const minimumNodeMajor = 20;
 
 function versionOf(command) {

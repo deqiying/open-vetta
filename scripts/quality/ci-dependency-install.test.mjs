@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installCiDependencies } from "./install-ci-dependencies.mjs";
 
@@ -39,6 +39,35 @@ describe("CI dependency installation", () => {
 
 	it("runs the shared cross-platform installer from the composite action", () => {
 		expect(installAction).toContain("run: node scripts/quality/install-ci-dependencies.mjs");
+		expect(installAction).toContain("working-directory:");
+		expect(installAction).toContain("CI_INSTALL_WORKING_DIRECTORY: $" + "{{ inputs.working-directory }}");
+	});
+
+	it("supports installing an isolated package directory through CI_INSTALL_WORKING_DIRECTORY", async () => {
+		const calls = [];
+		const cleanedPaths = [];
+		const exitCodes = [1, 0];
+
+		await installCiDependencies({
+			baseCwd: "/repo",
+			env: { CI_INSTALL_WORKING_DIRECTORY: "apps/remote-relay" },
+			runCommand: async (command, args, cwd) => {
+				calls.push({ command, args, cwd });
+				return exitCodes.shift();
+			},
+			cleanVirtualStore: async (virtualStoreDir) => {
+				cleanedPaths.push(virtualStoreDir);
+			},
+			delay: async () => undefined,
+			log: () => undefined,
+		});
+
+		const expectedDir = resolve("/repo", "apps/remote-relay");
+		expect(calls).toEqual([
+			{ command: "bun", args: ["install", "--frozen-lockfile"], cwd: expectedDir },
+			{ command: "bun", args: ["install", "--frozen-lockfile"], cwd: expectedDir },
+		]);
+		expect(cleanedPaths).toEqual([join(expectedDir, "node_modules", ".bun")]);
 	});
 
 	it("reuses completed downloads when a transient frozen install fails", async () => {

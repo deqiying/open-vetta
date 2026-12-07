@@ -868,9 +868,7 @@ describe("affected package selection", () => {
 				"@vetta/toolkit",
 			]),
 		);
-		expect(dependencies).not.toEqual(
-			expect.arrayContaining(["@vetta/desktop", "@vetta/docs-site", "@vetta/remote-relay"]),
-		);
+		expect(dependencies).not.toEqual(expect.arrayContaining(["@vetta/desktop", "@vetta/docs-site"]));
 	});
 });
 
@@ -880,6 +878,7 @@ describe("CI unit test coverage", () => {
 	const kotlinWorkflow = readFileSync(join(repoRoot, ".github/workflows/kotlin.yml"), "utf8");
 	const appleWorkflow = readFileSync(join(repoRoot, ".github/workflows/mobile-apple.yml"), "utf8");
 	const docsWorkflow = readFileSync(join(repoRoot, ".github/workflows/docs-site.yml"), "utf8");
+	const remoteRelayWorkflow = readFileSync(join(repoRoot, ".github/workflows/remote-relay.yml"), "utf8");
 	const desktopPackagedWorkflow = readFileSync(join(repoRoot, ".github/workflows/desktop-packaged.yml"), "utf8");
 	const precommit = readFileSync(join(repoRoot, "scripts/quality/precommit.mjs"), "utf8");
 	const rootManifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
@@ -948,8 +947,19 @@ describe("CI unit test coverage", () => {
 		expect(appleWorkflow).toContain("xcodebuild build");
 	});
 
+	it("verifies the standalone remote relay Worker without coupling root workspaces to workerd", () => {
+		expect(rootManifest.workspaces).not.toContain("apps/remote-relay");
+		expect(remoteRelayWorkflow).toContain('      - "apps/remote-relay/**"');
+		expect(remoteRelayWorkflow).toContain('      - "packages/remote-control/**"');
+		expect(remoteRelayWorkflow).toContain('      - "packages/remote-desktop/**"');
+		expect(remoteRelayWorkflow).toContain("uses: ./.github/actions/install-bun-dependencies");
+		expect(remoteRelayWorkflow).toContain("working-directory: apps/remote-relay");
+		expect(remoteRelayWorkflow).toContain("run: bun run typecheck");
+		expect(remoteRelayWorkflow).toContain("run: bun run test");
+	});
+
 	it("limits path-filtered app checks to branch pushes", () => {
-		for (const appWorkflow of [imGatewayWorkflow, kotlinWorkflow, appleWorkflow]) {
+		for (const appWorkflow of [imGatewayWorkflow, kotlinWorkflow, appleWorkflow, remoteRelayWorkflow]) {
 			expect(appWorkflow).toMatch(/push:\r?\n {4}branches:\r?\n {6}- "\*\*"\r?\n {4}paths:/);
 		}
 	});
