@@ -108,6 +108,7 @@ function ToolCallContent({
 				startedAt={block.startedAt}
 				durationMs={block.durationMs}
 				phases={block.phases}
+				runInBackground={block.args.run_in_background === true}
 				backgroundTask={backgroundTask}
 			/>
 		);

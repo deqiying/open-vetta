@@ -53,6 +53,70 @@ function foldChipClassName(kind: AssistantMessageFoldChip["kind"]): string {
 	}
 }
 
+export interface ProcessSummaryMetricsProps {
+	readonly metrics: readonly AssistantMessageFoldMetric[];
+	readonly size?: "default" | "compact";
+	readonly className?: string;
+}
+
+/** 过程摘要指标行（图标 + 数字）：总过程与子过程共用同一视觉与无障碍口径。 */
+export function ProcessSummaryMetrics({
+	metrics,
+	size = "default",
+	className,
+}: ProcessSummaryMetricsProps): JSX.Element | null {
+	if (metrics.length === 0) return null;
+	const isCompact = size === "compact";
+	return (
+		<span
+			className={`${
+				isCompact
+					? "flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground/60"
+					: "flex min-w-0 items-center gap-2.5 overflow-hidden text-[12px] tabular-nums text-muted-foreground/75"
+			}${className ? ` ${className}` : ""}`}
+		>
+			{metrics.map((metric) => (
+				<span
+					key={metric.kind}
+					title={metric.label}
+					aria-label={metric.label}
+					className="inline-flex shrink-0 items-center gap-1"
+				>
+					<span
+						aria-hidden="true"
+						className={`${metric.icon} shrink-0 ${
+							isCompact ? "h-3 w-3 text-muted-foreground/55" : "h-3.5 w-3.5 text-muted-foreground/65"
+						}`}
+					/>
+					{metric.value ? <span>{metric.value}</span> : null}
+				</span>
+			))}
+		</span>
+	);
+}
+
+export interface ProcessSummaryChipsProps {
+	readonly chips: readonly AssistantMessageFoldChip[];
+	readonly className?: string;
+}
+
+/** 过程摘要能力/异常胶囊（异常、技能、MCP、+N）：总过程与子过程共用。 */
+export function ProcessSummaryChips({ chips, className }: ProcessSummaryChipsProps): JSX.Element | null {
+	if (chips.length === 0) return null;
+	return (
+		<span className={`flex shrink-0 items-center gap-1${className ? ` ${className}` : ""}`}>
+			{chips.map((chip, index) => (
+				<span
+					key={`${chip.kind}-${index}-${chip.label}`}
+					className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-medium leading-4 ${foldChipClassName(chip.kind)}`}
+				>
+					{chip.label}
+				</span>
+			))}
+		</span>
+	);
+}
+
 function useElapsedSeconds(startedAt: number | undefined, active: boolean): number {
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -139,19 +203,7 @@ export function AssistantMessageFold({
 					{primaryLabel}
 				</span>
 				{hasMetrics ? (
-					<span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-[12px] tabular-nums text-muted-foreground/75">
-						{metrics!.map((metric) => (
-							<span
-								key={metric.kind}
-								title={metric.label}
-								aria-label={metric.label}
-								className="inline-flex shrink-0 items-center gap-1"
-							>
-								<span aria-hidden="true" className={`${metric.icon} h-3.5 w-3.5 shrink-0 text-muted-foreground/65`} />
-								{metric.value ? <span>{metric.value}</span> : null}
-							</span>
-						))}
-					</span>
+					<ProcessSummaryMetrics metrics={metrics!} />
 				) : hasSummary ? (
 					<span className="min-w-0 truncate text-[12px] tabular-nums text-muted-foreground/75">
 						{summaryParts!.map((part, index) => (
@@ -162,18 +214,7 @@ export function AssistantMessageFold({
 						))}
 					</span>
 				) : null}
-				{hasChips ? (
-					<span className="flex shrink-0 items-center gap-1">
-						{chips!.map((chip, index) => (
-							<span
-								key={`${chip.kind}-${index}-${chip.label}`}
-								className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-medium leading-4 ${foldChipClassName(chip.kind)}`}
-							>
-								{chip.label}
-							</span>
-						))}
-					</span>
-				) : null}
+				{hasChips ? <ProcessSummaryChips chips={chips!} /> : null}
 				<span
 					aria-hidden="true"
 					className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/45 transition-transform duration-200 group-hover:text-muted-foreground/80 ${expanded ? "rotate-90" : ""}`}

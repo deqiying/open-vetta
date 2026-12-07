@@ -5,6 +5,7 @@ import {
 	pluginAgentToolLabelsAtom,
 	pluginI18nByIdAtom,
 } from "@shared/store/atoms";
+import { ProcessSummaryChips, ProcessSummaryMetrics } from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { SegmentShell } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
 import { useAtomValue } from "jotai";
@@ -30,7 +31,7 @@ import {
 import { ToolPathTooltip } from "../blocks/tool-views/shared/ToolPathTooltip";
 import { ContentRenderer } from "./ContentRendering";
 import { useExpansion } from "./expansionStore";
-import { buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
+import { buildProcessSummaryView, buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
 import type { GroupBlock, ProgressGroupSegment, WorkSegment } from "./progressGroupModel";
 import { isProgressGroupDone } from "./progressGroupModel";
 import { ToolCallPresentation } from "./ToolCallPresentation";
@@ -193,7 +194,6 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 interface StageGroupProps {
 	segment: ProgressGroupSegment;
 	fallbackTitle: string;
-	metaLabel?: string;
 	exportMode: boolean;
 	isLiveActivity: boolean;
 	isStreamingMessage: boolean;
@@ -203,7 +203,6 @@ interface StageGroupProps {
 const StageGroup = memo(function StageGroup({
 	segment,
 	fallbackTitle,
-	metaLabel,
 	exportMode,
 	isLiveActivity,
 	isStreamingMessage,
@@ -233,13 +232,16 @@ const StageGroup = memo(function StageGroup({
 		liveTitle = phase || description || toolLabel(activity.block, true).name;
 	}
 
-	const toolCount = segment.blocks.filter((block) => block.type === "tool_call").length;
-	const errorCount = segment.blocks.filter(
-		(block) => block.type === "tool_call" && (block.status === "error" || block.isError === true),
-	).length;
-	const resolvedMeta =
-		metaLabel ??
-		(toolCount > 0 ? t("messageList.progressGroup.actionCount", { count: toolCount }) : undefined);
+	const summaryStats = summarizeProcessBlocks(segment.blocks, { showThinking: preferences.showThinking });
+	const summaryView = buildProcessSummaryView(summaryStats, {
+		toolCount: (count) => t("messageList.processSummary.toolCount", { count }),
+		shellCount: (count) => t("messageList.processSummary.shellCount", { count }),
+		hasThinking: t("messageList.processSummary.hasThinking"),
+		errorCount: (count) => t("messageList.processSummary.errorCount", { count }),
+		skillChip: (name) => t("messageList.processSummary.skillChip", { name }),
+		mcpChip: (server) => t("messageList.processSummary.mcpChip", { server }),
+		moreChip: (count) => t("messageList.processSummary.moreChip", { count }),
+	});
 
 	return (
 		<ProgressGroup.Root
@@ -255,12 +257,10 @@ const StageGroup = memo(function StageGroup({
 					<ProgressGroup.Title>
 						{liveTitle ?? segment.summary ?? segment.label ?? fallbackTitle}
 					</ProgressGroup.Title>
-					{resolvedMeta ? <ProgressGroup.Meta>{`· ${resolvedMeta}`}</ProgressGroup.Meta> : null}
-					{errorCount > 0 ? (
-						<span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-1.5 py-px text-[10px] font-medium leading-4 text-amber-400">
-							{t("messageList.processSummary.errorCount", { count: errorCount })}
-						</span>
+					{summaryView.metrics.length > 0 ? (
+						<ProcessSummaryMetrics metrics={summaryView.metrics} size="compact" className="ml-1" />
 					) : null}
+					{summaryView.chips.length > 0 ? <ProcessSummaryChips chips={summaryView.chips} /> : null}
 					<ProgressGroup.Chevron />
 				</ProgressGroup.Trigger>
 				<ProgressGroup.Content>
@@ -408,11 +408,6 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 					blocks,
 				}}
 				fallbackTitle={semanticTitle}
-				metaLabel={
-					toolBlocks.length > 0
-						? t("messageList.progressGroup.actionCount", { count: toolBlocks.length })
-						: undefined
-				}
 				exportMode={exportMode}
 				isLiveActivity={isLiveActivity}
 				isStreamingMessage={isStreamingMessage}

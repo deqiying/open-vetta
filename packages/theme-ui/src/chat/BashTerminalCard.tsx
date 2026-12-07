@@ -212,16 +212,14 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 
 	const outputTitle = labels.outputTitle ?? "Output";
 	const linesLabel = labels.linesCount ? labels.linesCount(lineCount) : `${lineCount} lines`;
-	const expandLabel = labels.expand ?? "Expand";
-	const collapseLabel = labels.collapse ?? "Collapse";
 	const expandFullLabel = labels.expandOutput
 		? labels.expandOutput(lineCount)
 		: `Show full output (${lineCount} lines)`;
 	const collapseFullLabel = labels.collapseOutput ?? "Collapse output";
+	const showFull = !isLong || expanded;
 
 	const previewText = (() => {
-		if (expanded) return result;
-		if (!isLong) return "";
+		if (showFull) return result;
 		if (failed) {
 			const tail = lines.slice(-OUTPUT_ERROR_TAIL_LINES).join("\n");
 			return lineCount > OUTPUT_ERROR_TAIL_LINES ? `…\n${tail}` : tail;
@@ -242,23 +240,10 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 						{labels.outputErrorBadge}
 					</span>
 				) : null}
-				<div className="ml-auto flex shrink-0 items-center gap-1">
-					{children}
-					<button
-						type="button"
-						onClick={() => setExpanded((value) => !value)}
-						aria-expanded={expanded}
-						className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-muted/60 hover:text-foreground"
-					>
-						<span
-							className={`icon-[solar--alt-arrow-down-linear] h-3 w-3 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
-						/>
-						<span>{expanded ? collapseLabel : expandLabel}</span>
-					</button>
-				</div>
+				{children ? <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div> : null}
 			</div>
-			{expanded ? (
-				<div className="max-h-[320px] overflow-auto border-t border-border/30 px-3 py-2 font-mono text-[12px] leading-[1.55]">
+			{showFull ? (
+				<div className="max-h-[360px] overflow-auto border-t border-border/30 px-3 py-2 font-mono text-[12px] leading-[1.55]">
 					<pre
 						className={`m-0 min-w-0 whitespace-pre-wrap break-words ${
 							failed ? "text-destructive/85" : "text-foreground/75"
@@ -267,7 +252,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 						{result}
 					</pre>
 				</div>
-			) : previewText ? (
+			) : (
 				<div className="border-t border-border/30 bg-muted/10 px-3 py-1.5 font-mono text-[11.5px] leading-[1.5]">
 					<pre
 						className={`m-0 min-w-0 whitespace-pre-wrap break-words ${
@@ -276,27 +261,20 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 					>
 						{previewText}
 					</pre>
-					<div className="mt-1 flex justify-center">
-						<button
-							type="button"
-							onClick={() => setExpanded(true)}
-							className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
-						>
-							<span className="icon-[solar--alt-arrow-down-linear] h-3 w-3" />
-							<span>{expandFullLabel}</span>
-						</button>
-					</div>
 				</div>
-			) : null}
-			{expanded && isLong ? (
+			)}
+			{isLong ? (
 				<div className="flex justify-center border-t border-border/30 bg-muted/15 px-2 py-0.5">
 					<button
 						type="button"
-						onClick={() => setExpanded(false)}
+						onClick={() => setExpanded((value) => !value)}
+						aria-expanded={expanded}
 						className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
 					>
-						<span className="icon-[solar--alt-arrow-up-linear] h-3 w-3" />
-						<span>{collapseFullLabel}</span>
+						<span
+							className={`icon-[solar--alt-arrow-down-linear] h-3 w-3 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+						/>
+						<span>{expanded ? collapseFullLabel : expandFullLabel}</span>
 					</button>
 				</div>
 			) : null}

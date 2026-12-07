@@ -36,6 +36,8 @@ export type {
 	AssistantMessageFoldChip,
 	AssistantMessageFoldLabels,
 	AssistantMessageFoldMetric,
+	ProcessSummaryChipsProps,
+	ProcessSummaryMetricsProps,
 } from "./AssistantMessageView";
 export {
 	AssistantMessage,
@@ -43,6 +45,8 @@ export {
 	AssistantMessagePredictingStatus,
 	AssistantMessageProcessContainer,
 	AssistantMessageStreamingStatus,
+	ProcessSummaryChips,
+	ProcessSummaryMetrics,
 	StreamingIndicator,
 } from "./AssistantMessageView";
 export type {

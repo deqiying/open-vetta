@@ -16,9 +16,13 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.progressGroup.actionCount") return `${values?.count} 次操作`;
 			if (key === "messageList.progressGroup.thinking") return "正在思考";
 			if (key === "messageList.progressGroup.thinkingLabel") return "思考";
+			if (key === "messageList.processSummary.toolCount") return `${values?.count} 个工具`;
+			if (key === "messageList.processSummary.shellCount") return `${values?.count} 条命令`;
+			if (key === "messageList.processSummary.hasThinking") return "含思考";
 			if (key === "messageList.processSummary.skillChip") return `技能: ${values?.name}`;
 			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
 			if (key === "messageList.processSummary.errorCount") return `${values?.count} 项异常`;
+			if (key === "messageList.processSummary.moreChip") return `+${values?.count}`;
 			return key;
 		},
 	}),
@@ -116,7 +120,7 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 	truncateFirstLine: (cmd: string) => cmd.split("\n")[0] ?? "",
 }));
 
-import type { ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
+import { chatDisplayPreferencesAtom, type ThinkingBlock, type ToolCallBlock } from "@shared/store/atoms";
 import type { ProgressGroupSegment } from "./progressGroupModel";
 import { WorkSegmentRenderer } from "./WorkSegmentRenderer";
 
@@ -306,8 +310,8 @@ describe("WorkSegmentRenderer live activity", () => {
 			false,
 		);
 
-		expect(screen.getByText("技能: pdf")).toBeTruthy();
-		expect(screen.getByText("MCP: github")).toBeTruthy();
+		expect(screen.getAllByText("技能: pdf")).toHaveLength(2);
+		expect(screen.getAllByText("MCP: github")).toHaveLength(2);
 		expect(screen.getByText("list_prs")).toBeTruthy();
 		expect(screen.getByText("执行命令")).toBeTruthy();
 		expect(screen.getByText("将生成的海报保存到当前工作目录并校验格式")).toBeTruthy();
@@ -424,6 +428,61 @@ describe("WorkSegmentRenderer live activity", () => {
 
 		const fileNameEl = screen.getByText("events.ts");
 		expect(fileNameEl.getAttribute("title")).toBe("E:/Projects/open-vetta/providers/events.ts");
+	});
+
+	it("子过程标题行像总过程一样使用图标+数字统计工具/命令/思考，并展示 Skill 与 MCP 胶囊而非笼统的「N 次操作」", () => {
+		const store = createStore();
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={stage(
+						[
+							thinking("核对发布产物构成"),
+							tool("read", { toolCallId: "r1", status: "success", args: { path: "package.json" } }),
+							tool("grep", { toolCallId: "g1", status: "success", args: { pattern: "builder" } }),
+							tool("bash", { toolCallId: "b1", status: "success", args: { command: "ls -la" } }),
+							tool("invoke_skill", { toolCallId: "s1", status: "success", args: { name: "diagnose" } }),
+							tool("mcp_github_list_releases", { toolCallId: "m1", status: "success" }),
+						],
+						{ closed: true, summary: "确认桌面发布配置与本地样本" },
+					)}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText(/次操作/)).toBeNull();
+		// 共 5 次工具调用，其中 1 次 bash → 4 个非命令工具 + 1 条命令 + 1 次思考
+		expect(screen.getByLabelText("4 个工具").textContent).toBe("4");
+		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
+		expect(screen.getByLabelText("含思考").textContent).toBe("1");
+		expect(screen.getAllByText("技能: diagnose").length).toBeGreaterThanOrEqual(1);
+		expect(screen.getAllByText("MCP: github").length).toBeGreaterThanOrEqual(1);
+	});
+
+	it("启发式 tool_group 子过程同样使用图标+数字统计，并在关闭 showThinking 时隐藏思考计数", () => {
+		const store = createStore();
+		store.set(chatDisplayPreferencesAtom, { showThinking: false });
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={{
+						type: "tool_group",
+						blocks: [
+							thinking("隐藏思考"),
+							tool("read", { toolCallId: "r2", status: "success" }),
+							tool("bash", { toolCallId: "b2", status: "success", args: { command: "pwd" } }),
+						],
+					}}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText(/次操作/)).toBeNull();
+		expect(screen.getByLabelText("1 个工具").textContent).toBe("1");
+		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
+		expect(screen.queryByLabelText("含思考")).toBeNull();
 	});
 });
 
