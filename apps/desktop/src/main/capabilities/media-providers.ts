@@ -3,20 +3,19 @@ import { type Disposable, DOMAIN_MEDIA_CAPABILITIES } from "@vetta-org/capabilit
 import type { ArtifactStore } from "../artifacts/artifact-store.js";
 import type { JobManager } from "../jobs/job-manager.js";
 import { getAppLogger } from "../logger.js";
-import { CustomImageProviderManager } from "../media-generation/custom-image-provider-manager.js";
 import { MediaArtifactStore } from "../media-generation/media-artifact-store.js";
 import { MediaProviderRegistry } from "../media-generation/media-provider-registry.js";
+import { migrateLegacyCustomImageProviders } from "../media-generation/migrate-custom-image-providers.js";
 import { ModelConfigImageProviderBridge } from "../media-generation/model-config-image-provider-bridge.js";
 import { getDesktopModelCredentialStore } from "../models/model-credential-store.js";
-import { onDesktopModelSettingsChanged } from "../models/model-settings-host.js";
+import { getDesktopModelSettingsService, onDesktopModelSettingsChanged } from "../models/model-settings-host.js";
 
 const DOMAIN_MEDIA_PROVIDER_OWNER = "vetta.domain.media";
+const log = getAppLogger("media-generation");
 
 export interface DesktopMediaRuntime {
 	readonly providers: MediaProviderRegistry;
 	readonly artifacts: MediaArtifactStore;
-	/** 用户自配的 OpenAI 兼容图片服务（ADR-0141）；IPC 通过它增删改。 */
-	readonly customImageProviders: CustomImageProviderManager;
 }
 
 // 走 Chromium 网络栈，跟随应用代理设置；lazy import 让本模块在无 electron 的单测里可加载。
@@ -37,9 +36,8 @@ export function registerDesktopMediaProviders(
 	artifactStore: ArtifactStore,
 	jobs: JobManager,
 ): Disposable {
-	const providers = new MediaProviderRegistry(jobs, getAppLogger("media-generation"));
+	const providers = new MediaProviderRegistry(jobs, log);
 	const artifacts = new MediaArtifactStore(artifactStore);
-	const customImageProviders = new CustomImageProviderManager(providers, artifacts, { fetch: electronFetch });
 	const modelConfigImageBridge = new ModelConfigImageProviderBridge(providers, artifacts, {
 		credentials: getDesktopModelCredentialStore(),
 		fetch: electronFetch,
@@ -48,7 +46,14 @@ export function registerDesktopMediaProviders(
 	const unsubscribeModelSettings = onDesktopModelSettingsChanged(() => {
 		modelConfigImageBridge.sync();
 	});
-	desktopMediaRuntime = { providers, artifacts, customImageProviders };
+	void migrateLegacyCustomImageProviders({
+		modelsService: getDesktopModelSettingsService(),
+	}).catch((error) => {
+		log.warn("自动迁移存量自定义图片服务失败，将在下次启动重试", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	});
+	desktopMediaRuntime = { providers, artifacts };
 	const capabilityRegistration = registry.registerOwner(DOMAIN_MEDIA_PROVIDER_OWNER, [
 		bindCapability(DOMAIN_MEDIA_CAPABILITIES.LIST_PROVIDERS, {
 			execute: async () => providers.listProviders(),
@@ -63,7 +68,6 @@ export function registerDesktopMediaProviders(
 			unsubscribeModelSettings();
 			capabilityRegistration.dispose();
 			modelConfigImageBridge.dispose();
-			customImageProviders.dispose();
 		},
 	};
 }

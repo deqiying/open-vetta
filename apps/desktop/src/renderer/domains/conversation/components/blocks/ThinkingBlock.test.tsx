@@ -23,6 +23,7 @@ describe("ThinkingBlockView", () => {
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
 		expect(screen.getByText("思考过程")).toBeTruthy();
 		expect(screen.getByText("2 行")).toBeTruthy();
+		expect(toggle.closest("[data-font-scope='process']")).not.toBeNull();
 	});
 });
 

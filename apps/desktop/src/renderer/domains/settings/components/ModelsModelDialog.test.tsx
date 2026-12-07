@@ -12,7 +12,10 @@ vi.mock("@shared/store/model-catalog", async () => {
 	const { atom } = await import("jotai");
 	return {
 		localModelsConfigAtom: atom({
-			providers: { local: { baseUrl: "http://localhost:11434/v1", models: [{ id: "qwen3" }] } },
+			providers: {
+				local: { baseUrl: "http://localhost:11434/v1", models: [{ id: "qwen3" }] },
+				images: { api: "google-gemini-images", baseUrl: "https://generativelanguage.googleapis.com/v1beta", models: [] },
+			},
 		}),
 		modelCatalog: { revalidate: vi.fn(async () => undefined) },
 	};
@@ -48,11 +51,11 @@ function mockModelsApi(
 
 afterEach(cleanup);
 
-function Harness(): JSX.Element {
+function Harness({ provider = "local" }: { provider?: string }): JSX.Element {
 	const model = useModelsSettingsModel();
 	return (
 		<>
-			<button type="button" onClick={() => model.onStartAddModel("local")}>
+			<button type="button" onClick={() => model.onStartAddModel(provider)}>
 				open
 			</button>
 			<ModelsModelDialog model={model} />
@@ -98,6 +101,7 @@ describe("ModelsModelDialog", () => {
 						},
 					],
 				},
+				images: { api: "google-gemini-images", baseUrl: "https://generativelanguage.googleapis.com/v1beta", models: [] },
 			},
 		});
 	});
@@ -140,5 +144,26 @@ describe("ModelsModelDialog", () => {
 			input: ["text", "image"],
 			imageGeneration: { textToImage: true, imageToImage: true },
 		});
+	});
+
+	it("defaults text-to-image and omits chat fields when adding a model under an image-only provider", async () => {
+		const { saved } = mockModelsApi();
+		render(<Harness provider="images" />);
+		fireEvent.click(screen.getByText("open"));
+
+		expect(screen.queryByPlaceholderText("contextWindowPlaceholder")).toBeNull();
+		fireEvent.change(screen.getByPlaceholderText("modelIdPlaceholder"), {
+			target: { value: "gemini-2.5-flash-image" },
+		});
+		fireEvent.click(screen.getByText("supportsImageToImage"));
+		fireEvent.click(screen.getByText("add"));
+
+		await waitFor(() => expect(saved).toHaveLength(1));
+		expect(saved[0]?.providers.images?.models).toEqual([
+			{
+				id: "gemini-2.5-flash-image",
+				imageGeneration: { textToImage: true, imageToImage: true },
+			},
+		]);
 	});
 });

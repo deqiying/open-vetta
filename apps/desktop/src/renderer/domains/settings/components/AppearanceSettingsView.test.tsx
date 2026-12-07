@@ -7,8 +7,21 @@ import { act, fireEvent, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useChatBackground } from "@shared/hooks/useChatBackground";
 import { CHAT_BACKGROUND_STORAGE_KEY } from "@shared/theme/chat-background";
+import {
+	applyInitialFontSizePreferences,
+	FONT_SIZE_STORAGE_KEY,
+	fontSizePreferencesAtom,
+	PROCESS_FONT_SIZE_DEFAULT,
+	PROCESS_FONT_SIZE_STEPS,
+	type ProcessFontSizeStep,
+	processFontSizeStepIndex,
+	resolveEffectiveProcessFontSize,
+	UI_FONT_SIZE_DEFAULT,
+	UI_FONT_SIZE_STEPS,
+	uiFontSizeStepIndex,
+} from "@shared/theme/font-size";
 import { applyInitialUserBubbleAppearance, USER_BUBBLE_PALETTE } from "@shared/theme/user-bubble-appearance";
-import { createStore, Provider } from "jotai";
+import { createStore, Provider, useAtom } from "jotai";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppIconId } from "@/shared/app-icon";
@@ -44,8 +57,12 @@ function model(
 				setChatBackground: vi.fn(),
 				selectUiTheme: vi.fn(),
 				setOrnament: vi.fn(),
+				setProcessFontSize: vi.fn(),
 				setTexture: vi.fn(),
+				setUiFontSize: vi.fn(),
 				setUiZoom: vi.fn(),
+				resetProcessFontSize: vi.fn(),
+				resetUiFontSize: vi.fn(),
 				resetUiZoom: vi.fn(),
 			},
 			overrides.actions,
@@ -66,18 +83,31 @@ function model(
 			newSessionDecorHint: "newSessionDecorHint",
 			newSessionDecorTitle: "新会话页装饰",
 			ornamentHint: "ornamentHint",
+			processFontSizeFollow: "跟随界面",
+			processFontSizeHint: "单独调整思考过程与工具调用输出的文字大小。",
+			processFontSizeReset: "恢复过程字号默认",
+			processFontSizeSliderLabel: "执行过程文字大小滑块",
+			processFontSizeThinkingPreview: "思考预览",
+			processFontSizeToolPreview: "工具输出预览",
 			sections: {
 				appIcon: "应用图标",
 				language: "语言",
 				mode: "外观模式",
 				ornament: "装饰件",
+				processFontSize: "执行过程文字大小",
 				texture: "纹理",
 				theme: "主题颜色",
+				uiFontSize: "界面字体大小",
 				uiTheme: "界面主题",
 				uiZoom: "界面大小",
 			},
 			textureHint: "textureHint",
 			title: "外观",
+			uiFontSizeHint: "调整界面与对话正文字号，不改变布局缩放。",
+			uiFontSizePreview: "对话正文预览",
+			uiFontSizeReset: "恢复界面字号默认",
+			uiFontSizeSliderLabel: "界面字体大小滑块",
+			uiZoomHint: "整窗等比缩放界面元素与间距。",
 			uiZoomReset: "恢复默认",
 			uiZoomSliderLabel: "界面大小滑块",
 		},
@@ -87,6 +117,14 @@ function model(
 		modeOptions: [],
 		ornamentId: "none",
 		ornamentOptions: [{ active: true, hint: "ornamentNoneHint", id: "none", label: "无" }],
+		processFontSize: {
+			default: PROCESS_FONT_SIZE_DEFAULT,
+			effectiveSize: 12,
+			followUi: true,
+			size: PROCESS_FONT_SIZE_DEFAULT,
+			stepIndex: processFontSizeStepIndex(12),
+			steps: PROCESS_FONT_SIZE_STEPS,
+		},
 		showUiTheme: false,
 		textureId: "grid",
 		textureOptions: [
@@ -95,6 +133,12 @@ function model(
 		],
 		themeName: "default",
 		themes: [],
+		uiFontSize: {
+			default: UI_FONT_SIZE_DEFAULT,
+			size: UI_FONT_SIZE_DEFAULT,
+			stepIndex: uiFontSizeStepIndex(UI_FONT_SIZE_DEFAULT),
+			steps: UI_FONT_SIZE_STEPS,
+		},
 		uiThemes: [],
 		uiZoom: { default: 1, factor: 1, stepIndex: 2, steps: [0.75, 0.9, 1, 1.1, 1.25, 1.5] },
 		...overrides,
@@ -116,6 +160,40 @@ function AppearanceWithAppIcon() {
 				actions: { ...base.actions, setAppIcon: setIconId },
 				appIconOptions: base.appIconOptions.map((option) => ({ ...option, active: option.id === iconId })),
 			}}
+		/>
+	);
+}
+
+function AppearanceWithFontSize() {
+	const [preferences, updatePreferences] = useAtom(fontSizePreferencesAtom);
+	const effectiveProcessSize = resolveEffectiveProcessFontSize(preferences);
+	const processStep = (
+		preferences.processFontSize === "follow" ? effectiveProcessSize : preferences.processFontSize
+	) as ProcessFontSizeStep;
+	return (
+		<AppearanceSettingsView
+			model={model({
+				actions: {
+					setUiFontSize: (uiFontSize) => updatePreferences({ uiFontSize }),
+					resetUiFontSize: () => updatePreferences({ uiFontSize: UI_FONT_SIZE_DEFAULT }),
+					setProcessFontSize: (processFontSize) => updatePreferences({ processFontSize }),
+					resetProcessFontSize: () => updatePreferences({ processFontSize: PROCESS_FONT_SIZE_DEFAULT }),
+				},
+				uiFontSize: {
+					default: UI_FONT_SIZE_DEFAULT,
+					size: preferences.uiFontSize,
+					stepIndex: uiFontSizeStepIndex(preferences.uiFontSize),
+					steps: UI_FONT_SIZE_STEPS,
+				},
+				processFontSize: {
+					default: PROCESS_FONT_SIZE_DEFAULT,
+					effectiveSize: effectiveProcessSize,
+					followUi: preferences.processFontSize === "follow",
+					size: preferences.processFontSize,
+					stepIndex: processFontSizeStepIndex(processStep),
+					steps: PROCESS_FONT_SIZE_STEPS,
+				},
+			})}
 		/>
 	);
 }
@@ -358,5 +436,76 @@ describe("AppearanceSettingsView 的新会话页装饰区域", () => {
 		await userEvent.click(await view.findByRole("button", { name: "125%" }));
 
 		expect(setUiZoom).toHaveBeenCalledWith(1.25);
+	});
+});
+
+describe("AppearanceSettingsView 的字体大小区域", () => {
+	it("可分别调整界面字体大小与执行过程文字大小，并持久化且在重开后恢复", async () => {
+		const root = document.documentElement;
+		const user = userEvent.setup();
+		localStorage.removeItem(FONT_SIZE_STORAGE_KEY);
+		applyInitialFontSizePreferences();
+		try {
+			const view = render(
+				<Provider store={createStore()}>
+					<AppearanceWithFontSize />
+				</Provider>,
+			);
+
+			// 1. 界面字体大小默认 14px，调整到 18px 后写入 CSS 变量与 localStorage
+			const uiTrigger = view.getByRole("button", { name: "界面字体大小" });
+			expect(uiTrigger.textContent).toContain("14px");
+			await user.click(uiTrigger);
+			expect(((await view.findByRole("button", { name: "恢复界面字号默认" })) as HTMLButtonElement).disabled).toBe(
+				true,
+			);
+			await user.click(await view.findByRole("button", { name: "18px" }));
+			expect(uiTrigger.textContent).toContain("18px");
+			expect(root.style.getPropertyValue("--ui-font-scale")).toBe("1.2857");
+			expect(root.style.getPropertyValue("--process-font-scale")).toBe("");
+			await user.keyboard("{Escape}");
+
+			// 2. 执行过程文字大小默认「跟随界面」，点选 16px 后独立生效
+			const processTrigger = view.getByRole("button", { name: "执行过程文字大小" });
+			expect(processTrigger.textContent).toContain("跟随界面");
+			await user.click(processTrigger);
+			expect(view.getByRole("switch", { name: "跟随界面" }).getAttribute("aria-checked")).toBe("true");
+			await user.click(await view.findByRole("button", { name: "16px" }));
+			expect(processTrigger.textContent).toContain("16px");
+			expect(view.getByRole("switch", { name: "跟随界面" }).getAttribute("aria-checked")).toBe("false");
+			expect(root.style.getPropertyValue("--process-font-scale")).toBe("1.3333");
+			view.unmount();
+
+			// 3. 模拟重启：清理 DOM 变量后用首帧恢复 + 新 store 挂载，两个字号都还原
+			root.style.removeProperty("--ui-font-scale");
+			root.style.removeProperty("--process-font-scale");
+			applyInitialFontSizePreferences();
+			expect(root.style.getPropertyValue("--ui-font-scale")).toBe("1.2857");
+			expect(root.style.getPropertyValue("--process-font-scale")).toBe("1.3333");
+
+			const reopened = render(
+				<Provider store={createStore()}>
+					<AppearanceWithFontSize />
+				</Provider>,
+			);
+			expect(reopened.getByRole("button", { name: "界面字体大小" }).textContent).toContain("18px");
+			expect(reopened.getByRole("button", { name: "执行过程文字大小" }).textContent).toContain("16px");
+
+			// 4. 在执行过程弹窗里切回「跟随界面」，移除独立变量
+			await user.click(reopened.getByRole("button", { name: "执行过程文字大小" }));
+			await user.click(await reopened.findByRole("switch", { name: "跟随界面" }));
+			expect(reopened.getByRole("button", { name: "执行过程文字大小" }).textContent).toContain("跟随界面");
+			expect(root.style.getPropertyValue("--process-font-scale")).toBe("");
+			await user.keyboard("{Escape}");
+
+			// 5. 界面字号恢复默认 14px
+			await user.click(reopened.getByRole("button", { name: "界面字体大小" }));
+			await user.click(await reopened.findByRole("button", { name: "恢复界面字号默认" }));
+			expect(reopened.getByRole("button", { name: "界面字体大小" }).textContent).toContain("14px");
+			expect(root.style.getPropertyValue("--ui-font-scale")).toBe("1");
+		} finally {
+			localStorage.removeItem(FONT_SIZE_STORAGE_KEY);
+			applyInitialFontSizePreferences();
+		}
 	});
 });

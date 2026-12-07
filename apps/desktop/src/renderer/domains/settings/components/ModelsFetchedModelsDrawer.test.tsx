@@ -27,7 +27,12 @@ vi.mock("@shared/store/model-catalog", async () => {
 const FETCHED = [
 	{ id: "qwen3", contextWindow: 32768 },
 	{ id: "llama3", reasoning: true },
-	{ id: "gemma3", vision: true, ownedBy: "google" },
+	{
+		id: "gemma3",
+		vision: true,
+		imageGeneration: { textToImage: true, imageToImage: true },
+		ownedBy: "google",
+	},
 ];
 
 /** 只挂载设置页里模型配置的这一段，其余部分不影响抽屉行为。 */
@@ -98,9 +103,11 @@ describe("ModelsFetchedModelsDrawer", () => {
 		render(<Harness />);
 		await openFetchDrawer(user);
 
-		// 接口返回的模型参数直接展示在行内，已添加的模型带标记且不计入全选。
+		// 接口返回的模型参数与生图能力标签直接展示在行内，已添加的模型带标记且不计入全选。
 		expect(screen.getByText("32K ctx")).toBeTruthy();
 		expect(screen.getByText("alreadyAdded")).toBeTruthy();
+		expect(screen.getByText("supportsTextToImage")).toBeTruthy();
+		expect(screen.getByText("supportsImageToImage")).toBeTruthy();
 
 		searchFetchedModels("llama");
 		await waitFor(() => expect(screen.queryByText("gemma3")).toBeNull());

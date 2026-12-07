@@ -7,11 +7,9 @@ import { emptyModel, type ModelFormState } from "./useModelsSettingsModel";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-function Harness({ initial }: { initial: ModelFormState }): JSX.Element {
+function Harness({ initial, providerApi }: { initial: ModelFormState; providerApi?: string }): JSX.Element {
 	const [form, setForm] = useState(initial);
-	return (
-		<ModelsModelForm form={form} setForm={setForm} />
-	);
+	return <ModelsModelForm form={form} setForm={setForm} providerApi={providerApi} />;
 }
 
 /** 档位行是表单里最后三组文本输入，按渲染顺序取出来即为用户看到的顺序。 */
@@ -106,5 +104,27 @@ describe("ModelsModelForm image generation protocol", () => {
 		fireEvent.click(trigger);
 		fireEvent.click(screen.getByRole("button", { name: "Google Gemini (:generateContent)" }));
 		expect(screen.getByRole("button", { name: "Google Gemini (:generateContent)" })).toBeTruthy();
+	});
+
+	it("hides chat-only fields for dedicated image endpoints and defaults text-to-image when switching API", () => {
+		const { unmount } = render(
+			<Harness
+				initial={{ ...emptyModel, id: "gpt-image-1.5", imageGenerationTextToImage: true }}
+				providerApi="openai-images"
+			/>,
+		);
+		expect(screen.queryByText("contextWindow")).toBeNull();
+		expect(screen.queryByText("maxOutputTokens")).toBeNull();
+		expect(screen.queryByText("supportsReasoning")).toBeNull();
+		expect(screen.getByText("imageGenerationProtocol")).toBeTruthy();
+		unmount();
+
+		// 混合端点下将模型级 API 切换为 google-gemini-images 时，自动勾选文生图并隐藏对话参数。
+		render(<Harness initial={{ ...emptyModel, id: "gemini-2.5-flash-image" }} providerApi="openai-completions" />);
+		expect(screen.getByText("contextWindow")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "inheritedFromProvider" }));
+		fireEvent.click(screen.getByRole("button", { name: "google-gemini-images" }));
+		expect(screen.queryByText("contextWindow")).toBeNull();
+		expect(screen.getByText("imageGenerationProtocol")).toBeTruthy();
 	});
 });

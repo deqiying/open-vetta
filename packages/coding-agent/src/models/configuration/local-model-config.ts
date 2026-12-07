@@ -26,6 +26,9 @@ const API_TYPE_ALIASES: Readonly<Record<string, string>> = {
 	openai: "openai-completions",
 };
 
+/** 仅用于生图的专用端点 API：由宿主媒体桥接消费，不进入对话 ModelRegistry。 */
+const IMAGE_ONLY_MODEL_APIS = new Set(["openai-images", "google-gemini-images"]);
+
 export function loadLocalModelConfig(
 	path: string | undefined,
 	fileSource: ModelConfigFileSource | undefined,
@@ -98,10 +101,12 @@ function parseModels(
 	for (const [providerName, provider] of Object.entries(config.providers)) {
 		const definitions = provider.models ?? [];
 		if (definitions.length === 0) continue;
-		providerNames.add(providerName);
+		let addedForProvider = false;
 		for (const definition of definitions) {
 			const rawApi = definition.api || provider.api;
 			if (!rawApi) continue;
+			if (IMAGE_ONLY_MODEL_APIS.has(rawApi.trim().toLowerCase())) continue;
+			addedForProvider = true;
 			const providerHeaders = configurationValueResolver.resolveHeaders(provider.headers);
 			const modelHeaders = configurationValueResolver.resolveHeaders(definition.headers);
 			let headers = providerHeaders || modelHeaders ? { ...providerHeaders, ...modelHeaders } : undefined;
@@ -128,6 +133,7 @@ function parseModels(
 				compat: mergeCompat(provider.compat, definition.compat),
 			});
 		}
+		if (addedForProvider) providerNames.add(providerName);
 	}
 	return { models, providerNames };
 }

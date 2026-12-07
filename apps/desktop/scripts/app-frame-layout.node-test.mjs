@@ -73,7 +73,8 @@ app.whenReady().then(()=>{const window=new BrowserWindow({show:false,width:1100,
 		delete env.ELECTRON_RUN_AS_NODE;
 		application = await electron.launch({
 			executablePath: desktopRequire("electron"),
-			args: [main],
+			// 固定 1 倍设备像素比：几何断言是精确相等，系统缩放（如 150%）下的设备像素对齐会让边缘落在 1/3px 上。
+			args: ["--force-device-scale-factor=1", main],
 			env,
 		});
 		const page = await application.firstWindow();

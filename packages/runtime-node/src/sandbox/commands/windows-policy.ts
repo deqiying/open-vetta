@@ -69,9 +69,62 @@ function parseScoopShimTarget(content: string): string | undefined {
 	return undefined;
 }
 
+function extractScoopRoot(pathValue: string): string | undefined {
+	const match = /^(.+[\\/]+scoop)(?:[\\/]+(?:shims|apps)(?:[\\/]|$)|$)/i.exec(pathValue);
+	return match?.[1];
+}
+
 function extractScoopMiseAppRoot(pathValue: string): string | undefined {
 	const match = /^(.+[\\/]+scoop[\\/]+apps[\\/]+mise)(?:[\\/]|$)/i.exec(pathValue);
 	return match?.[1];
+}
+
+function dedupeWindowsPaths(paths: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const candidate of paths) {
+		const key = candidate.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(candidate);
+	}
+	return result;
+}
+
+/**
+ * 仅在宿主实际安装了 Scoop 时，收集 `scoop/shims` 与 `scoop/apps` 只读目录。
+ *
+ * 放行完整 `scoop/apps` 根而非仅某个子包的 `current`，避免受限令牌无法穿越
+ * `apps/<pkg>/current` NTFS Junction 到同级版本目录；只进 allowReadRoots，绝不放行写权限。
+ */
+function resolveWindowsScoopReadRoots(options: WindowsSandboxPolicyOptions): string[] {
+	const fileExists = options.fileExists ?? existsSync;
+	const env = options.env;
+	const scoopEnv = readScopedEnvIgnoreCase(env, "SCOOP");
+	const scoopGlobalEnv = readScopedEnvIgnoreCase(env, "SCOOP_GLOBAL");
+	const userProfileEnv = readScopedEnvIgnoreCase(env, "USERPROFILE");
+	const programDataEnv = readScopedEnvIgnoreCase(env, "ProgramData");
+	const pathValue = readScopedEnvIgnoreCase(env, "PATH") ?? "";
+	const pathScoopRoots = pathValue
+		.split(";")
+		.map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"))
+		.filter((entry) => entry.length > 0)
+		.map((entry) => extractScoopRoot(entry))
+		.filter((root): root is string => Boolean(root));
+
+	const scoopRoots = dedupeWindowsPaths(
+		compactPaths([
+			scoopEnv,
+			scoopGlobalEnv,
+			...pathScoopRoots,
+			userProfileEnv ? win32.join(userProfileEnv, "scoop") : undefined,
+			programDataEnv ? win32.join(programDataEnv, "scoop") : undefined,
+			options.env === undefined ? win32.join(options.homeDir ?? homedir(), "scoop") : undefined,
+		]),
+	);
+
+	const candidates = scoopRoots.flatMap((root) => [win32.join(root, "shims"), win32.join(root, "apps")]);
+	return dedupeWindowsPaths(candidates).filter((candidate) => fileExists(candidate));
 }
 
 /**
@@ -187,6 +240,7 @@ export function buildWindowsSandboxPolicy(options: WindowsSandboxPolicyOptions):
 		optionalEnvPath(options.env, "VETTA_MANAGED_PYTHON_SITE_PACKAGES"),
 		optionalEnvPath(options.env, "VETTA_MANAGED_PYTHON_SCRIPTS"),
 	]);
+	const scoopReadRoots = resolveWindowsScoopReadRoots(options);
 	const miseReadRoots = resolveWindowsMiseReadRoots(options);
 	const allowReadRoots = uniqueResolved([
 		options.cwd,
@@ -196,6 +250,7 @@ export function buildWindowsSandboxPolicy(options: WindowsSandboxPolicyOptions):
 		...packageManagerReadRoots,
 		...packageManagerWriteRoots,
 		...actionRpcReadRoots,
+		...scoopReadRoots,
 		...miseReadRoots,
 		...(options.grant?.allowReadRoots ?? []),
 	]);

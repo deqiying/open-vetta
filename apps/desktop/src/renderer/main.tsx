@@ -6,15 +6,17 @@ import { installInactiveWindowAnimationPause } from "./shared/lib/inactive-windo
 import { installLiveAnimations } from "./shared/lib/live-animations";
 import { applyPlatformAttribute } from "./shared/lib/platform";
 import { applyInitialTheme } from "./shared/theme/apply";
+import { applyInitialFontSizePreferences } from "./shared/theme/font-size";
 import { applyInitialUserBubbleAppearance } from "./shared/theme/user-bubble-appearance";
 import { initializeViteHmrDiagnostics } from "./diagnostics/vite-hmr-diagnostics";
 import "./styles.css";
 
 initializeViteHmrDiagnostics();
 
-// 在首个 React 节点挂载前同步恢复持久化主题与光标，保证窗口首次可见时已使用实际设计令牌。
+// 在首个 React 节点挂载前同步恢复持久化主题、字号与光标，保证窗口首次可见时已使用实际设计令牌。
 applyPlatformAttribute();
 applyInitialTheme();
+applyInitialFontSizePreferences();
 applyInitialUserBubbleAppearance();
 // 页面缩放到非整数倍时，让需要和边框对齐的拼接处用真实的发丝线宽（见 hairline.ts）。
 installHairlineVariable();

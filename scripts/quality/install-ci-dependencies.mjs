@@ -1,9 +1,17 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDirectRun } from "./lib.mjs";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
+
+function resolveInstallCwd(options = {}) {
+	if (options.cwd) return options.cwd;
+	const env = options.env ?? process.env;
+	const baseCwd = options.baseCwd ?? process.cwd();
+	const configuredDir = env.CI_INSTALL_WORKING_DIRECTORY?.trim();
+	return configuredDir ? resolve(baseCwd, configuredDir) : baseCwd;
+}
 
 function runInheritedCommand(command, args, cwd) {
 	return new Promise((resolve, reject) => {
@@ -22,8 +30,9 @@ function wait(milliseconds) {
 }
 
 export async function installCiDependencies(options = {}) {
-	const cwd = options.cwd ?? process.cwd();
-	const runCommand = options.runCommand ?? ((command, args) => runInheritedCommand(command, args, cwd));
+	const cwd = resolveInstallCwd(options);
+	const runCommand =
+		options.runCommand ?? ((command, args, targetCwd) => runInheritedCommand(command, args, targetCwd));
 	const cleanVirtualStore = options.cleanVirtualStore ?? removeVirtualStore;
 	const delay = options.delay ?? wait;
 	const log = options.log ?? console.log;
@@ -32,7 +41,7 @@ export async function installCiDependencies(options = {}) {
 
 	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
 		log(`Installing Bun dependencies (attempt ${attempt}/${maxAttempts})`);
-		const exitCode = await runCommand("bun", ["install", "--frozen-lockfile"]);
+		const exitCode = await runCommand("bun", ["install", "--frozen-lockfile"], cwd);
 		if (exitCode === 0) return;
 
 		if (attempt === maxAttempts) {
@@ -45,7 +54,7 @@ export async function installCiDependencies(options = {}) {
 
 		if (attempt > 1) {
 			log("::warning::Bun dependency installation failed repeatedly; clearing the runner cache before retrying.");
-			await runCommand("bun", ["pm", "cache", "rm"]);
+			await runCommand("bun", ["pm", "cache", "rm"], cwd);
 		} else {
 			log("::warning::Bun dependency installation failed; retrying with completed downloads intact.");
 		}

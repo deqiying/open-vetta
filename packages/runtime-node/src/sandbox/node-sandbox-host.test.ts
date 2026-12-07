@@ -104,7 +104,7 @@ describe("Node sandbox host", () => {
 		expect(policy.allowReadRoots.some((root) => root.toLowerCase().includes("mise"))).toBe(false);
 	});
 
-	it("grants read-only Windows sandbox access to mise and Scoop mise roots without expanding write roots or removing deny roots", () => {
+	it("grants read-only Windows sandbox access to Scoop apps/shims and mise roots without expanding write roots or removing deny roots", () => {
 		const cwd = resolve("C:/workspace");
 		const tempRoot = resolve("C:/temp/sandbox");
 		const homeDir = "C:\\Users\\xiao";
@@ -112,9 +112,18 @@ describe("Node sandbox host", () => {
 		const miseShims = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims";
 		const miseConfig = "C:\\Users\\xiao\\.config\\mise";
 		const scoopShims = "C:\\Users\\xiao\\scoop\\shims";
+		const scoopApps = "C:\\Users\\xiao\\scoop\\apps";
 		const scoopMiseShim = `${scoopShims}\\mise.shim`;
-		const scoopMiseRoot = "C:\\Users\\xiao\\scoop\\apps\\mise";
-		const existingPaths = new Set([miseInstalls, miseShims, miseConfig, scoopShims, scoopMiseShim, scoopMiseRoot]);
+		const scoopMiseRoot = `${scoopApps}\\mise`;
+		const existingPaths = new Set([
+			miseInstalls,
+			miseShims,
+			miseConfig,
+			scoopShims,
+			scoopApps,
+			scoopMiseShim,
+			scoopMiseRoot,
+		]);
 
 		const policy = buildWindowsSandboxPolicy({
 			cwd,
@@ -123,6 +132,7 @@ describe("Node sandbox host", () => {
 			homeDir,
 			env: {
 				SystemRoot: resolve("C:/Windows"),
+				USERPROFILE: homeDir,
 				APPDATA: "C:\\Users\\xiao\\AppData\\Roaming",
 				LOCALAPPDATA: "C:\\Users\\xiao\\AppData\\Local",
 				MISE_INSTALLS_DIR: miseInstalls,
@@ -138,21 +148,46 @@ describe("Node sandbox host", () => {
 				resolve(miseShims),
 				resolve(miseConfig),
 				resolve(scoopShims),
+				resolve(scoopApps),
 				resolve(scoopMiseRoot),
 			]),
 		);
 		// mise / scoop 目录仅允许只读，绝不进入可写目录；敏感拒绝目录保持完整。
 		expect(policy.allowWriteRoots).not.toContain(resolve(miseInstalls));
 		expect(policy.allowWriteRoots).not.toContain(resolve(miseShims));
+		expect(policy.allowWriteRoots).not.toContain(resolve(scoopShims));
+		expect(policy.allowWriteRoots).not.toContain(resolve(scoopApps));
 		expect(policy.allowWriteRoots).not.toContain(resolve(scoopMiseRoot));
 		expect(policy.denyReadRoots).toContain(resolve("C:/Users/xiao/AppData/Roaming/Vetta"));
+
+		// 即使未安装 mise，仅配置 Scoop 时也应只读放行 scoop/shims 与 scoop/apps。
+		const scoopOnlyPolicy = buildWindowsSandboxPolicy({
+			cwd,
+			tempRoot,
+			shellCommandPath: resolve("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"),
+			homeDir,
+			env: {
+				SystemRoot: resolve("C:/Windows"),
+				SCOOP: "D:\\scoop",
+			},
+			fileExists: (path) => path === "D:\\scoop\\shims" || path === "D:\\scoop\\apps",
+		});
+		expect(scoopOnlyPolicy.allowReadRoots).toEqual(
+			expect.arrayContaining([resolve("D:\\scoop\\shims"), resolve("D:\\scoop\\apps")]),
+		);
+		expect(scoopOnlyPolicy.allowWriteRoots).not.toContain(resolve("D:\\scoop\\apps"));
 	});
 
-	it("forwards mise configuration env vars and redirects mise cache/state to sandbox tempRoot", () => {
+	it("forwards Scoop/mise and Windows toolchain env vars while redirecting mise cache/state to sandbox tempRoot", () => {
 		const tempRoot = resolve("C:/temp/sandbox");
 		const miseEnvArgs = buildWindowsSandboxEnvArgs(
 			{
 				Path: "C:\\Users\\xiao\\scoop\\apps\\mise\\current\\bin;C:\\Users\\xiao\\AppData\\Local\\mise\\shims",
+				PATHEXT: ".COM;.EXE;.BAT;.CMD",
+				USERPROFILE: "C:\\Users\\xiao",
+				LOCALAPPDATA: "C:\\Users\\xiao\\AppData\\Local",
+				APPDATA: "C:\\Users\\xiao\\AppData\\Roaming",
+				XDG_CONFIG_HOME: "C:\\Users\\xiao\\.config",
 				MISE_INSTALLS_DIR: "C:\\mise",
 				MISE_CONFIG_DIR: "C:\\Users\\xiao\\.config\\mise",
 				SCOOP: "C:\\Users\\xiao\\scoop",
@@ -162,6 +197,11 @@ describe("Node sandbox host", () => {
 			undefined,
 		);
 
+		expect(miseEnvArgs).toContain("PATHEXT=.COM;.EXE;.BAT;.CMD");
+		expect(miseEnvArgs).toContain("USERPROFILE=C:\\Users\\xiao");
+		expect(miseEnvArgs).toContain("LOCALAPPDATA=C:\\Users\\xiao\\AppData\\Local");
+		expect(miseEnvArgs).toContain("APPDATA=C:\\Users\\xiao\\AppData\\Roaming");
+		expect(miseEnvArgs).toContain("XDG_CONFIG_HOME=C:\\Users\\xiao\\.config");
 		expect(miseEnvArgs).toContain("MISE_INSTALLS_DIR=C:\\mise");
 		expect(miseEnvArgs).toContain("MISE_CONFIG_DIR=C:\\Users\\xiao\\.config\\mise");
 		expect(miseEnvArgs).toContain("SCOOP=C:\\Users\\xiao\\scoop");

@@ -291,6 +291,11 @@
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 
+	/* 字号缩放基准：--ui-font-scale 由 renderer/shared/theme/font-size.ts 同步写入。
+	   各字号工具类消费 --vetta-font-scale，使局部作用域可独立覆写（如执行过程思考/工具输出）。 */
+	--ui-font-scale: 1;
+	--vetta-font-scale: var(--ui-font-scale, 1);
+
 	/* 一律使用系统原生光标。 */
 	--cursor-default: default;
 	--cursor-click: pointer;
@@ -1237,4 +1242,19 @@ a {
 [data-inactive-paused]::before,
 [data-inactive-paused]::after {
 	animation-play-state: paused !important;
+}
+
+/* ─── 字号作用域 ───
+   执行过程（思考 / 工具调用与输出）在未单独设置时自然继承 --ui-font-scale；
+   用户单独设置 --process-font-scale 后，仅该子树改用独立倍率。 */
+[data-font-scope="process"] {
+	--vetta-font-scale: var(--process-font-scale, var(--ui-font-scale, 1));
+}
+
+[data-font-scope="ui"] {
+	--vetta-font-scale: var(--ui-font-scale, 1);
+}
+
+[data-font-scope="fixed"] {
+	--vetta-font-scale: 1;
 }

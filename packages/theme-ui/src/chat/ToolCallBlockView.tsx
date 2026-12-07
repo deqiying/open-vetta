@@ -41,7 +41,7 @@ export interface ToolCallPrimitiveProps extends ComponentPropsWithoutRef<"div"> 
 	readonly asChild?: boolean;
 }
 
-function createPrimitive(displayName: string, baseClassName: string) {
+function createPrimitive(displayName: string, baseClassName: string, fontScope?: "process") {
 	const Primitive = forwardRef<HTMLDivElement, ToolCallPrimitiveProps>(function Primitive(
 		{ asChild = false, className, ...props },
 		forwardedRef,
@@ -50,6 +50,7 @@ function createPrimitive(displayName: string, baseClassName: string) {
 		return (
 			<Comp
 				ref={forwardedRef}
+				data-font-scope={fontScope}
 				className={`${baseClassName}${className ? ` ${className}` : ""}`}
 				{...props}
 			/>
@@ -81,8 +82,8 @@ function createTextPrimitive(displayName: string, baseClassName: string) {
 	return Primitive;
 }
 
-export const ToolCallFrame = createPrimitive("ToolCall.Frame", "min-w-0 w-full");
-export const ToolCallEmbedded = createPrimitive("ToolCall.Embedded", "min-w-0 w-full py-0.5");
+export const ToolCallFrame = createPrimitive("ToolCall.Frame", "min-w-0 w-full", "process");
+export const ToolCallEmbedded = createPrimitive("ToolCall.Embedded", "min-w-0 w-full py-0.5", "process");
 
 export interface ToolCallTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 	readonly asChild?: boolean;

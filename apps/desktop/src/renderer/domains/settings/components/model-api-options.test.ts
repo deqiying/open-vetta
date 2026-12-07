@@ -4,6 +4,7 @@
  */
 import { getApiProviders, registerBuiltInApiProviders } from "@vetta/ai";
 import { expect, it } from "vitest";
+import { IMAGE_ONLY_MODEL_APIS } from "../../../../shared/image-generation-models";
 import { API_OPTIONS, buildModelApiOptions } from "./useModelsSettingsModel";
 
 it("puts the inherit-from-provider option first with an empty value", () => {
@@ -27,11 +28,9 @@ it("does not duplicate a built-in api that is already selected", () => {
 	expect(options).toHaveLength(API_OPTIONS.length + 1);
 });
 
-it("offers exactly the built-in apis registered by @vetta/ai", () => {
+it("offers the built-in @vetta/ai apis plus dedicated image-only endpoint apis", () => {
 	registerBuiltInApiProviders();
-	const registered = getApiProviders()
-		.map((provider) => provider.api)
-		.sort();
+	const expected = [...getApiProviders().map((provider) => provider.api), ...IMAGE_ONLY_MODEL_APIS].sort();
 
-	expect(API_OPTIONS.map((option) => option.value).sort()).toEqual(registered);
+	expect(API_OPTIONS.map((option) => option.value).sort()).toEqual(expected);
 });

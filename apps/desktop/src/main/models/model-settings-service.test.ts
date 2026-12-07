@@ -470,3 +470,39 @@ describe("自定义端点环境变量形式 API Key", () => {
 		expect((await service.getRendererConfig()).providers.cc?.apiKey).toBe(expected);
 	});
 });
+
+describe("ModelSettingsService.list 纯生图端点过滤", () => {
+	it("过滤 openai-images 和 google-gemini-images 纯生图端点与模型，保留对话与混合端点下的对话模型", async () => {
+		const service = new ModelSettingsService({
+			readConfig: async () => ({
+				providers: {
+					oaiImg: {
+						api: "openai-images",
+						baseUrl: "https://images.example.com/v1",
+						models: [{ id: "gpt-image-1.5", imageGeneration: { textToImage: true } }],
+					},
+					gemImg: {
+						api: "google-gemini-images",
+						baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+						models: [{ id: "gemini-2.5-flash-image", imageGeneration: { textToImage: true } }],
+					},
+					mixed: {
+						api: "openai-completions",
+						baseUrl: "https://relay.example.com/v1",
+						models: [
+							{ id: "gpt-5" },
+							{ id: "gpt-image-2", api: "openai-images", imageGeneration: { textToImage: true } },
+						],
+					},
+				},
+			}),
+			writeConfig: async () => {},
+			refreshRegistry: async () => {},
+			credentials: createCredentialStore(),
+		});
+
+		const result = await service.list();
+		expect(result.providers.map((provider) => provider.id)).toEqual(["mixed"]);
+		expect(result.providers[0]?.models.map((model) => model.id)).toEqual(["gpt-5"]);
+	});
+});

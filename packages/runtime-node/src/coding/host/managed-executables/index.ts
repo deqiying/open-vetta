@@ -23,7 +23,6 @@ export {
 	createManagedCodingToolExecutableResolver,
 	type EnsureManagedCodingToolExecutableOptions,
 	ensureManagedCodingToolExecutable,
-	findFallbackShimCodingToolPath,
 	findPreferredManagedCodingToolPath,
 	type ManagedCodingToolExecutableDependencies,
 	type ManagedCodingToolExecutableResolverOptions,

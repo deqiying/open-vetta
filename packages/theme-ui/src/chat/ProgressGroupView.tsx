@@ -79,6 +79,7 @@ export const ProgressGroupFrame = forwardRef<HTMLDivElement, ProgressGroupPrimit
 		return (
 			<Comp
 				ref={forwardedRef}
+				data-font-scope="process"
 				className={`min-w-0 w-full${className ? ` ${className}` : ""}`}
 				{...props}
 			/>

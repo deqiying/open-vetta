@@ -40,7 +40,10 @@ Both rooms answer the text `ping` with `pong` through `setWebSocketAutoResponse`
 
 ## Local verification
 
+`apps/remote-relay` manages its own Bun dependencies independently of the repository root workspace so cross-platform Desktop builds do not install Cloudflare's `workerd` toolchain. Run `bun install` inside `apps/remote-relay` before local verification:
+
 ```bash
+bun install
 bun run test
 bun run typecheck
 bun run dev

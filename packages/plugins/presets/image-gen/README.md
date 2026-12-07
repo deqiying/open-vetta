@@ -21,13 +21,7 @@
 （官方 multipart / 聚合站 `images[].image_url`），那套适配已经在服务端存在，客户端再养
 一份就是长期双维护。存量用户填过的 key 留在 CredentialVault 里不再被读取。
 
-**自定义 OpenAI 兼容服务（ADR-0151）**：用户可在「设置 → Agent 配置 → 图片」里添加自己的
-服务（名称、Base URL、API Key、模型名，并标注支持文生图 / 图生图），由**宿主**而不是插件提供：
-主进程把每条配置注册成 `custom-openai:<id>` Provider，只说 OpenAI 兼容协议的
-`POST {baseUrl}/images/generations` 与 `POST {baseUrl}/images/edits` 两个端点，其它协议一律不支持。
-API Key 加密存放在 CredentialVault（`image-providers` 命名空间），渲染进程只能写入、读不到；
-插件对此无感知——它照旧只通过 `ctx.media` 选 Provider，不持有 key、不指定 URL，自动选择仍优先内置
-Vetta Provider。
+**模型配置中的自定义生图服务（ADR-0151 修订）**：用户可在「设置 → 模型配置」中添加自己的 AI 服务端点（可使用纯生图端点 `openai-images` / `google-gemini-images`，或复用已有 `openai-completions` / `openai-responses` / `google-generative-ai` 端点），添加模型并勾选「支持文生图 / 支持图生图」（支持 OpenAI Images、Google Gemini、OpenAI Responses 三套生图协议）。主进程通过 `ModelConfigImageProviderBridge` 把启用服务商下带生图能力的模型注册为 `model-config:<providerId>` Provider，API Key 由 `ModelCredentialStore` 加密存储或走环境变量/`!cmd` 引用，渲染进程与插件均读不到密钥；随后在「设置 → Agent 配置 → 图片」中直接选用。插件对此完全无感知——照旧只通过 `ctx.media` 选 Provider，自动选择仍优先内置 Vetta Provider。
 
 因为不再直接发 HTTP，插件也不再声明 `network.fetch` 权限；「未配置」引导弹窗随之删除，
 `ui.slot.global` 权限一并撤回。

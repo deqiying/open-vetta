@@ -11,12 +11,17 @@
 		"pair": "bun scripts/create-pairing.ts"
 	},
 	"dependencies": {
-		"@vetta/remote-control": "workspace:*",
-		"@vetta/remote-desktop": "workspace:*"
+		"@vetta/remote-control": "file:../../packages/remote-control",
+		"@vetta/remote-desktop": "file:../../packages/remote-desktop"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-pool-workers": "0.12.21",
 		"@cloudflare/workers-types": "^5.20260819.1",
+		"typescript": "5.9.2",
+		"vitest": "3.2.6",
 		"wrangler": "^4.39.0"
+	},
+	"overrides": {
+		"workerd": "1.20260815.1"
 	}
 }

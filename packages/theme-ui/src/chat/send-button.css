@@ -274,7 +274,7 @@
 	display: grid;
 	grid-template-columns: 0fr;
 	transition: grid-template-columns 180ms ease-out;
-	font-size: 12px;
+	font-size: calc(12px * var(--vetta-font-scale, 1));
 	font-weight: 500;
 	line-height: 1;
 }

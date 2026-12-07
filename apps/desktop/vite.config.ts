@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import ts from "typescript";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { fontSizeCssTransform } from "./scripts/font-size-css-plugin.js";
 import {
 	resolveSpeechInputBuildConfig,
 	SPEECH_INPUT_ENABLED_ENV,
@@ -78,6 +79,7 @@ export default defineConfig(({ mode }) => {
 			hostApiAccessTransform(),
 			react(),
 			tailwindcss(),
+			fontSizeCssTransform(),
 		],
 		root: "src/renderer",
 		base: "./",

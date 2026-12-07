@@ -79,7 +79,9 @@ function resolveModelImageProtocol(
 ): ImageGenerationProtocol {
 	if (isImageGenerationProtocol(explicitProtocol)) return explicitProtocol;
 	const effectiveApi = (modelApi ?? providerApi)?.trim().toLowerCase();
-	if (effectiveApi === "google-generative-ai") return "google-gemini";
+	if (effectiveApi === "google-generative-ai" || effectiveApi === "google-gemini-images") {
+		return "google-gemini";
+	}
 	return DEFAULT_IMAGE_GENERATION_PROTOCOL;
 }
 

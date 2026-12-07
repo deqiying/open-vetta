@@ -3,6 +3,7 @@ import { modelCatalog } from "@shared/store/model-catalog";
 import { localModelsConfigAtom, remoteProvidersAtom } from "@shared/store/model-catalog-atoms";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo } from "react";
+import { isImageOnlyModelApi } from "../../../../shared/image-generation-models";
 
 export interface ModelOption {
 	provider: string;
@@ -40,6 +41,9 @@ function flattenModels(config: ModelsConfigData, remote?: boolean): ModelOption[
 		// 用户停用的服务商：保留配置与密钥，但不再出现在任何模型选择里。
 		if (providerConfig.disabled) continue;
 		for (const model of providerConfig.models ?? []) {
+			const effectiveApi = model.api ?? providerConfig.api;
+			// 纯生图端点/模型只在「Agent 配置 → 图片」中选用，不污染对话模型选择器。
+			if (isImageOnlyModelApi(effectiveApi)) continue;
 			const raw = model as Record<string, unknown>;
 			result.push({
 				provider,
@@ -52,7 +56,7 @@ function flattenModels(config: ModelsConfigData, remote?: boolean): ModelOption[
 				inputModalities: model.input?.length ? [...model.input] : undefined,
 				contextWindow: model.contextWindow,
 				maxTokens: model.maxTokens,
-				api: model.api ?? providerConfig.api,
+				api: effectiveApi,
 				reasoning: model.reasoning,
 				reasoningLevels: model.reasoningLevels,
 				defaultReasoningLevel: model.defaultReasoningLevel,
@@ -139,10 +143,20 @@ export function useModelOptions(): UseModelOptionsResult {
 		[config, remoteProviders],
 	);
 
-	// 默认模型属于被停用的服务商时视为没有默认，否则选择器会自动选中一个已不可用的模型。
+	// 默认模型属于被停用的服务商或纯生图端点时视为没有默认，避免选择器自动选中不可用于对话的模型。
 	const defaultModel = config?.defaultModel;
-	const defaultKey =
-		defaultModel && config?.providers[defaultModel.split("/", 1)[0] ?? ""]?.disabled ? undefined : defaultModel;
+	const defaultKey = useMemo(() => {
+		if (!defaultModel) return undefined;
+		const slash = defaultModel.indexOf("/");
+		const providerId = slash > 0 ? defaultModel.slice(0, slash) : defaultModel;
+		const modelId = slash > 0 ? defaultModel.slice(slash + 1) : undefined;
+		const provider = config?.providers[providerId];
+		if (!provider) return defaultModel;
+		if (provider.disabled) return undefined;
+		const matchedModel = modelId ? provider.models?.find((item) => item.id === modelId) : undefined;
+		if (isImageOnlyModelApi(matchedModel?.api ?? provider.api)) return undefined;
+		return defaultModel;
+	}, [config?.providers, defaultModel]);
 
 	return { options, grouped, defaultKey, iconFor, labelFor };
 }

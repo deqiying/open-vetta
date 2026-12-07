@@ -39,7 +39,6 @@
 		"packages/skill-presets",
 		"apps/cli-host",
 		"apps/desktop",
-		"apps/remote-relay",
 		"apps/docs-site",
 		"packages/coding-agent/examples/extensions/with-deps",
 		"packages/coding-agent/examples/extensions/custom-provider-anthropic",

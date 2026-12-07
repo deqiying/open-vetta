@@ -13,21 +13,21 @@
 }
 
 .driver-popover.vetta-driver-popover .driver-popover-title {
-	font-size: 14px;
+	font-size: calc(14px * var(--vetta-font-scale, 1));
 	font-weight: 600;
 	line-height: 1.35;
 	color: var(--foreground);
 }
 
 .driver-popover.vetta-driver-popover .driver-popover-description {
-	font-size: 12px;
+	font-size: calc(12px * var(--vetta-font-scale, 1));
 	line-height: 1.55;
 	color: color-mix(in srgb, var(--muted-foreground) 85%, transparent);
 	margin-top: 6px;
 }
 
 .driver-popover.vetta-driver-popover .driver-popover-progress-text {
-	font-size: 11px;
+	font-size: calc(11px * var(--vetta-font-scale, 1));
 	color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
 }
 
@@ -39,7 +39,7 @@
 .driver-popover.vetta-driver-popover .driver-popover-next-btn {
 	border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 	border-radius: 0.5rem;
-	font-size: 12px;
+	font-size: calc(12px * var(--vetta-font-scale, 1));
 	font-weight: 500;
 	line-height: 1;
 	padding: 7px 12px;

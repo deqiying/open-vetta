@@ -83,3 +83,16 @@
    - `edit_image` 支持最多 16 张参考图（`sourceImageIds` / `sourceImagePaths`）及可选 `maskImagePath`（以 `role: "mask"` 传给宿主），并完整兼容原有单图 `sourceImageId` / `sourceImagePath`。
 3. **统一环境变量 API Key 解析**：
    - `ModelConfigImageProviderBridge` 与 `CustomImageProviderManager` 统一复用 `@vetta-org/runtime-node` 的 `createNodeConfigurationValueResolver`，在配置值为环境变量名（如 `OPENAI_API_KEY`）、`env:VAR`、`$VAR`、`${VAR}` 或 `!cmd` / `cmd:` 时按需解析；仍不隐式回退读取未配置的宿主环境变量。
+
+## 修订（2026-12）：移除独立「自定义图片服务」，全面收口至「模型配置」
+
+为消除「Agent 配置 → 图片」与「模型配置」两套并行的端点与密钥维护入口，本次修订完全移除独立的「自定义图片服务」：
+
+1. **移除独立入口、存储与 IPC**：
+   - 移除「Agent 配置 → 图片」中的自定义图片服务列表与表单，仅保留文生图/图生图默认模型选择与「前往模型配置」跳转入口；
+   - 移除 `CustomImageProviderManager`、`vetta:media:custom-image-providers:{list,save,remove}` IPC 通道与 preload `media.customImageProviders` 接口；
+   - 启动时通过幂等迁移（`migrateLegacyCustomImageProviders`）自动把存量 `~/.vetta/desktop-app/custom-image-providers.json` 及 Vault `image-providers` 命名空间密钥迁入 `models.json` 与 `ModelCredentialStore`，并同步改写 `desktop-config.json` 中指向 `custom-openai:<id>` 的默认路由为 `model-config:<providerId>`，成功后清理旧文件与旧密钥。
+2. **专用纯生图端点类型与对话模型隔离**：
+   - 「模型配置」的端点 API 类型新增 `openai-images` 与 `google-gemini-images` 两个纯生图端点类型（同时保留 `openai-completions` / `openai-responses` / `google-generative-ai` 等混合端点能力）；
+   - `ModelConfigImageProviderBridge` 将 `google-gemini-images` 与 `google-generative-ai` 默认推断为 `google-gemini` 生图协议，`openai-images` 默认推断为 `openai-images` 生图协议，并支持模型级 `imageGeneration.protocol` 显式覆写；
+   - 凡有效 API 为 `openai-images` 或 `google-gemini-images` 的纯生图模型，在 `coding-agent` `loadLocalModelConfig`、`ModelSettingsService.list()` 与桌面端对话模型选择器 `useModelOptions` 中统一排除，避免污染聊天与默认模型选择；在模型编辑表单中默认开启「支持文生图」并隐藏仅对对话模型有效的参数。

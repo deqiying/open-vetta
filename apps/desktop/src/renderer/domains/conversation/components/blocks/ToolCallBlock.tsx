@@ -114,7 +114,11 @@ function ToolCallContent({
 
 	return (
 		<>
-			{block.mcpApp && !exportMode ? <McpAppSurface attachment={block.mcpApp} input={block.args} /> : null}
+			{block.mcpApp && !exportMode ? (
+				<div data-font-scope="ui">
+					<McpAppSurface attachment={block.mcpApp} input={block.args} />
+				</div>
+			) : null}
 			{projection.hasMeta && block.startedAt !== undefined ? (
 				<div
 					className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground/50"

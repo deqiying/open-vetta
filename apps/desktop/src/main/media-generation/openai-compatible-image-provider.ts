@@ -31,20 +31,9 @@ import { openAiResponsesImageProtocolAdapter } from "./protocols/openai-response
  * API Key 只在发请求的这一刻从 `getApiKey` 取出，不进描述符、不进日志、不进错误信息。
  */
 
-export const CUSTOM_IMAGE_PROVIDER_ID_PREFIX = "custom-openai:";
 export const MAX_IMAGE_EDIT_REFERENCES = 16;
 
 export type { CustomImageFetch, ImageGenerationProtocol } from "./image-protocol-types.js";
-
-export interface CustomImageProviderConfig {
-	readonly id: string;
-	readonly name: string;
-	readonly protocol?: ImageGenerationProtocol;
-	readonly baseUrl: string;
-	readonly model: string;
-	readonly supportsTextToImage: boolean;
-	readonly supportsImageToImage: boolean;
-}
 
 export interface OpenAiCompatibleImageModelConfig {
 	readonly id: string;
@@ -74,10 +63,6 @@ const PROTOCOL_ADAPTERS: Readonly<Record<ImageGenerationProtocol, ImageProtocolA
 	"google-gemini": googleGeminiProtocolAdapter,
 	"openai-responses": openAiResponsesImageProtocolAdapter,
 };
-
-export function customImageProviderId(id: string): string {
-	return `${CUSTOM_IMAGE_PROVIDER_ID_PREFIX}${id}`;
-}
 
 function failedJob(error: MediaFailure): MediaProviderJob {
 	return { id: randomUUID(), status: "failed", error };
@@ -303,7 +288,7 @@ export function createOpenAiCompatibleMultiModelImageProvider(
 					code: "unauthenticated",
 					message:
 						config.missingApiKeyMessage ??
-						`The API key for image service "${config.displayName}" is not available. Re-enter it in Settings → Agent → Images.`,
+						`The API key for AI service "${config.displayName}" is not available. Check it in Settings → Models.`,
 					retryable: false,
 				});
 			}
@@ -321,33 +306,4 @@ export function createOpenAiCompatibleMultiModelImageProvider(
 			}
 		},
 	};
-}
-
-export function createOpenAiCompatibleImageProvider(
-	artifacts: MediaArtifactStore,
-	config: CustomImageProviderConfig,
-	getApiKey: () => string | undefined,
-	fetchImpl: CustomImageFetch,
-): MediaProviderRegistration {
-	return createOpenAiCompatibleMultiModelImageProvider(
-		artifacts,
-		{
-			providerId: customImageProviderId(config.id),
-			displayName: config.name,
-			...(config.protocol ? { protocol: config.protocol } : {}),
-			baseUrl: config.baseUrl,
-			models: [
-				{
-					id: config.model,
-					displayName: config.model,
-					...(config.protocol ? { protocol: config.protocol } : {}),
-					supportsTextToImage: config.supportsTextToImage,
-					supportsImageToImage: config.supportsImageToImage,
-				},
-			],
-			requireApiKey: true,
-		},
-		getApiKey,
-		fetchImpl,
-	);
 }

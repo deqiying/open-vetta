@@ -52,3 +52,38 @@ describe("useModelOptions 停用的服务商", () => {
 		expect(renderOptions({ ...config, defaultModel: "kimi/k2" }).defaultKey).toBe("kimi/k2");
 	});
 });
+
+describe("useModelOptions 纯生图端点与模型隔离", () => {
+	it("过滤 openai-images 和 google-gemini-images 纯生图端点与模型，保留对话与混合模型", () => {
+		const mixedConfig: ModelsConfigData = {
+			defaultModel: "images-oai/gpt-image-1.5",
+			providers: {
+				"images-oai": {
+					displayName: "OpenAI Images",
+					api: "openai-images",
+					models: [{ id: "gpt-image-1.5", imageGeneration: { textToImage: true, imageToImage: true } }],
+				},
+				"images-gemini": {
+					displayName: "Gemini Images",
+					api: "google-gemini-images",
+					models: [{ id: "gemini-2.5-flash-image", imageGeneration: { textToImage: true } }],
+				},
+				relay: {
+					displayName: "Relay",
+					api: "openai-completions",
+					models: [
+						{ id: "gpt-5" },
+						{ id: "gpt-image-1", api: "openai-images", imageGeneration: { textToImage: true } },
+						{ id: "gemini-2.5-flash-image", api: "google-gemini-images", imageGeneration: { textToImage: true } },
+						{ id: "gemini-multimodal", api: "google-generative-ai", imageGeneration: { textToImage: true } },
+					],
+				},
+			},
+		};
+
+		const { options, grouped, defaultKey } = renderOptions(mixedConfig);
+		expect(options.map((option) => option.key)).toEqual(["relay/gpt-5", "relay/gemini-multimodal"]);
+		expect([...grouped.keys()]).toEqual(["relay"]);
+		expect(defaultKey).toBeUndefined();
+	});
+});

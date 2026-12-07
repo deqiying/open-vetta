@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RuntimeToolResult } from "@vetta/runtime-core/kernel";
 import { describe, expect, it } from "vitest";
 import { type CommandToolExecutor, createNodeCodingToolEnvironment } from "../../src/coding/index.js";
@@ -63,6 +66,46 @@ describe("Node coding tool environment", () => {
 				writePathPolicy: allowAllPaths,
 			}),
 		).toThrowError("requires foregroundCommand or commandExecutor");
+	});
+
+	it("wires executableResolver into glob, grep, find, and dir_tree", async () => {
+		const workspace = mkdtempSync(join(tmpdir(), "vetta-node-tool-env-"));
+		const resolvedTools: string[] = [];
+		try {
+			const environment = createNodeCodingToolEnvironment({
+				cwd: workspace,
+				commandExecutor: successfulCommandExecutor,
+				executableResolver: {
+					resolve: async (tool) => {
+						resolvedTools.push(tool);
+						return undefined;
+					},
+				},
+				editPathPolicy: allowAllPaths,
+				writePathPolicy: allowAllPaths,
+			});
+			const byName = new Map(environment.registrations.map(({ tool }) => [tool.name, tool]));
+			const signal = new AbortController().signal;
+			const request = { sessionId: "session-1", turnId: "turn-1", signal };
+
+			await expect(
+				byName.get("glob")!.execute({ ...request, toolCallId: "1", input: { pattern: "*.ts" } }),
+			).rejects.toThrow("ripgrep (rg) is not available");
+			await expect(
+				byName.get("grep")!.execute({ ...request, toolCallId: "2", input: { pattern: "foo" } }),
+			).rejects.toThrow("ripgrep (rg) is not available");
+			await expect(
+				byName.get("find")!.execute({ ...request, toolCallId: "3", input: { pattern: "*.ts" } }),
+			).rejects.toThrow("fd is not available");
+			await expect(byName.get("dir_tree")!.execute({ ...request, toolCallId: "4", input: {} })).rejects.toThrow(
+				"fd is not available",
+			);
+
+			expect(resolvedTools).toEqual(["rg", "rg", "fd", "fd"]);
+			environment.dispose();
+		} finally {
+			rmSync(workspace, { recursive: true, force: true });
+		}
 	});
 });
 

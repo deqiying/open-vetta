@@ -52,6 +52,7 @@ describe("ToolCall compound primitives", () => {
 		expect(button.className).toContain("max-w-full");
 		expect(button.className).not.toMatch(/(?:^|\s)w-full(?:\s|$)/);
 		expect(button.lastElementChild?.className).toContain("alt-arrow-right");
+		expect(button.closest("[data-font-scope='process']")).not.toBeNull();
 		await userEvent.click(button);
 		expect(onToggle).toHaveBeenCalledOnce();
 	});
@@ -72,6 +73,7 @@ describe("ToolCall compound primitives", () => {
 		);
 		expect(screen.queryByRole("button")).toBeNull();
 		expect(screen.getByText("diff body")).toBeTruthy();
+		expect(screen.getByText("diff body").closest("[data-font-scope='process']")).not.toBeNull();
 	});
 
 	it("rejects behavior primitives outside their Root", () => {
@@ -146,6 +148,7 @@ describe("message content compound primitives", () => {
 			</ProgressGroup.Root>,
 		);
 		expect(container.querySelector(".icon-\\[solar--refresh-linear\\].animate-spin")).toBeTruthy();
+		expect(container.querySelector("[data-font-scope='process']")).not.toBeNull();
 
 		rerender(
 			<ProgressGroup.Root blockCount={1} done>

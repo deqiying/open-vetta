@@ -42,7 +42,7 @@ export function ToolCallGroupView({
 	const open = expanded || exportMode || forceExpanded;
 
 	return (
-		<div className="min-w-0 w-full">
+		<div data-font-scope="process" className="min-w-0 w-full">
 			<button
 				type="button"
 				onClick={() => setExpanded(!expanded)}

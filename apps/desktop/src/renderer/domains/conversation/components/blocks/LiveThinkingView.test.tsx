@@ -81,4 +81,13 @@ describe("LiveThinkingView", () => {
 		expect(root?.className).toContain("grid-rows-[0fr]");
 		expect(root?.getAttribute("style") ?? "").not.toMatch(/height/i);
 	});
+
+	it("挂载执行过程字号作用域并按字号变量动态计算三行视口高度", () => {
+		const { container } = render(<LiveThinkingView text="thinking..." />);
+		const root = container.firstElementChild as HTMLElement | null;
+		const viewport = viewportOf(container);
+
+		expect(root?.getAttribute("data-font-scope")).toBe("process");
+		expect(viewport.style.maxHeight).toContain("var(--vetta-font-scale, 1)");
+	});
 });

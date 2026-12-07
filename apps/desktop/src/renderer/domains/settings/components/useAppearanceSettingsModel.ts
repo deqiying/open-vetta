@@ -5,13 +5,27 @@ import { useLanguage } from "@shared/hooks/useLanguage";
 import { useNewSessionTexture } from "@shared/hooks/useNewSessionTexture";
 import { useTheme } from "@shared/hooks/useTheme";
 import { useUiZoom } from "@shared/hooks/useUiZoom";
-import type { ThemeMode } from "@shared/store/atoms";
+import {
+	fontSizePreferencesAtom,
+	PROCESS_FONT_SIZE_DEFAULT,
+	PROCESS_FONT_SIZE_STEPS,
+	type ProcessFontSize,
+	type ProcessFontSizeStep,
+	processFontSizeStepIndex,
+	resolveEffectiveProcessFontSize,
+	type ThemeMode,
+	UI_FONT_SIZE_DEFAULT,
+	UI_FONT_SIZE_STEPS,
+	type UiFontSize,
+	uiFontSizeStepIndex,
+} from "@shared/store/atoms";
 import { CHAT_BACKGROUND_CATALOG, type ChatBackgroundId } from "@shared/theme/chat-background";
 import { NEW_SESSION_TEXTURE_CATALOG, type NewSessionTextureId } from "@shared/theme/new-session-texture";
 import { ORNAMENT_CATALOG, type OrnamentId } from "@shared/theme/ornament";
 import { useThemeRuntime } from "@shared/theme/runtime";
 import { THEMES } from "@shared/theme/themes";
 import type { ThemeDef } from "@shared/theme/tokens";
+import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { APP_ICON_IDS, type AppIconId } from "@/shared/app-icon";
@@ -120,8 +134,12 @@ export interface AppearanceSettingsModel {
 		selectUiTheme: (id: string) => void;
 		setChatBackground: (id: ChatBackgroundId) => void;
 		setOrnament: (id: OrnamentId) => void;
+		setProcessFontSize: (size: ProcessFontSize) => void;
 		setTexture: (id: NewSessionTextureId) => void;
+		setUiFontSize: (size: UiFontSize) => void;
 		setUiZoom: (factor: number) => void;
+		resetProcessFontSize: () => void;
+		resetUiFontSize: () => void;
 		resetUiZoom: () => void;
 	};
 	activeUiThemeId: string;
@@ -134,17 +152,30 @@ export interface AppearanceSettingsModel {
 		newSessionDecorHint: string;
 		newSessionDecorTitle: string;
 		ornamentHint: string;
+		processFontSizeFollow: string;
+		processFontSizeHint: string;
+		processFontSizeReset: string;
+		processFontSizeSliderLabel: string;
+		processFontSizeThinkingPreview: string;
+		processFontSizeToolPreview: string;
 		sections: {
 			appIcon: string;
 			language: string;
 			mode: string;
 			ornament: string;
+			processFontSize: string;
 			texture: string;
 			theme: string;
+			uiFontSize: string;
 			uiTheme: string;
 			uiZoom: string;
 		};
 		textureHint: string;
+		uiFontSizeHint: string;
+		uiFontSizePreview: string;
+		uiFontSizeReset: string;
+		uiFontSizeSliderLabel: string;
+		uiZoomHint: string;
 		uiZoomReset: string;
 		uiZoomSliderLabel: string;
 		title: string;
@@ -156,12 +187,26 @@ export interface AppearanceSettingsModel {
 	modeOptions: AppearanceModeOption[];
 	ornamentId: OrnamentId;
 	ornamentOptions: AppearanceOrnamentOption[];
+	processFontSize: {
+		default: ProcessFontSize;
+		effectiveSize: number;
+		followUi: boolean;
+		size: ProcessFontSize;
+		stepIndex: number;
+		steps: readonly ProcessFontSizeStep[];
+	};
 	/** 是否展示「界面主题」区段（`VETTA_SHOW_UI_THEME=true`） */
 	showUiTheme: boolean;
 	textureId: NewSessionTextureId;
 	textureOptions: AppearanceTextureOption[];
 	themeName: string;
 	themes: ThemeDef[];
+	uiFontSize: {
+		default: UiFontSize;
+		size: UiFontSize;
+		stepIndex: number;
+		steps: readonly UiFontSize[];
+	};
 	uiThemes: AppearanceUiThemeOption[];
 	uiZoom: { default: number; factor: number; stepIndex: number; steps: readonly number[] };
 }
@@ -259,6 +304,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 	const { activeThemeId, availableThemes, selectTheme, status: themeRuntimeStatus } = useThemeRuntime();
 	const { languagePreference, setLanguage } = useLanguage();
 	const { factor: uiZoomFactor, setFactor: setUiZoomFactor, reset: resetUiZoom } = useUiZoom();
+	const [fontSizePreferences, updateFontSizePreferences] = useAtom(fontSizePreferencesAtom);
 	const { ornamentId, setOrnament } = useHeroOrnament();
 	const { textureId, setTexture } = useNewSessionTexture();
 	const { backgroundId, setBackground } = useChatBackground();
@@ -370,17 +416,30 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 			newSessionDecorHint: t("newSessionDecorHint"),
 			newSessionDecorTitle: t("newSessionDecorTitle"),
 			ornamentHint: t("ornamentHint"),
+			processFontSizeFollow: t("processFontSizeFollow"),
+			processFontSizeHint: t("processFontSizeHint"),
+			processFontSizeReset: t("processFontSizeReset"),
+			processFontSizeSliderLabel: t("processFontSizeSliderLabel"),
+			processFontSizeThinkingPreview: t("processFontSizeThinkingPreview"),
+			processFontSizeToolPreview: t("processFontSizeToolPreview"),
 			sections: {
 				appIcon: t(SETTINGS_SECTION["appearance-app-icon"].titleKey),
 				language: t(SETTINGS_SECTION["appearance-language"].titleKey),
 				mode: t(SETTINGS_SECTION["appearance-mode"].titleKey),
 				ornament: t(SETTINGS_SECTION["appearance-ornament"].titleKey),
+				processFontSize: t(SETTINGS_SECTION["appearance-process-font-size"].titleKey),
 				texture: t(SETTINGS_SECTION["appearance-texture"].titleKey),
 				theme: t(SETTINGS_SECTION["appearance-theme"].titleKey),
+				uiFontSize: t(SETTINGS_SECTION["appearance-ui-font-size"].titleKey),
 				uiTheme: t(SETTINGS_SECTION["appearance-ui-theme"].titleKey),
 				uiZoom: t(SETTINGS_SECTION["appearance-ui-zoom"].titleKey),
 			},
 			textureHint: t("textureHint"),
+			uiFontSizeHint: t("uiFontSizeHint"),
+			uiFontSizePreview: t("uiFontSizePreview"),
+			uiFontSizeReset: t("uiFontSizeReset"),
+			uiFontSizeSliderLabel: t("uiFontSizeSliderLabel"),
+			uiZoomHint: t("uiZoomHint"),
 			uiZoomReset: t("uiZoomReset"),
 			uiZoomSliderLabel: t("uiZoomSliderLabel"),
 			title: t("appearanceTitle"),
@@ -417,12 +476,33 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 				setOrnament(id);
 				recordSettingsUsage({ tab: "appearance", action: "changed", target: "ornament", value: id });
 			},
+			setProcessFontSize: (size) => {
+				updateFontSizePreferences({ processFontSize: size });
+				recordSettingsUsage({
+					tab: "appearance",
+					action: "changed",
+					target: "process-font-size",
+					value: String(size),
+				});
+			},
 			setTexture: (id) => {
 				setTexture(id);
 				recordSettingsUsage({ tab: "appearance", action: "changed", target: "new-session-texture", value: id });
 			},
+			setUiFontSize: (size) => {
+				updateFontSizePreferences({ uiFontSize: size });
+				recordSettingsUsage({ tab: "appearance", action: "changed", target: "ui-font-size", value: String(size) });
+			},
 			setUiZoom: (factor) => {
 				setUiZoomFactor(factor);
+			},
+			resetProcessFontSize: () => {
+				updateFontSizePreferences({ processFontSize: PROCESS_FONT_SIZE_DEFAULT });
+				recordSettingsUsage({ tab: "appearance", action: "changed", target: "process-font-size", value: "reset" });
+			},
+			resetUiFontSize: () => {
+				updateFontSizePreferences({ uiFontSize: UI_FONT_SIZE_DEFAULT });
+				recordSettingsUsage({ tab: "appearance", action: "changed", target: "ui-font-size", value: "reset" });
 			},
 			resetUiZoom: () => {
 				resetUiZoom();
@@ -440,8 +520,14 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 			setTexture,
 			setThemeName,
 			setUiZoomFactor,
+			updateFontSizePreferences,
 		],
 	);
+
+	const effectiveProcessSize = resolveEffectiveProcessFontSize(fontSizePreferences);
+	const processStepSize = (
+		fontSizePreferences.processFontSize === "follow" ? effectiveProcessSize : fontSizePreferences.processFontSize
+	) as ProcessFontSizeStep;
 
 	return {
 		actions,
@@ -456,11 +542,25 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 		modeOptions,
 		ornamentId,
 		ornamentOptions,
+		processFontSize: {
+			default: PROCESS_FONT_SIZE_DEFAULT,
+			effectiveSize: effectiveProcessSize,
+			followUi: fontSizePreferences.processFontSize === "follow",
+			size: fontSizePreferences.processFontSize,
+			stepIndex: processFontSizeStepIndex(processStepSize),
+			steps: PROCESS_FONT_SIZE_STEPS,
+		},
 		showUiTheme: isAppearanceUiThemeEnabled(),
 		textureId,
 		textureOptions,
 		themeName,
 		themes,
+		uiFontSize: {
+			default: UI_FONT_SIZE_DEFAULT,
+			size: fontSizePreferences.uiFontSize,
+			stepIndex: uiFontSizeStepIndex(fontSizePreferences.uiFontSize),
+			steps: UI_FONT_SIZE_STEPS,
+		},
 		uiThemes,
 		uiZoom: {
 			default: UI_ZOOM_DEFAULT,

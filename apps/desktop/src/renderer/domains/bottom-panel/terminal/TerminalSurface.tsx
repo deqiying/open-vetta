@@ -6,7 +6,8 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { pathBasename } from "@shared/lib/utils";
-import { useAtom } from "jotai";
+import { fontSizePreferencesAtom, resolveTerminalFontSize } from "@shared/store/atoms";
+import { useAtom, useAtomValue } from "jotai";
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TerminalEventEnvelope } from "../../../../shared/terminal-ipc";
@@ -57,6 +58,10 @@ export function TerminalSurface(): JSX.Element {
 	/** 由建终端的 effect 填上；折叠期间跳过的尺寸变化靠它在展开后补一次。 */
 	const refitRef = useRef<(() => void) | null>(null);
 	const terminalRef = useRef<Terminal | null>(null);
+	const { uiFontSize } = useAtomValue(fontSizePreferencesAtom);
+	const terminalFontSize = resolveTerminalFontSize(uiFontSize);
+	const terminalFontSizeRef = useRef(terminalFontSize);
+	terminalFontSizeRef.current = terminalFontSize;
 	const [focusRequest, setFocusRequest] = useAtom(bottomPanelFocusRequestAtom);
 
 	useEffect(() => {
@@ -70,7 +75,7 @@ export function TerminalSurface(): JSX.Element {
 		const terminal = new Terminal({
 			allowProposedApi: true,
 			cursorBlink: true,
-			fontSize: 12,
+			fontSize: terminalFontSizeRef.current,
 			fontFamily: getComputedStyle(container).getPropertyValue("--font-mono") || "monospace",
 			lineHeight: 1.2,
 			macOptionIsMeta: true,
@@ -244,6 +249,14 @@ export function TerminalSurface(): JSX.Element {
 		const label = launchLabel ?? (cwd ? pathBasename(cwd) : "");
 		handleRef.current.setMeta({ label: label || t("bottomPanel.terminal.title") });
 	}, [cwd, launchLabel, tabId, t]);
+
+	// 界面字体大小变化时原地更新终端字号并重新 fit，不重建 PTY 会话。
+	useEffect(() => {
+		const terminal = terminalRef.current;
+		if (!terminal || terminal.options.fontSize === terminalFontSize) return;
+		terminal.options.fontSize = terminalFontSize;
+		refitRef.current?.();
+	}, [terminalFontSize]);
 
 	// 重新成为活动格时补一次 fit：折叠期间容器高度是 0，那段时间的尺寸变化都被跳过了。
 	useEffect(() => {

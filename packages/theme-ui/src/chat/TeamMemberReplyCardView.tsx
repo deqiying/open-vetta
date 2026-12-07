@@ -109,7 +109,10 @@ export function TeamMemberReplyCardView({
 				) : null}
 			</div>
 			{expanded ? (
-				<div className="flex max-h-[240px] min-h-0 flex-col gap-2 border-t border-border/30 px-3.5 py-3">
+				<div
+					data-font-scope="process"
+					className="flex max-h-[240px] min-h-0 flex-col gap-2 border-t border-border/30 px-3.5 py-3"
+				>
 					{thinking ? (
 						<span className="min-h-0 overflow-y-auto">
 							<LiveThinkingView text={thinking} />

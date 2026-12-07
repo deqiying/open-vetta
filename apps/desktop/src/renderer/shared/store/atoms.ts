@@ -1,5 +1,6 @@
 // Re-export hub — all domain atoms are in separate files
 
+export * from "../theme/font-size";
 export * from "./action-approval-atoms";
 export * from "./activity-atoms";
 export * from "./background-tasks-atoms";

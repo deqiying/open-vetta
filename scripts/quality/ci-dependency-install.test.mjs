@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installCiDependencies } from "./install-ci-dependencies.mjs";
 
@@ -39,6 +39,69 @@ describe("CI dependency installation", () => {
 
 	it("runs the shared cross-platform installer from the composite action", () => {
 		expect(installAction).toContain("run: node scripts/quality/install-ci-dependencies.mjs");
+		expect(installAction).toContain("working-directory:");
+		expect(installAction).toContain("CI_INSTALL_WORKING_DIRECTORY: $" + "{{ inputs.working-directory }}");
+	});
+
+	it("keeps every CI-installed bun.lock compatible with the pinned root Bun version", () => {
+		const rootPackageJson = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+		const bunVersionMatch = /^bun@(\d+)\.(\d+)\.\d+/.exec(rootPackageJson.packageManager ?? "");
+		expect(bunVersionMatch, "root package.json packageManager must pin a Bun version").not.toBeNull();
+
+		const major = Number(bunVersionMatch[1]);
+		const minor = Number(bunVersionMatch[2]);
+		// Bun 1.3.x 只支持 lockfileVersion <= 1；Bun 1.4.x 起新建锁文件会写入 lockfileVersion: 2。
+		const maxSupportedLockfileVersion = major < 1 || (major === 1 && minor < 4) ? 1 : 2;
+
+		const installDirs = new Set(["."]);
+		for (const workflow of workflowSources) {
+			const matches = workflow.source.matchAll(
+				/uses:\s*\.\/\.github\/actions\/install-bun-dependencies(?:\r?\n[ \t]+with:\r?\n[ \t]+working-directory:\s*([^\r\n#]+))?/g,
+			);
+			for (const match of matches) {
+				const workingDirectory = match[1]?.trim().replace(/^["']|["']$/g, "");
+				if (workingDirectory) installDirs.add(workingDirectory);
+			}
+		}
+
+		for (const installDir of installDirs) {
+			const lockfilePath = join(repoRoot, installDir, "bun.lock");
+			expect(existsSync(lockfilePath), `${installDir}/bun.lock must exist`).toBe(true);
+			const lockfileHeader = readFileSync(lockfilePath, "utf8").slice(0, 256);
+			const versionMatch = /"lockfileVersion"\s*:\s*(\d+)/.exec(lockfileHeader);
+			expect(versionMatch, `${installDir}/bun.lock must declare lockfileVersion`).not.toBeNull();
+			expect(
+				Number(versionMatch[1]),
+				`${installDir}/bun.lock lockfileVersion must be <= ${maxSupportedLockfileVersion} for ${rootPackageJson.packageManager}`,
+			).toBeLessThanOrEqual(maxSupportedLockfileVersion);
+		}
+	});
+
+	it("supports installing an isolated package directory through CI_INSTALL_WORKING_DIRECTORY", async () => {
+		const calls = [];
+		const cleanedPaths = [];
+		const exitCodes = [1, 0];
+
+		await installCiDependencies({
+			baseCwd: "/repo",
+			env: { CI_INSTALL_WORKING_DIRECTORY: "apps/remote-relay" },
+			runCommand: async (command, args, cwd) => {
+				calls.push({ command, args, cwd });
+				return exitCodes.shift();
+			},
+			cleanVirtualStore: async (virtualStoreDir) => {
+				cleanedPaths.push(virtualStoreDir);
+			},
+			delay: async () => undefined,
+			log: () => undefined,
+		});
+
+		const expectedDir = resolve("/repo", "apps/remote-relay");
+		expect(calls).toEqual([
+			{ command: "bun", args: ["install", "--frozen-lockfile"], cwd: expectedDir },
+			{ command: "bun", args: ["install", "--frozen-lockfile"], cwd: expectedDir },
+		]);
+		expect(cleanedPaths).toEqual([join(expectedDir, "node_modules", ".bun")]);
 	});
 
 	it("reuses completed downloads when a transient frozen install fails", async () => {

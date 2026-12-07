@@ -1,83 +1,132 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ImageGenerationSettingsSection } from "./ImageGenerationSettingsSection";
 import { AUTO_IMAGE_PROVIDER_ID, useImageGenerationSettingsModel } from "./useImageGenerationSettingsModel";
+
+const { openSettingsModalMock } = vi.hoisted(() => ({ openSettingsModalMock: vi.fn() }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./recordSettingsUsage", () => ({ recordSettingsUsage: vi.fn() }));
+vi.mock("@shared/store/atoms", () => ({ openSettingsModal: openSettingsModalMock }));
+
+afterEach(() => {
+	cleanup();
+	openSettingsModalMock.mockReset();
+});
 
 describe("useImageGenerationSettingsModel", () => {
-	it("lists providers by supported mode and persists user selections", async () => {
-		const set = vi.fn(async () => undefined);
-		const onMediaProvidersChanged = vi.fn(() => () => undefined);
+	it("lists providers by supported mode, reloads on model changes, and persists user selections", async () => {
+		const persistedPatches: Array<Record<string, unknown>> = [];
+		const set = vi.fn(async (patch: Record<string, unknown>) => {
+			persistedPatches.push(patch);
+		});
+		let modelsChangedHandler: (() => void) | undefined;
+		const onModelsChanged = vi.fn((handler: () => void) => {
+			modelsChangedHandler = handler;
+			return () => undefined;
+		});
+		let providers = [
+			{
+				id: "model-config:images-hub",
+				displayName: "Images Hub",
+				ownerId: "desktop-app",
+				protocolVersion: 5,
+				capabilities: [
+					{
+						operation: "generate",
+						kind: "image",
+						modes: ["text-to-image", "image-to-image"],
+						models: [
+							{
+								id: "gpt-image-2",
+								displayName: "GPT Image 2",
+								sourceDisplayName: "Images Hub",
+								modes: ["text-to-image", "image-to-image"],
+							},
+						],
+						defaultModelId: "gpt-image-2",
+					},
+				],
+			},
+			{
+				id: "model-config:text-only",
+				ownerId: "desktop-app",
+				protocolVersion: 5,
+				capabilities: [{ operation: "generate", kind: "image", modes: ["text-to-image"] }],
+			},
+		];
 		(window as unknown as { vetta: unknown }).vetta = {
 			config: {
 				get: vi.fn(async () => ({
-					imageGeneration: { textToImageProviderId: "remote:all" },
+					imageGeneration: { textToImageProviderId: "model-config:images-hub" },
 				})),
 				set,
 			},
-			media: {
-				customImageProviders: { list: vi.fn(async () => []) },
-				listProviders: vi.fn(async () => [
-					{
-						id: "remote:all",
-						displayName: "Remote Images",
-						ownerId: "remote",
-						protocolVersion: 5,
-						capabilities: [
-							{
-								operation: "generate",
-								kind: "image",
-								modes: ["text-to-image", "image-to-image"],
-								models: [
-									{ id: "openai/gpt-image-2", displayName: "GPT Image 2", sourceDisplayName: "OpenAI", modes: ["text-to-image", "image-to-image"] },
-								],
-								defaultModelId: "openai/gpt-image-2",
-							},
-						],
-					},
-					{
-						id: "remote:text-only",
-						ownerId: "remote",
-						protocolVersion: 5,
-						capabilities: [
-							{ operation: "generate", kind: "image", modes: ["text-to-image"] },
-						],
-					},
-				]),
-			},
-			plugins: { onMediaProvidersChanged },
+			media: { listProviders: vi.fn(async () => providers) },
+			models: { onChanged: onModelsChanged },
+			plugins: { onMediaProvidersChanged: vi.fn(() => () => undefined) },
 		};
 
 		const { result } = renderHook(() => useImageGenerationSettingsModel());
 		await waitFor(() => expect(result.current.loading).toBe(false));
 
-		expect(result.current.textToImageRouteId).toBe("remote%3Aall::openai%2Fgpt-image-2");
+		expect(result.current.textToImageRouteId).toBe("model-config%3Aimages-hub::gpt-image-2");
 		expect(result.current.textToImageOptions.map((option) => option.value)).toEqual([
 			AUTO_IMAGE_PROVIDER_ID,
-			"remote%3Aall::openai%2Fgpt-image-2",
-			"remote%3Atext-only",
+			"model-config%3Aimages-hub::gpt-image-2",
+			"model-config%3Atext-only",
 		]);
 		expect(result.current.imageToImageOptions.map((option) => option.value)).toEqual([
 			AUTO_IMAGE_PROVIDER_ID,
-			"remote%3Aall::openai%2Fgpt-image-2",
+			"model-config%3Aimages-hub::gpt-image-2",
 		]);
 
 		await act(async () => {
-			await result.current.actions.setImageToImageRoute("remote%3Aall::openai%2Fgpt-image-2");
+			await result.current.actions.setImageToImageRoute("model-config%3Aimages-hub::gpt-image-2");
 		});
-		expect(set).toHaveBeenCalledWith({
-			imageGeneration: { imageToImageProviderId: "remote:all", imageToImageModelId: "openai/gpt-image-2" },
-		});
-
 		await act(async () => {
 			await result.current.actions.setTextToImageRoute(AUTO_IMAGE_PROVIDER_ID);
 		});
-		expect(set).toHaveBeenLastCalledWith({
-			imageGeneration: { textToImageProviderId: null, textToImageModelId: null },
+		expect(persistedPatches).toEqual([
+			{ imageGeneration: { imageToImageProviderId: "model-config:images-hub", imageToImageModelId: "gpt-image-2" } },
+			{ imageGeneration: { textToImageProviderId: null, textToImageModelId: null } },
+		]);
+
+		providers = [
+			...providers,
+			{
+				id: "model-config:gemini-img",
+				displayName: "Gemini Images",
+				ownerId: "desktop-app",
+				protocolVersion: 5,
+				capabilities: [
+					{
+						operation: "generate",
+						kind: "image",
+						modes: ["text-to-image"],
+						models: [
+							{
+								id: "gemini-2.5-flash-image",
+								displayName: "Gemini 2.5 Flash Image",
+								sourceDisplayName: "Gemini Images",
+								modes: ["text-to-image"],
+							},
+						],
+						defaultModelId: "gemini-2.5-flash-image",
+					},
+				],
+			},
+		];
+		await act(async () => {
+			modelsChangedHandler?.();
 		});
-		expect(onMediaProvidersChanged).toHaveBeenCalledOnce();
+		await waitFor(() =>
+			expect(result.current.textToImageOptions).toContainEqual({
+				value: "model-config%3Agemini-img::gemini-2.5-flash-image",
+				label: "Gemini Images · Gemini 2.5 Flash Image",
+			}),
+		);
 	});
 
 	it("keeps a missing saved provider visible as unavailable", async () => {
@@ -86,7 +135,7 @@ describe("useImageGenerationSettingsModel", () => {
 				get: vi.fn(async () => ({ imageGeneration: { textToImageProviderId: "missing:images" } })),
 				set: vi.fn(async () => undefined),
 			},
-			media: { customImageProviders: { list: vi.fn(async () => []) }, listProviders: vi.fn(async () => []) },
+			media: { listProviders: vi.fn(async () => []) },
 			plugins: { onMediaProvidersChanged: vi.fn(() => () => undefined) },
 		};
 		const { result } = renderHook(() => useImageGenerationSettingsModel());
@@ -98,120 +147,26 @@ describe("useImageGenerationSettingsModel", () => {
 		});
 	});
 
-	it("saves a custom service, sends the key one-way, then reloads so it shows up in the dropdowns", async () => {
-		const custom = [] as Array<Record<string, unknown>>;
-		const providers = [] as Array<Record<string, unknown>>;
-		const save = vi.fn(async (input: Record<string, unknown>) => {
-			custom.push({ ...input, id: "c1", apiKey: undefined, hasApiKey: true });
-			providers.push({
-				id: "custom-openai:c1",
-				displayName: input.name,
-				ownerId: "desktop-app",
-				protocolVersion: 5,
-				capabilities: [
-					{
-						operation: "generate",
-						kind: "image",
-						modes: ["text-to-image"],
-						models: [{ id: input.model, sourceDisplayName: input.name, modes: ["text-to-image"] }],
-						defaultModelId: input.model,
-					},
-				],
-			});
-			return custom[0];
-		});
+	it("renders only text-to-image / image-to-image selectors and jumps to Models settings", async () => {
 		(window as unknown as { vetta: unknown }).vetta = {
 			config: { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined) },
-			media: {
-				customImageProviders: { list: vi.fn(async () => custom), save, remove: vi.fn(async () => undefined) },
-				listProviders: vi.fn(async () => providers),
-			},
-			plugins: { onMediaProvidersChanged: vi.fn(() => () => undefined) },
-		};
-		const { result } = renderHook(() => useImageGenerationSettingsModel());
-		await waitFor(() => expect(result.current.loading).toBe(false));
-
-		act(() => result.current.custom.startAdd());
-		act(() => result.current.custom.updateDraft({ name: "Mine", baseUrl: "https://x.example/v1", model: "m-1" }));
-		await act(async () => result.current.custom.save());
-		expect(save).not.toHaveBeenCalled(); // 缺 key，前端先拦
-		expect(result.current.custom.error).toBe("agentSettings.imageGeneration.custom.errors.apiKey");
-
-		act(() => result.current.custom.updateDraft({ apiKey: " sk-secret " }));
-		await act(async () => result.current.custom.save());
-
-		expect(save).toHaveBeenCalledWith({
-			name: "Mine",
-			protocol: "openai-images",
-			baseUrl: "https://x.example/v1",
-			model: "m-1",
-			supportsTextToImage: true,
-			supportsImageToImage: false,
-			apiKey: "sk-secret",
-		});
-		expect(result.current.custom.draft).toBeNull();
-		expect(result.current.custom.providers).toHaveLength(1);
-		expect(JSON.stringify(result.current.custom.providers)).not.toContain("sk-secret");
-		expect(result.current.textToImageOptions).toContainEqual({
-			value: "custom-openai%3Ac1::m-1",
-			label: "Mine · m-1",
-		});
-		expect(result.current.imageToImageOptions).toHaveLength(1); // 只有「自动」
-	});
-
-	it("preserves and saves non-default image generation protocols when adding or editing", async () => {
-		const stored = [
-			{
-				id: "c-gemini",
-				name: "Gemini Img",
-				protocol: "google-gemini" as const,
-				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-				model: "gemini-2.5-flash-image",
-				supportsTextToImage: true,
-				supportsImageToImage: true,
-				hasApiKey: true,
-			},
-		];
-		const savedPayloads: Record<string, unknown>[] = [];
-		const save = vi.fn(async (input: Record<string, unknown>) => {
-			savedPayloads.push(input);
-			const updated = { ...stored[0]!, ...input, apiKey: undefined, hasApiKey: true };
-			stored[0] = updated as (typeof stored)[number];
-			return updated;
-		});
-		(window as unknown as { vetta: unknown }).vetta = {
-			config: { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined) },
-			media: {
-				customImageProviders: {
-					list: vi.fn(async () => [...stored]),
-					save,
-					remove: vi.fn(async () => undefined),
-				},
-				listProviders: vi.fn(async () => []),
-			},
+			media: { listProviders: vi.fn(async () => []) },
 			plugins: { onMediaProvidersChanged: vi.fn(() => () => undefined) },
 		};
 
-		const { result } = renderHook(() => useImageGenerationSettingsModel());
-		await waitFor(() => expect(result.current.loading).toBe(false));
+		function Harness(): JSX.Element {
+			return <ImageGenerationSettingsSection model={useImageGenerationSettingsModel()} />;
+		}
 
-		act(() => result.current.custom.startEdit("c-gemini"));
-		expect(result.current.custom.draft?.protocol).toBe("google-gemini");
+		render(<Harness />);
+		await waitFor(() => expect(screen.queryByText("agentSettings.imageGeneration.loading")).toBeNull());
 
-		act(() => result.current.custom.updateDraft({ protocol: "openai-responses" }));
-		await act(async () => result.current.custom.save());
+		expect(screen.getByText("agentSettings.imageGeneration.textToImage")).toBeTruthy();
+		expect(screen.getByText("agentSettings.imageGeneration.imageToImage")).toBeTruthy();
+		expect(screen.queryByText("agentSettings.imageGeneration.custom.title")).toBeNull();
+		expect(screen.queryByText("agentSettings.imageGeneration.custom.add")).toBeNull();
 
-		expect(savedPayloads).toEqual([
-			{
-				id: "c-gemini",
-				name: "Gemini Img",
-				protocol: "openai-responses",
-				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-				model: "gemini-2.5-flash-image",
-				supportsTextToImage: true,
-				supportsImageToImage: true,
-			},
-		]);
-		expect(result.current.custom.providers[0]?.protocol).toBe("openai-responses");
+		fireEvent.click(screen.getByRole("button", { name: "agentSettings.imageGeneration.manageInModels" }));
+		expect(openSettingsModalMock).toHaveBeenCalledWith({ tab: "models", section: "models-providers" });
 	});
 });
