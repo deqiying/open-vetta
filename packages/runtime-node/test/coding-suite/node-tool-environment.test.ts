@@ -86,17 +86,18 @@ describe("Node coding tool environment", () => {
 			});
 			const byName = new Map(environment.registrations.map(({ tool }) => [tool.name, tool]));
 			const signal = new AbortController().signal;
+			const request = { sessionId: "session-1", turnId: "turn-1", signal };
 
 			await expect(
-				byName.get("glob")!.execute({ toolCallId: "1", input: { pattern: "*.ts" }, signal }),
+				byName.get("glob")!.execute({ ...request, toolCallId: "1", input: { pattern: "*.ts" } }),
 			).rejects.toThrow("ripgrep (rg) is not available");
 			await expect(
-				byName.get("grep")!.execute({ toolCallId: "2", input: { pattern: "foo" }, signal }),
+				byName.get("grep")!.execute({ ...request, toolCallId: "2", input: { pattern: "foo" } }),
 			).rejects.toThrow("ripgrep (rg) is not available");
 			await expect(
-				byName.get("find")!.execute({ toolCallId: "3", input: { pattern: "*.ts" }, signal }),
+				byName.get("find")!.execute({ ...request, toolCallId: "3", input: { pattern: "*.ts" } }),
 			).rejects.toThrow("fd is not available");
-			await expect(byName.get("dir_tree")!.execute({ toolCallId: "4", input: {}, signal })).rejects.toThrow(
+			await expect(byName.get("dir_tree")!.execute({ ...request, toolCallId: "4", input: {} })).rejects.toThrow(
 				"fd is not available",
 			);
 
