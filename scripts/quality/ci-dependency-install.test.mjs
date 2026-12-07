@@ -43,6 +43,40 @@ describe("CI dependency installation", () => {
 		expect(installAction).toContain("CI_INSTALL_WORKING_DIRECTORY: $" + "{{ inputs.working-directory }}");
 	});
 
+	it("keeps every CI-installed bun.lock compatible with the pinned root Bun version", () => {
+		const rootPackageJson = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+		const bunVersionMatch = /^bun@(\d+)\.(\d+)\.\d+/.exec(rootPackageJson.packageManager ?? "");
+		expect(bunVersionMatch, "root package.json packageManager must pin a Bun version").not.toBeNull();
+
+		const major = Number(bunVersionMatch[1]);
+		const minor = Number(bunVersionMatch[2]);
+		// Bun 1.3.x 只支持 lockfileVersion <= 1；Bun 1.4.x 起新建锁文件会写入 lockfileVersion: 2。
+		const maxSupportedLockfileVersion = major < 1 || (major === 1 && minor < 4) ? 1 : 2;
+
+		const installDirs = new Set(["."]);
+		for (const workflow of workflowSources) {
+			const matches = workflow.source.matchAll(
+				/uses:\s*\.\/\.github\/actions\/install-bun-dependencies(?:\r?\n[ \t]+with:\r?\n[ \t]+working-directory:\s*([^\r\n#]+))?/g,
+			);
+			for (const match of matches) {
+				const workingDirectory = match[1]?.trim().replace(/^["']|["']$/g, "");
+				if (workingDirectory) installDirs.add(workingDirectory);
+			}
+		}
+
+		for (const installDir of installDirs) {
+			const lockfilePath = join(repoRoot, installDir, "bun.lock");
+			expect(existsSync(lockfilePath), `${installDir}/bun.lock must exist`).toBe(true);
+			const lockfileHeader = readFileSync(lockfilePath, "utf8").slice(0, 256);
+			const versionMatch = /"lockfileVersion"\s*:\s*(\d+)/.exec(lockfileHeader);
+			expect(versionMatch, `${installDir}/bun.lock must declare lockfileVersion`).not.toBeNull();
+			expect(
+				Number(versionMatch[1]),
+				`${installDir}/bun.lock lockfileVersion must be <= ${maxSupportedLockfileVersion} for ${rootPackageJson.packageManager}`,
+			).toBeLessThanOrEqual(maxSupportedLockfileVersion);
+		}
+	});
+
 	it("supports installing an isolated package directory through CI_INSTALL_WORKING_DIRECTORY", async () => {
 		const calls = [];
 		const cleanedPaths = [];

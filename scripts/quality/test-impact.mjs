@@ -435,7 +435,7 @@ function dependencyImporterFiles(workspace, dependencies) {
 			absolute,
 			relative: relative(packageRoot, absolute).replaceAll("\\", "/"),
 		}))
-		.filter(({ relative: relativeFile }) => /^(?:src|test|tests|scripts)\//u.test(relativeFile))
+		.filter(({ relative: relativeFile }) => /^(?:src|app|components|lib|test|tests|scripts)\//u.test(relativeFile))
 		.filter(({ absolute }) =>
 			importedSpecifiers(absolute).some((specifier) =>
 				dependencies.some((dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`)),

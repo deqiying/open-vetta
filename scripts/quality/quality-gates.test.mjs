@@ -377,6 +377,18 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("maps lockfile dependency changes in Next.js app/lib workspaces back to importing source files", () => {
+		const plan = createChangedTestPlan(["bun.lock"], [{ key: "docs-site", dependencies: ["next"] }]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "docs-site",
+				directTests: [],
+				relatedSources: expect.arrayContaining(["lib/seo/metadata.ts"]),
+			},
+		]);
+	});
+
 	it("finds only workspaces whose resolved lockfile dependency closure changed", () => {
 		const before = `{
 			"lockfileVersion": 1,
