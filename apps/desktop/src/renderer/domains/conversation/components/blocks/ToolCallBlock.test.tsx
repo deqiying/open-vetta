@@ -153,7 +153,8 @@ describe("ToolCallBlockView file path display and absolute path tooltip", () => 
 		expect(screen.queryByText("+2")).toBeNull();
 	});
 
-	it("非 bash 工具运行中按 defaultExpanded 默认展开实时流式输出，完成后随 defaultExpanded=false 自动折叠", () => {
+	it("非 bash 工具运行中默认折叠，手动点开可查看实时流式输出并平滑过渡到最终结果", async () => {
+		const user = userEvent.setup();
 		const store = createStore();
 		const feed = createConversationFeed({
 			key: "session-stream",
@@ -173,17 +174,21 @@ describe("ToolCallBlockView file path display and absolute path tooltip", () => 
 							startedAt: 1_700_000_000_000,
 							streamingOutput: "step 1: bundle\nstep 2: sign",
 						}}
-						defaultExpanded
 						aliased
 					/>
 				</ConversationFeedContext.Provider>
 			</Provider>,
 		);
 
-		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
+		// 工具调用默认保持折叠，不因工具频繁执行造成高度抖动。
+		const trigger = screen.getByRole("button");
+		expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+		await user.click(trigger);
+		expect(trigger.getAttribute("aria-expanded")).toBe("true");
 		expect(screen.getByText(/step 2: sign/)).toBeTruthy();
 
-		// 工具结束后，defaultExpanded 切回 false，卡片自动折叠。
+		// 工具完成后保持用户手动展开状态，并无缝展示终态结果。
 		rerender(
 			<Provider store={store}>
 				<ConversationFeedContext.Provider value={feed}>
@@ -198,13 +203,13 @@ describe("ToolCallBlockView file path display and absolute path tooltip", () => 
 							durationMs: 900,
 							result: "build complete",
 						}}
-						defaultExpanded={false}
 						aliased
 					/>
 				</ConversationFeedContext.Provider>
 			</Provider>,
 		);
 
-		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByText(/build complete/)).toBeTruthy();
 	});
 });

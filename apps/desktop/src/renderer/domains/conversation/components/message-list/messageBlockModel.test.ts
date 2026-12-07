@@ -1,6 +1,6 @@
 import type { ContentBlock, ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
 import { describe, expect, it } from "vitest";
-import { getAssistantFoldData, selectLiveThinkingId, selectLiveToolCallId } from "./messageBlockModel";
+import { getAssistantFoldData, selectLiveThinkingId } from "./messageBlockModel";
 
 let counter = 0;
 
@@ -138,25 +138,6 @@ describe("selectLiveThinkingId 选出仍在追加的思考", () => {
 
 	it("thinking 还没有任何文本时不算进行中", () => {
 		expect(selectLiveThinkingId([thinking("")], true)).toBeNull();
-	});
-});
-
-describe("selectLiveToolCallId 选出正在调用的最后一个工具", () => {
-	it("流式期间返回最后一个 pending 且非 progress 的工具 id", () => {
-		const doneTool = tool("read");
-		const runningFirst: ToolCallBlock = { ...tool("bash"), status: "pending" };
-		const runningLast: ToolCallBlock = { ...tool("grep"), status: "pending" };
-		const progressBlock: ToolCallBlock = { ...tool("progress"), status: "pending" };
-
-		expect(selectLiveToolCallId([doneTool, runningFirst, runningLast, progressBlock], true)).toBe(
-			runningLast.toolCallId,
-		);
-	});
-
-	it("非流式或所有工具已结束时返回 null", () => {
-		const running: ToolCallBlock = { ...tool("bash"), status: "pending" };
-		expect(selectLiveToolCallId([running], false)).toBeNull();
-		expect(selectLiveToolCallId([tool("bash")], true)).toBeNull();
 	});
 });
 

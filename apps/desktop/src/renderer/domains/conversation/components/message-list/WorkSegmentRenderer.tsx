@@ -121,11 +121,10 @@ function rowText(
 interface StageRowProps {
 	block: ToolCallBlock;
 	exportMode: boolean;
-	defaultExpanded?: boolean;
 }
 
-const StageRow = memo(function StageRow({ block, exportMode, defaultExpanded = false }: StageRowProps) {
-	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`, defaultExpanded);
+const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
+	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`);
 	const { t } = useTranslation("chat");
 	const label = useToolCallLabel(block, true);
 	const { prefix, text, textTooltip, secondary, secondaryTooltip } = rowText(block, label);
@@ -205,7 +204,6 @@ interface StageGroupProps {
 	isLiveActivity: boolean;
 	isStreamingMessage: boolean;
 	liveThinkingId?: string | null;
-	liveToolCallId?: string | null;
 }
 
 const StageGroup = memo(function StageGroup({
@@ -215,7 +213,6 @@ const StageGroup = memo(function StageGroup({
 	isLiveActivity,
 	isStreamingMessage,
 	liveThinkingId,
-	liveToolCallId,
 }: StageGroupProps) {
 	const preferences = useAtomValue(chatDisplayPreferencesAtom);
 	const { t } = useTranslation("chat");
@@ -276,12 +273,7 @@ const StageGroup = memo(function StageGroup({
 					{/* thinking 与工具调用按原顺序同列，展开阶段后可见。 */}
 					{segment.blocks.map((block) =>
 						block.type === "tool_call" ? (
-							<StageRow
-								key={block.toolCallId}
-								block={block}
-								exportMode={exportMode}
-								defaultExpanded={!exportMode && liveToolCallId === block.toolCallId}
-							/>
+							<StageRow key={block.toolCallId} block={block} exportMode={exportMode} />
 						) : (
 							<ContentRenderer key={block.id} block={block} exportMode={exportMode}>
 								{liveThinkingId === block.id ? (
@@ -318,8 +310,6 @@ interface WorkSegmentRendererProps {
 	isProcessSegment?: boolean;
 	/** 仍在追加的 thinking block id：就地换成实时滚动卡片。 */
 	liveThinkingId?: string | null;
-	/** 正在调用的最后一个工具 id：默认展开，完成后自动折叠。 */
-	liveToolCallId?: string | null;
 	animateIn?: boolean;
 	exportMode?: boolean;
 }
@@ -335,7 +325,6 @@ function arePropsEqual(previous: WorkSegmentRendererProps, next: WorkSegmentRend
 		previous.isStreamingMessage !== next.isStreamingMessage ||
 		previous.isProcessSegment !== next.isProcessSegment ||
 		previous.liveThinkingId !== next.liveThinkingId ||
-		previous.liveToolCallId !== next.liveToolCallId ||
 		previous.animateIn !== next.animateIn ||
 		previous.exportMode !== next.exportMode ||
 		previous.presentation !== next.presentation ||
@@ -371,7 +360,6 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 	isStreamingMessage = false,
 	isProcessSegment = false,
 	liveThinkingId,
-	liveToolCallId,
 	animateIn = false,
 	exportMode = false,
 }: WorkSegmentRendererProps) {
@@ -390,7 +378,6 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				isLiveActivity={isLiveActivity}
 				isStreamingMessage={isStreamingMessage}
 				liveThinkingId={liveThinkingId}
-				liveToolCallId={liveToolCallId}
 			/>
 		);
 	} else if (segment.type === "tool_group") {
@@ -431,7 +418,6 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				isLiveActivity={isLiveActivity}
 				isStreamingMessage={isStreamingMessage}
 				liveThinkingId={liveThinkingId}
-				liveToolCallId={liveToolCallId}
 			/>
 		);
 	} else {
@@ -458,27 +444,19 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 						/>
 					);
 				break;
-			case "tool_call": {
-				const defaultExpanded = !exportMode && liveToolCallId === segment.block.toolCallId;
+			case "tool_call":
 				content = presentation ? (
 					<ToolCallPresentation
 						block={segment.block}
 						presentation={presentation}
 						exportMode={exportMode}
-						defaultExpanded={defaultExpanded}
 						aliased
 						onTeamMemberOpen={onTeamMemberOpen}
 					/>
 				) : (
-					<ToolCallBlockView
-						block={segment.block}
-						exportMode={exportMode}
-						defaultExpanded={defaultExpanded}
-						aliased
-					/>
+					<ToolCallBlockView block={segment.block} exportMode={exportMode} aliased />
 				);
 				break;
-			}
 			case "error":
 				content = <ErrorBlockView block={segment.block} exportMode={exportMode} />;
 				break;

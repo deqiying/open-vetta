@@ -68,6 +68,17 @@ describe("ConciseThinkingBlockView", () => {
 		expect(container.querySelector("code")?.textContent).toBe("responses.d.ts");
 		expect(container.textContent).not.toContain("**Inspecting installed type definitions**");
 	});
+
+	it("思考过程展开状态随设置 defaultExpanded 变化实时同步", () => {
+		const { rerender } = render(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded={false} />);
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
+
+		rerender(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded />);
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
+
+		rerender(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded={false} />);
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
+	});
 });
 
 describe("LiveThinkingBlock", () => {

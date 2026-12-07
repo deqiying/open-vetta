@@ -55,7 +55,7 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 		hasStreamingOutput,
 		hasMeta,
 		icon: toolIcon(block.toolName),
-		iconColorClass: toolCallIconColorClass(block.status, block.isError),
+		iconColorClass: toolCallIconColorClass(block.status, block.isError, block.uiDetails),
 		mcpServer: mcp?.server,
 		skillName: getToolSkillName(block),
 		isPending: block.status === "pending",
@@ -99,8 +99,8 @@ export function useToolCallBackgroundTask(toolCallId: string, shellCommand: stri
 	}, [shellCommand, backgroundTasksMap, activeRuntimeId, toolCallId]);
 }
 
-export function useToolCallExpansion(exportMode: boolean, toolCallId: string, defaultExpanded = false) {
-	const [expanded, onToggle] = useExpansion(`tool:${toolCallId}`, defaultExpanded);
+export function useToolCallExpansion(exportMode: boolean, toolCallId: string) {
+	const [expanded, onToggle] = useExpansion(`tool:${toolCallId}`);
 	const generatedId = useId();
 	return {
 		expanded,

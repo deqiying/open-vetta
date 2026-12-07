@@ -35,8 +35,6 @@ export interface AssistantMessageModel {
 	isPredicting: boolean;
 	/** 仍在追加的 thinking block id：原位改用实时滚动卡片渲染。 */
 	liveThinkingId: string | null;
-	/** 正在调用的最后一个工具 id：默认展开，完成后自动折叠。 */
-	liveToolCallId?: string | null;
 	segments: WorkSegment[];
 	processSegments?: WorkSegment[];
 	answerSegments?: WorkSegment[];

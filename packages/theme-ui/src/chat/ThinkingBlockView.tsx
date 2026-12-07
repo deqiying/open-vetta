@@ -6,6 +6,7 @@ import {
 	type ComponentPropsWithoutRef,
 	type ReactNode,
 	useContext,
+	useEffect,
 	useId,
 	useMemo,
 	useState,
@@ -37,6 +38,9 @@ export function ThinkingBlockRoot({
 	onExpandedChange,
 }: ThinkingBlockRootProps): JSX.Element {
 	const [uncontrolledExpanded, setUncontrolledExpanded] = useState(defaultExpanded);
+	useEffect(() => {
+		setUncontrolledExpanded(defaultExpanded);
+	}, [defaultExpanded]);
 	const expanded = controlledExpanded ?? uncontrolledExpanded;
 	const generatedId = useId();
 	const panelId = exportMode ? `export-thinking-${generatedId}` : undefined;

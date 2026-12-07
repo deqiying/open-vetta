@@ -365,7 +365,6 @@ function AgentMessageContent() {
 		streamingTailIndex,
 		isCurrentlyStreaming,
 		liveThinkingId,
-		liveToolCallId = null,
 		foldData,
 	} = model;
 	if (message.blocks.length === 0) {
@@ -451,7 +450,6 @@ function AgentMessageContent() {
 							isStreamingMessage={false}
 							isProcessSegment
 							liveThinkingId={null}
-							liveToolCallId={null}
 							presentation={presentationFor(segment as BlockSegment)}
 							onTeamMemberOpen={input.openTeamMember}
 							animateIn={false}
@@ -470,7 +468,6 @@ function AgentMessageContent() {
 							isStreamingMessage={isCurrentlyStreaming}
 							isProcessSegment={isCurrentlyStreaming && index < streamingTailIndex}
 							liveThinkingId={liveThinkingId}
-							liveToolCallId={liveToolCallId}
 							presentation={presentationFor(segment as BlockSegment)}
 							onTeamMemberOpen={input.openTeamMember}
 							animateIn={isCurrentlyStreaming && index === segments.length - 1}
@@ -493,7 +490,6 @@ function AgentMessageContent() {
 						isStreamingMessage={isCurrentlyStreaming}
 						isProcessSegment={!hasFoldedProcess && isCurrentlyStreaming && segmentIndex < streamingTailIndex}
 						liveThinkingId={liveThinkingId}
-						liveToolCallId={liveToolCallId}
 						presentation={presentationFor(segment as BlockSegment)}
 						onTeamMemberOpen={input.openTeamMember}
 						animateIn={isCurrentlyStreaming && isLastSegment}
