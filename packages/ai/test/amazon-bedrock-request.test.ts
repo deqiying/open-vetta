@@ -64,22 +64,22 @@ describe("Amazon Bedrock request parameters", () => {
 		expect(none.toolConfig).toBeUndefined();
 	});
 
-	it("uses adaptive thinking for Claude 4.6", () => {
+	it("uses adaptive thinking with summarized display for Claude 4.6", () => {
 		const input = buildBedrockCommandInput(model, context, { reasoning: "medium" });
 
 		expect(input.additionalModelRequestFields).toEqual({
-			thinking: { type: "adaptive" },
+			thinking: { type: "adaptive", display: "summarized" },
 			output_config: { effort: "medium" },
 		});
 	});
 
-	it("uses adaptive thinking for Claude models newer than 4.6", () => {
+	it("uses adaptive thinking with summarized display for Claude models newer than 4.6", () => {
 		const input = buildBedrockCommandInput({ ...model, id: "global.anthropic.claude-opus-4-7-v1" }, context, {
 			reasoning: "xhigh",
 		});
 
 		expect(input.additionalModelRequestFields).toEqual({
-			thinking: { type: "adaptive" },
+			thinking: { type: "adaptive", display: "summarized" },
 			output_config: { effort: "max" },
 		});
 	});

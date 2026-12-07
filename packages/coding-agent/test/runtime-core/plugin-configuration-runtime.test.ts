@@ -48,10 +48,14 @@ describe("CodingAgentPluginConfigurationRuntime", () => {
 		const source = mutableSource(configuration("base"));
 		const state = new CodingAgentSessionConfigurationState(undefined, source.runtime.readAgentPlugins);
 		const apply = vi.fn().mockRejectedValueOnce(new Error("MCP apply failed")).mockResolvedValueOnce(undefined);
+		const appliedSnapshots: Array<{ phase: "idle-apply" | "turn-apply"; revision: number }> = [];
 		const runtime = new CodingAgentPluginConfigurationRuntime({
 			configurationState: state,
 			source: source.runtime,
 			apply,
+			onApplied: (phase) => {
+				appliedSnapshots.push({ phase, revision: state.captureRevision().revision });
+			},
 		});
 		composition = await SessionExtensionComposition.create({
 			definitions: [createCodingAgentPluginConfigurationSessionExtension()],
@@ -63,9 +67,11 @@ describe("CodingAgentPluginConfigurationRuntime", () => {
 		});
 		await expect(runtime.synchronize("turn-apply")).rejects.toThrow("MCP apply failed");
 		expect(state.captureRevision()).toMatchObject({ revision: 0, agentPlugins: configuration("base") });
+		expect(appliedSnapshots).toEqual([]);
 
 		await runtime.synchronize("turn-apply");
 		expect(state.captureRevision()).toMatchObject({ revision: 1, agentPlugins: configuration("override") });
+		expect(appliedSnapshots).toEqual([{ phase: "turn-apply", revision: 1 }]);
 		expect(apply).toHaveBeenCalledTimes(2);
 	});
 });

@@ -19,7 +19,13 @@ export function settlePendingToolCalls(
 		...message,
 		blocks: message.blocks.map((block) =>
 			block.type === "tool_call" && block.status === "pending"
-				? { ...block, status, currentPhase: undefined }
+				? {
+						...block,
+						status,
+						result: block.result ?? block.streamingOutput,
+						streamingOutput: undefined,
+						currentPhase: undefined,
+					}
 				: block,
 		),
 	};
@@ -74,10 +80,10 @@ function projectAssistantEvent(
 	if (event.type === "toolcall_start" || event.type === "toolcall_delta" || event.type === "toolcall_end") {
 		return mergeToolCall(message, event, messageId);
 	}
-	if (event.type === "text_end" && !message.blocks.some((block) => block.type === "text")) {
+	if (event.type === "text_end" && message.blocks.at(-1)?.type !== "text") {
 		return appendText(message, event.content, messageId);
 	}
-	if (event.type === "thinking_end" && !message.blocks.some((block) => block.type === "thinking")) {
+	if (event.type === "thinking_end" && message.blocks.at(-1)?.type !== "thinking") {
 		return appendThinking(message, event.content, messageId);
 	}
 	if (event.type === "done" || event.type === "error") {
@@ -162,15 +168,18 @@ function mergeTerminalMessage(
 			blocks: [...next.blocks, ...blocks],
 		};
 	} else {
+		let lastToolIndex = -1;
 		for (let index = 0; index < terminal.content.length; index += 1) {
 			const part = terminal.content[index];
 			if (part?.type !== "toolCall") continue;
+			lastToolIndex = index;
 			next = mergeToolCall(
 				next,
 				{ type: "toolcall_end", contentIndex: index, toolCall: part, partial: terminal },
 				messageId,
 			);
 		}
+		next = backfillTrailingTerminalParts(next, terminal.content.slice(lastToolIndex + 1), messageId);
 	}
 	if (phase === "aborted") {
 		next = settlePendingToolCalls(next, "cancelled");
@@ -214,6 +223,52 @@ export function projectAssistantMessageBlocks(
 		}
 		return [];
 	});
+}
+
+function backfillTrailingTerminalParts(
+	message: ConversationAgentMessageViewModel,
+	parts: AssistantMessage["content"],
+	messageId: string,
+): ConversationAgentMessageViewModel {
+	const expected: Array<{ readonly type: "text" | "thinking"; text: string }> = [];
+	for (const part of parts) {
+		if (part.type !== "text" && part.type !== "thinking") continue;
+		const content = part.type === "text" ? part.text : part.thinking;
+		if (content.length === 0) continue;
+		const previous = expected.at(-1);
+		if (previous?.type === part.type) previous.text += content;
+		else expected.push({ type: part.type, text: content });
+	}
+	if (expected.length === 0) return message;
+
+	const maxMatch = Math.min(expected.length, message.blocks.length);
+	let matched = 0;
+	for (let count = maxMatch; count > 0; count -= 1) {
+		let allMatch = true;
+		for (let offset = 0; offset < count; offset += 1) {
+			const actual = message.blocks[message.blocks.length - count + offset];
+			const target = expected[offset];
+			if (actual?.type !== target.type) {
+				allMatch = false;
+				break;
+			}
+			const matches = offset === 0 ? actual.text.endsWith(target.text) : actual.text === target.text;
+			if (!matches) {
+				allMatch = false;
+				break;
+			}
+		}
+		if (allMatch) {
+			matched = count;
+			break;
+		}
+	}
+
+	let next = message;
+	for (const item of expected.slice(matched)) {
+		next = item.type === "text" ? appendText(next, item.text, messageId) : appendThinking(next, item.text, messageId);
+	}
+	return next;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

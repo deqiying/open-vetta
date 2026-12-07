@@ -8,7 +8,7 @@ import type { ChatConversationItem } from "@shared/store/atoms";
 import type { AssistantMessage } from "@vetta/ai";
 import type { ConversationToolExecutionEvent } from "@vetta/runtime-core/conversation";
 import type { RuntimeToolResult } from "@vetta/runtime-core/kernel";
-import { withToolCallEnded, withToolCallPhase, withToolCallStarted } from "./chat-service";
+import { withToolCallEnded, withToolCallPhase, withToolCallStarted, withToolCallUpdated } from "./chat-service";
 
 export interface ConversationToolExecutionProjection {
 	readonly messageId: string;
@@ -142,8 +142,7 @@ export function reduceConversationToolExecutionEvent(
 			break;
 		}
 		case "update":
-			// Partial results are intentionally not rendered as terminal output.
-			// The final event carries the complete result and timing metadata.
+			message = withToolCallUpdated(base, event.event.toolCallId, event.event.partialResult);
 			break;
 	}
 	return { conversationId: event.conversationId, sequence: event.sequence, message };

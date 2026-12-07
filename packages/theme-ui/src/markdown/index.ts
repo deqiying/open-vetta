@@ -10,4 +10,5 @@ export { MarkdownContent } from "./MarkdownContent";
 export type { RichContentLabels } from "./rich-labels";
 export type { StableMarkdownSplit } from "./stable-blocks";
 export { splitStableMarkdownBlocks } from "./stable-blocks";
+export { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "./thinking-definition";
 export type { OpenUrlHandler, UrlLinkMenuLabels } from "./UrlLinkBadge";

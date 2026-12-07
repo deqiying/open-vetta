@@ -10,25 +10,32 @@ import {
 } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo } from "react";
 import { formatDurationCompact } from "../components/blocks/tool-views/shared/format";
 import {
 	getShellCommand,
 	getStringArg,
 	getToolSkillName,
 	parseMcpTool,
+	type ToolLabelResult,
 	toolCallDurationMs,
 	toolCallIconColorClass,
 	toolIcon,
 	toolLabel,
 } from "../components/blocks/tool-views/shared/parse-tool";
+import { getToolCallDiffStats } from "../components/blocks/tool-views/shared/tool-diff-stats";
 import { useElapsedWhilePending } from "../components/blocks/tool-views/shared/use-elapsed";
+import { useExpansion } from "../components/message-list/expansionStore";
+import { ConversationFeedContext } from "../conversation-view/feed";
 
 const activeRuntimeIdAtom = selectAtom(activeSessionAtom, (session) => session?.runtimeId ?? null);
+const activeCwdAtom = selectAtom(activeSessionAtom, (session) => session?.cwd ?? null);
 
 export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 	const hasResult = block.result !== undefined;
+	const hasStreamingOutput = Boolean(block.streamingOutput);
 	const hasMeta = block.startedAt !== undefined;
+	const shellCommand = getShellCommand(block);
 	const hasToolSpecificResult =
 		(block.toolName === "write" && getStringArg(block.args, "content") !== null) ||
 		(block.toolName === "edit" &&
@@ -43,8 +50,9 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 
 	return {
 		exportMode,
-		canExpand: hasResult || hasMeta || hasToolSpecificResult,
+		canExpand: hasResult || hasStreamingOutput || hasMeta || hasToolSpecificResult || shellCommand !== null,
 		hasResult,
+		hasStreamingOutput,
 		hasMeta,
 		icon: toolIcon(block.toolName),
 		iconColorClass: toolCallIconColorClass(block.status, block.isError),
@@ -52,20 +60,28 @@ export function projectToolCallBlock(block: ToolCallBlock, exportMode = false) {
 		skillName: getToolSkillName(block),
 		isPending: block.status === "pending",
 		currentPhase: block.currentPhase,
-		shellCommand: getShellCommand(block),
+		shellCommand,
 		imagePreviews,
 		showImagePreview: imagePreviews.length > 0 && (block.toolName === "read" || mcp !== null),
 		audioPreviews: block.audioPreviews ?? [],
+		diffStats: getToolCallDiffStats(block),
 		mdIntro: typeof block.args.md_intro === "string" ? block.args.md_intro.trim() : "",
 	};
 }
 
-export function useToolCallLabel(block: ToolCallBlock, aliased = false) {
-	// Work-mode labels depend on the active language and plugin catalogs.
+export function useToolLabelCwd(): string | null {
+	const feed = useContext(ConversationFeedContext);
+	const activeCwd = useAtomValue(activeCwdAtom);
+	return feed?.workspace.cwd ?? activeCwd;
+}
+
+export function useToolCallLabel(block: ToolCallBlock, aliased = false): ToolLabelResult {
+	// Work-mode labels depend on the active language, plugin catalogs, and workspace cwd.
 	useAtomValue(languageAtom);
 	useAtomValue(pluginAgentToolLabelsAtom);
 	useAtomValue(pluginI18nByIdAtom);
-	return toolLabel(block, aliased);
+	const cwd = useToolLabelCwd();
+	return toolLabel(block, aliased, cwd);
 }
 
 export function useToolCallPluginSlot(toolName: string) {
@@ -83,13 +99,13 @@ export function useToolCallBackgroundTask(toolCallId: string, shellCommand: stri
 	}, [shellCommand, backgroundTasksMap, activeRuntimeId, toolCallId]);
 }
 
-export function useToolCallExpansion(exportMode: boolean) {
-	const [expanded, setExpanded] = useState(false);
+export function useToolCallExpansion(exportMode: boolean, toolCallId: string, defaultExpanded = false) {
+	const [expanded, onToggle] = useExpansion(`tool:${toolCallId}`, defaultExpanded);
 	const generatedId = useId();
 	return {
 		expanded,
 		panelId: exportMode ? `export-tool-${generatedId}` : undefined,
-		onToggle: () => setExpanded((value) => !value),
+		onToggle,
 	};
 }
 

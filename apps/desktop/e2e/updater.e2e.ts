@@ -47,8 +47,9 @@ describe("Vetta Desktop packaged updater", () => {
 		// `/settings/$tab` is a route compatibility bridge that opens the in-memory
 		// SettingsModal and immediately redirects back to the underlying route, so it
 		// must run after reload once the router and root layout are mounted.
+		// The update check lives on the dedicated About tab.
 		await browser.execute(() => {
-			window.location.hash = "/settings/general";
+			window.location.hash = "/settings/about";
 		});
 		const checkButton = await $('[data-testid="updater-check"]').getElement();
 		await checkButton.waitForDisplayed({ timeout: UPDATE_TIMEOUT_MS });

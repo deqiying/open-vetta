@@ -77,15 +77,21 @@ export function convertBedrockMessages(
 					contentBlocks.push({
 						toolUse: { toolUseId: content.id, name: content.name, input: toJsonValue(content.arguments) },
 					});
-				} else if (content.thinking.trim().length > 0) {
-					contentBlocks.push({
-						reasoningContent: {
-							reasoningText: {
-								text: sanitizeSurrogates(content.thinking),
-								...(supportsThinkingSignature(model) ? { signature: content.thinkingSignature } : {}),
+				} else {
+					const hasSignature = supportsThinkingSignature(model) && Boolean(content.thinkingSignature?.trim());
+					const hasThinking = content.thinking.trim().length > 0;
+					if (hasThinking || hasSignature) {
+						contentBlocks.push({
+							reasoningContent: {
+								reasoningText: {
+									text: hasThinking ? sanitizeSurrogates(content.thinking) : "",
+									...(supportsThinkingSignature(model) && content.thinkingSignature
+										? { signature: content.thinkingSignature }
+										: {}),
+								},
 							},
-						},
-					});
+						});
+					}
 				}
 			}
 			if (contentBlocks.length > 0) {

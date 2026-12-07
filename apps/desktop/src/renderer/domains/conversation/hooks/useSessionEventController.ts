@@ -29,10 +29,10 @@ interface SessionEventControllerOptions {
 
 /** High-frequency stream fragments are batched; everything else is applied in order immediately. */
 function isDeferrableFeedEvent(event: SessionEvent): boolean {
-	return (
-		event.channel === "assistant" &&
-		(event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta")
-	);
+	if (event.channel === "assistant") {
+		return event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta";
+	}
+	return event.type === "tool.update";
 }
 
 /** `start` may precede a usable connection and `error` is another failure; anything else is real output. */
@@ -80,7 +80,22 @@ export function useSessionEventController({ activeSessionRef }: SessionEventCont
 		(runtimeId: string, event: SessionEvent) => {
 			if (pendingFeedEventsRef.current && pendingFeedEventsRef.current.runtimeId !== runtimeId) flushFeedEvents();
 			const pending = pendingFeedEventsRef.current ?? { runtimeId, events: [] };
-			pending.events.push(event);
+			if (event.channel !== "assistant" && event.type === "tool.update") {
+				// Each tool.update carries the latest partial snapshot; coalesce within the 100ms batch window.
+				const existingIdx = pending.events.findIndex(
+					(queued) =>
+						queued.channel !== "assistant" &&
+						queued.type === "tool.update" &&
+						queued.toolCallId === event.toolCallId,
+				);
+				if (existingIdx >= 0) {
+					pending.events[existingIdx] = event;
+				} else {
+					pending.events.push(event);
+				}
+			} else {
+				pending.events.push(event);
+			}
 			pendingFeedEventsRef.current = pending;
 			if (!isDeferrableFeedEvent(event)) {
 				flushFeedEvents();

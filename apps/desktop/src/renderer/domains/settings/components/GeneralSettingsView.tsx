@@ -1,5 +1,3 @@
-import { useUpdateCheckerModel } from "@shared/hooks/useUpdateCheckerModel";
-import { UpdateCheckerAction } from "@vetta-org/theme-ui/overlays";
 import { GeneralSettingsView as ThemeGeneralSettingsView } from "@vetta-org/theme-ui/settings";
 import { SETTINGS_SECTION } from "../registry";
 import { ProxySettingsSection } from "./ProxySettingsSection";
@@ -10,9 +8,8 @@ export interface GeneralSettingsViewProps {
 	model: GeneralSettingsModel;
 }
 
-/** Thin host adapter: model + updater pieces for SettingRow (no components/ui host chrome). */
+/** Thin host adapter for general preferences (no components/ui host chrome). */
 export function GeneralSettingsView({ model }: GeneralSettingsViewProps): JSX.Element {
-	const updates = useUpdateCheckerModel();
 	const proxy = useProxySettingsModel();
 
 	return (
@@ -21,24 +18,10 @@ export function GeneralSettingsView({ model }: GeneralSettingsViewProps): JSX.El
 			sections={{
 				basics: SETTINGS_SECTION["general-basics"],
 				notifications: SETTINGS_SECTION["general-notifications"],
-				app: SETTINGS_SECTION["general-app"],
-				developer: SETTINGS_SECTION["general-developer"],
 			}}
 			workspacePath={model.workspacePath}
 			onSelectWorkspace={() => void model.actions.selectWorkspace()}
 			onResetWorkspace={() => void model.actions.resetWorkspace()}
-			updatesDescription={updates.statusText}
-			updatesAction={
-				<UpdateCheckerAction
-					checking={updates.checking}
-					labels={updates.labels}
-					onCheck={updates.onCheck}
-					onViewCurrent={updates.onViewCurrent}
-					phase={updates.phase}
-					progress={updates.progress}
-					releasePageAction={updates.releasePageAction}
-				/>
-			}
 			executionMode={model.executionMode}
 			onExecutionModeChange={(mode) => void model.actions.changeExecutionMode(mode)}
 			sandboxUnavailableReason={model.sandboxUnavailableReason}
@@ -75,9 +58,6 @@ export function GeneralSettingsView({ model }: GeneralSettingsViewProps): JSX.El
 				onSoundScopeChange: model.actions.changeNotificationSoundScope,
 				onPreview: () => model.actions.previewNotificationSound(),
 			}}
-			debugMode={model.debugMode}
-			onDebugChange={model.actions.toggleDebug}
-			onExportDiagnostics={model.actions.exportDiagnostics}
 			onStartAppGuide={model.actions.startAppGuide}
 			networkSection={<ProxySettingsSection model={proxy} />}
 		/>

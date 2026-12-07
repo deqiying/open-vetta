@@ -104,6 +104,13 @@ export class AnthropicEventReducer {
 		this.output.content.push(block);
 		this.#activeBlocks.set(event.index, { protocolIndex: event.index, contentIndex, block });
 		this.stream.push({ type: startEventType(block), contentIndex, partial: this.output });
+		// 部分 Anthropic 兼容网关会在 content_block_start 直接携带初始文本/思考内容而不额外下发 delta，
+		// 立即补发对应 delta 以保持流式事件契约一致，避免下游遗漏或延迟到结束才回填。
+		if (block.type === "text" && block.text.length > 0) {
+			this.stream.push({ type: "text_delta", contentIndex, delta: block.text, partial: this.output });
+		} else if (block.type === "thinking" && block.thinking.length > 0) {
+			this.stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: this.output });
+		}
 	}
 
 	#updateBlock(event: Anthropic.Messages.RawContentBlockDeltaEvent): void {

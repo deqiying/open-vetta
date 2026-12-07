@@ -115,6 +115,11 @@ export interface EditToolDetails {
 	readonly appliedEdits?: number;
 }
 
+export interface WriteToolDetails {
+	readonly additions: number;
+	readonly deletions: number;
+}
+
 export interface GrepToolDetails {
 	readonly truncation?: ToolOutputTruncation;
 	readonly matchLimitReached?: number;

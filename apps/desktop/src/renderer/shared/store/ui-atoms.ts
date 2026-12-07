@@ -76,7 +76,8 @@ export type SettingsTab =
 	| "knowledge"
 	| "pet"
 	| "remote"
-	| "sshHosts";
+	| "sshHosts"
+	| "about";
 
 export type ActiveSettingsTab = Exclude<SettingsTab, "mcp" | "extensions">;
 
@@ -101,6 +102,7 @@ const ACTIVE_SETTINGS_TAB_SET: ReadonlySet<string> = new Set<ActiveSettingsTab>(
 	"pet",
 	"remote",
 	"sshHosts",
+	"about",
 ]);
 
 export function normalizeActiveSettingsTab(tab?: string | null): ActiveSettingsTab {

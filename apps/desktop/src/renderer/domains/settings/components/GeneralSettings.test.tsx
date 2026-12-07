@@ -101,4 +101,13 @@ describe("GeneralSettings 默认终端选择流程", () => {
 		expect(screen.queryByRole("button", { name: "Git Bash" })).toBeNull();
 		expect(screen.getByRole("button", { name: "命令提示符 (cmd)" })).toBeTruthy();
 	});
+
+	it("保留 App 引导入口，且不再展示版本更新与开发者设置项", async () => {
+		await renderGeneralSettings({ availableShells: [] });
+
+		expect(await screen.findByRole("button", { name: settingsZh.startAppGuideAction })).toBeTruthy();
+		expect(screen.queryByText(settingsZh.appVersion)).toBeNull();
+		expect(screen.queryByText(settingsZh.debugMode)).toBeNull();
+		expect(screen.queryByText(settingsZh.exportDiagnostics)).toBeNull();
+	});
 });

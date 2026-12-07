@@ -76,14 +76,18 @@ describe("TeamMemberReplyCard", () => {
 		expect(onOpen).toHaveBeenCalledWith("member-1");
 	});
 
-	it("reveals the member's live activity when expanded", () => {
-		render(<TeamMemberReplyCard event={event} />);
+	it("reveals the member's live activity when expanded and renders thinking as Markdown", () => {
+		const { container } = render(
+			<TeamMemberReplyCard event={{ ...event, current: "**正在检查配置** `events.ts`" }} />,
+		);
 		const toggle = screen.getByRole("button", { expanded: false });
 		expect(screen.queryByText("最近：读取项目配置")).toBeNull();
 
 		fireEvent.click(toggle);
 		expect(screen.getByRole("button", { expanded: true })).toBe(toggle);
 		expect(screen.getByText("最近：读取项目配置")).toBeTruthy();
+		expect(container.querySelector("strong")?.textContent).toBe("正在检查配置");
+		expect(container.querySelector("code")?.textContent).toBe("events.ts");
 	});
 
 	it("prefers the result once completed and offers no open action without a handler", () => {

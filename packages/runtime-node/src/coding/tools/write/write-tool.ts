@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { type Static, Type } from "@sinclair/typebox";
 import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
 import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
-import { emitFileMutation } from "../../shared/file-mutation.js";
+import { computeWriteLineStats, emitFileMutation } from "../../shared/file-mutation.js";
 import {
 	localToolPathHost,
 	resolveToCwd,
@@ -24,11 +24,16 @@ export const WriteToolInputSchema = Type.Object({
 
 export type WriteToolInput = Static<typeof WriteToolInputSchema>;
 
+export interface WriteToolDetails {
+	readonly additions: number;
+	readonly deletions: number;
+}
+
 export interface WriteOperations {
 	readonly writeFile: (absolutePath: string, content: string) => Promise<void>;
 	readonly mkdir: (directory: string) => Promise<void>;
 	/**
-	 * Optional pre-write reader used only when an `onFileMutated` observer is attached.
+	 * Optional pre-write reader used for file-mutation tracking and line-diff stats.
 	 * Returns `null` when the target path does not yet exist.
 	 */
 	readonly tryReadFile?: (absolutePath: string) => Promise<Buffer | null>;
@@ -127,7 +132,7 @@ interface ExecuteWriteOptions {
 
 function executeWrite(options: ExecuteWriteOptions): Promise<{
 	readonly content: readonly [{ readonly type: "text"; readonly text: string }];
-	readonly details: undefined;
+	readonly details: WriteToolDetails | undefined;
 }> {
 	return new Promise((resolve, reject) => {
 		if (options.signal.aborted) {
@@ -144,7 +149,8 @@ function executeWrite(options: ExecuteWriteOptions): Promise<{
 		void (async () => {
 			try {
 				let beforeBytes: Uint8Array | null = null;
-				if (options.onFileMutated && options.operations.tryReadFile) {
+				const hasBeforeProbe = options.operations.tryReadFile !== undefined;
+				if (options.operations.tryReadFile) {
 					try {
 						beforeBytes = await options.operations.tryReadFile(options.absolutePath);
 					} catch {
@@ -156,6 +162,7 @@ function executeWrite(options: ExecuteWriteOptions): Promise<{
 				if (aborted) return;
 				await options.operations.writeFile(options.absolutePath, options.content);
 				if (aborted) return;
+				const afterBytes = Buffer.from(options.content, "utf-8");
 				await emitFileMutation({
 					listener: options.onFileMutated,
 					toolName: "write",
@@ -163,9 +170,12 @@ function executeWrite(options: ExecuteWriteOptions): Promise<{
 					absolutePath: options.absolutePath,
 					pathHost: options.pathHost,
 					beforeBytes,
-					afterBytes: Buffer.from(options.content, "utf-8"),
+					afterBytes,
 				});
 				if (aborted) return;
+				const details = hasBeforeProbe
+					? computeWriteLineStats(beforeBytes, options.content, afterBytes)
+					: undefined;
 				options.signal.removeEventListener("abort", onAbort);
 				resolve({
 					content: [
@@ -176,7 +186,7 @@ function executeWrite(options: ExecuteWriteOptions): Promise<{
 								`Successfully wrote ${options.content.length} bytes to ${options.absolutePath}`,
 						},
 					],
-					details: undefined,
+					details,
 				});
 			} catch (error: unknown) {
 				options.signal.removeEventListener("abort", onAbort);

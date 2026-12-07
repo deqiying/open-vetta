@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	type CommandSpawnHook,
 	type CommandToolExecutor,
@@ -263,5 +263,59 @@ describe("runtime command registration", () => {
 		});
 
 		expect(result.content).toEqual([{ type: "text", text: "runtime-command-ok" }]);
+	});
+
+	it("throttles rapid foreground onUpdate bursts to 200ms and clears pending timers on exit", async () => {
+		vi.useFakeTimers();
+		try {
+			let resolveExec!: (value: { exitCode: number }) => void;
+			let emitChunk!: (data: Uint8Array) => void;
+			const executor = createForegroundCommandToolExecutor({
+				operations: {
+					exec(_command, _cwd, options) {
+						emitChunk = options.onData;
+						return new Promise<{ exitCode: number }>((resolve) => {
+							resolveExec = resolve;
+						});
+					},
+				},
+			});
+
+			const updates: string[] = [];
+			const promise = executor.execute({
+				toolName: "bash",
+				cwd: process.cwd(),
+				toolCallId: "call-throttle",
+				input: { command: "burst" },
+				signal: new AbortController().signal,
+				onUpdate: (update) => {
+					const first = update.content[0];
+					if (first && first.type === "text") updates.push(first.text);
+				},
+			});
+
+			// 首次 chunk 立即上抛，窗口内连续写入合并为单次 200ms 尾部推送。
+			emitChunk(Buffer.from("line 1\n"));
+			emitChunk(Buffer.from("line 2\n"));
+			emitChunk(Buffer.from("line 3\n"));
+			expect(updates).toEqual(["line 1\n"]);
+
+			vi.advanceTimersByTime(199);
+			expect(updates).toHaveLength(1);
+
+			vi.advanceTimersByTime(1);
+			expect(updates).toEqual(["line 1\n", "line 1\nline 2\nline 3\n"]);
+
+			// 退出前再次写入并在定时器触发前结束进程，退出后不得再迟发 onUpdate。
+			emitChunk(Buffer.from("line 4\n"));
+			resolveExec({ exitCode: 0 });
+			const result = await promise;
+			expect(result.content).toEqual([{ type: "text", text: "line 1\nline 2\nline 3\nline 4\n" }]);
+
+			vi.advanceTimersByTime(500);
+			expect(updates).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

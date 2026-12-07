@@ -73,11 +73,26 @@ describe("设置侧栏分组与重排序", () => {
 			"pet",
 			"environment",
 			"permissions",
+			"about",
 		]);
 
 		const conversationTab = SETTINGS_TABS.find((tab) => tab.key === "conversation");
 		const usageTab = SETTINGS_TABS.find((tab) => tab.key === "usage");
+		const aboutTab = SETTINGS_TABS.find((tab) => tab.key === "about");
 		expect(conversationTab?.group).toBe("preferences");
 		expect(usageTab?.group).toBe("workspace");
+		expect(aboutTab?.group).toBe("system");
+	});
+
+	it("版本更新与开发者分区归属「关于」标签，不再留在「通用设置」中", () => {
+		expect(getSettingsSectionsByTab("general").map((section) => section.id)).toEqual([
+			"general-basics",
+			"general-notifications",
+			"general-network",
+		]);
+		expect(getSettingsSectionsByTab("about").map((section) => section.id)).toEqual([
+			"about-updates",
+			"about-developer",
+		]);
 	});
 });

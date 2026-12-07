@@ -94,4 +94,34 @@ describe("slimSessionEventForIpc", () => {
 		};
 		expect(slimSessionEventForIpc(runtimeEvent)).toBe(runtimeEvent);
 	});
+
+	it("slims tool.update partialResult by stripping details and capping text tail", () => {
+		const oversized = `${"a".repeat(20_000)}TAIL_MARKER`;
+		const updateEvent: SessionEvent = {
+			schemaVersion: 1,
+			sessionId: "session-1",
+			eventId: "event-3",
+			timestamp: 12,
+			source: "tool",
+			type: "tool.update",
+			toolCallId: "call-2",
+			toolName: "bash",
+			partialResult: {
+				content: [{ type: "text", text: oversized }],
+				details: { huge: "x".repeat(50_000) },
+			},
+		};
+
+		const slimed = slimSessionEventForIpc(updateEvent);
+		expect(slimed).not.toBe(updateEvent);
+		if (slimed.channel === "assistant" || slimed.type !== "tool.update") {
+			throw new Error("expected tool.update");
+		}
+		expect(slimed.partialResult).toEqual({
+			content: [{ type: "text", text: expect.stringContaining("TAIL_MARKER") }],
+		});
+		const text = (slimed.partialResult as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+		expect(text.length).toBe(16_384);
+		expect(decodeSessionEvent(slimed)).toBe(slimed);
+	});
 });

@@ -262,6 +262,8 @@ export const MarkdownContent = memo(function MarkdownContent({
 					const CodeBlock = definitionRef.current.codeBlock ?? BuiltinCodeBlock;
 					return <CodeBlock lang={lang} code={code} theme={theme} labels={labelsRef.current} live={live} />;
 				}
+				const InlineCode = definitionRef.current.inlineCode;
+				if (InlineCode) return <InlineCode>{children}</InlineCode>;
 				return <code className="rounded bg-muted px-1 py-0.5 text-[13px] text-foreground">{children}</code>;
 			},
 			pre: ({ children }) => <>{children}</>,

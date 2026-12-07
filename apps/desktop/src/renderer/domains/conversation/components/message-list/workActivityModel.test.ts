@@ -43,4 +43,10 @@ describe("compactWorkActivityText", () => {
 		expect(preview.endsWith("分析边界")).toBe(true);
 		expect(Array.from(preview)).toHaveLength(WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS);
 	});
+
+	it("剥离单行思考摘要中的常见 Markdown 标记", () => {
+		expect(compactWorkActivityText("**Checking parser release history**\n- Inspect `events.ts`")).toBe(
+			"Checking parser release history Inspect events.ts",
+		);
+	});
 });

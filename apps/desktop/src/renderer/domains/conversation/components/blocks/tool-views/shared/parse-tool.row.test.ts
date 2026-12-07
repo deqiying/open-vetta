@@ -3,6 +3,7 @@
 import { i18n, initI18n } from "@shared/i18n";
 import type { ToolCallBlock } from "@shared/store/atoms";
 import { beforeAll, describe, expect, it } from "vitest";
+import { formatFileName, resolveToolAbsolutePath } from "./format";
 import { getToolSkillName, toolCallDurationMs, toolCallIconColorClass, toolIcon, toolLabel } from "./parse-tool";
 
 beforeAll(async () => {
@@ -47,8 +48,30 @@ describe("toolCallDurationMs", () => {
 	});
 });
 
+describe("formatFileName & resolveToolAbsolutePath", () => {
+	it("extracts filename with extension for Windows and POSIX paths and preserves roots", () => {
+		expect(formatFileName("E:\\Projects\\open-vetta\\resources\\responses\\responses.d.ts")).toBe("responses.d.ts");
+		expect(formatFileName("/Users/dev/app/src/providers/openai-responses/events.ts")).toBe("events.ts");
+		expect(formatFileName("poster.png")).toBe("poster.png");
+		expect(formatFileName(".")).toBe(".");
+		expect(formatFileName("C:\\")).toBe("C:\\");
+	});
+
+	it("resolves relative paths against local and SSH workspace cwd", () => {
+		expect(
+			resolveToolAbsolutePath(
+				"packages/ai/src/providers/openai-responses/adapter.ts",
+				"E:\\Projects\\TypeScript\\open-vetta",
+			),
+		).toBe("E:/Projects/TypeScript/open-vetta/packages/ai/src/providers/openai-responses/adapter.ts");
+		expect(resolveToolAbsolutePath("src/a.ts", "ssh://devbox/srv/app")).toBe("/srv/app/src/a.ts");
+		expect(resolveToolAbsolutePath("https://example.com/a/b/c", "/repo")).toBe("https://example.com/a/b/c");
+		expect(resolveToolAbsolutePath("src/a.ts", null)).toBe("src/a.ts");
+	});
+});
+
 describe("toolLabel", () => {
-	it("keeps the aliased tool name primary and exposes description and arg preview separately in Work mode", () => {
+	it("keeps the aliased tool name primary, shows basename with extension, and exposes absolute path tooltip in Work mode", () => {
 		expect(
 			toolLabel(
 				block("read", {
@@ -60,7 +83,60 @@ describe("toolLabel", () => {
 		).toEqual({
 			name: "读取",
 			detail: "核对团队会话的展示逻辑",
-			secondary: "C:/workspace/teamChatModel.ts",
+			secondary: "teamChatModel.ts",
+			secondaryTitle: "C:/workspace/teamChatModel.ts",
+		});
+	});
+
+	it("shows only filename with extension for read/write/edit without description and resolves absolute path via cwd", () => {
+		expect(
+			toolLabel(
+				block("read", {
+					path: "node_modules/openai/resources/responses/responses.d.ts",
+				}),
+				true,
+				"E:/Projects/TypeScript/open-vetta",
+			),
+		).toEqual({
+			name: "读取",
+			detail: "responses.d.ts",
+			detailTitle: "E:/Projects/TypeScript/open-vetta/node_modules/openai/resources/responses/responses.d.ts",
+		});
+
+		const editBlock: ToolCallBlock = {
+			...block("edit", { file_path: "packages/ai/src/providers/openai-responses/adapter.ts" }),
+			uiDetails: { firstChangedLine: 42 },
+		};
+		expect(toolLabel(editBlock, true, "/workspace/open-vetta")).toEqual({
+			name: "修改",
+			detail: "adapter.ts:42",
+			detailTitle: "/workspace/open-vetta/packages/ai/src/providers/openai-responses/adapter.ts",
+		});
+
+		expect(toolLabel(block("write", { path: "E:\\Projects\\open-vetta\\notes\\summary.md" }), false)).toEqual({
+			name: "write",
+			detail: "summary.md",
+			detailTitle: "E:/Projects/open-vetta/notes/summary.md",
+		});
+	});
+
+	it("applies basename + absolute path tooltip to pdf, image, doc, and attachment file tools", () => {
+		expect(toolLabel(block("render_pdf_page", { input: "docs/specs/report.pdf", page: 3 }), true, "/work")).toEqual({
+			name: "渲染 PDF 页",
+			detail: "report.pdf:p3",
+			detailTitle: "/work/docs/specs/report.pdf",
+		});
+
+		expect(toolLabel(block("im_send_attachment", { path: "/tmp/exports/poster.png" }), true)).toEqual({
+			name: "发送附件",
+			detail: "poster.png",
+			detailTitle: "/tmp/exports/poster.png",
+		});
+
+		expect(toolLabel(block("doc_to_pdf", { path: "reports/q1/summary.docx" }), true, "/work")).toEqual({
+			name: "转 PDF",
+			detail: "summary.docx",
+			detailTitle: "/work/reports/q1/summary.docx",
 		});
 	});
 
@@ -71,10 +147,22 @@ describe("toolLabel", () => {
 		});
 	});
 
-	it("keeps the MCP tool name primary with description and path preview in Work mode", () => {
+	it("keeps the MCP tool name primary and distinguishes file paths, directories, and URLs", () => {
 		expect(
 			toolLabel(block("mcp_github_search_code", { description: "查找重复会话的实现", path: "src" }), true),
 		).toEqual({ name: "search_code", detail: "查找重复会话的实现", secondary: "src" });
+
+		expect(toolLabel(block("mcp_fs_read_file", { file_path: "packages/ai/src/events.ts" }), true, "/repo")).toEqual({
+			name: "read_file",
+			detail: "events.ts",
+			detailTitle: "/repo/packages/ai/src/events.ts",
+		});
+
+		expect(toolLabel(block("mcp_web_fetch", { url: "https://example.com/a/b/c/docs.html" }), true, "/repo")).toEqual({
+			name: "fetch",
+			detail: ".../b/c/docs.html",
+			detailTitle: "https://example.com/a/b/c/docs.html",
+		});
 	});
 
 	it("extracts pattern and path preview for glob calls", () => {
@@ -88,6 +176,11 @@ describe("toolLabel", () => {
 			name: "匹配文件",
 			detail: "查找生成的海报",
 			secondary: "output · *.png",
+		});
+		expect(toolLabel(block("glob", { pattern: "*.png", path: "assets/output" }), true, "/repo")).toEqual({
+			name: "匹配文件",
+			detail: "assets/output · *.png",
+			detailTitle: "/repo/assets/output",
 		});
 	});
 

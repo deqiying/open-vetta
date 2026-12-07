@@ -153,6 +153,29 @@ export const ToolCallBadge = createTextPrimitive(
 	"ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground/50",
 );
 
+export interface ToolCallDiffStatsProps {
+	readonly additions: number;
+	readonly deletions: number;
+	readonly className?: string;
+}
+
+export function ToolCallDiffStats({
+	additions,
+	deletions,
+	className,
+}: ToolCallDiffStatsProps): JSX.Element | null {
+	if (additions <= 0 && deletions <= 0) return null;
+	return (
+		<span
+			data-slot="tool-call-diff-stats"
+			className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums${className ? ` ${className}` : ""}`}
+		>
+			{additions > 0 ? <span className="text-emerald-400">+{additions}</span> : null}
+			{deletions > 0 ? <span className="text-destructive">−{deletions}</span> : null}
+		</span>
+	);
+}
+
 export function ToolCallChevron(): JSX.Element | null {
 	const { canExpand, expanded } = useToolCallContext("ToolCall.Chevron");
 	if (!canExpand) return null;
@@ -189,6 +212,7 @@ export const ToolCall = {
 	Detail: ToolCallDetail,
 	Phase: ToolCallPhase,
 	Badge: ToolCallBadge,
+	DiffStats: ToolCallDiffStats,
 	Chevron: ToolCallChevron,
 	Content: ToolCallContent,
 } as const;

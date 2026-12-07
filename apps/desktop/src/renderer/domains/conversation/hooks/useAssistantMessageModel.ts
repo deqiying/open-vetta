@@ -8,6 +8,7 @@ import {
 	getAssistantFoldData,
 	groupBlocks,
 	selectLiveThinkingId,
+	selectLiveToolCallId,
 } from "../components/message-list/messageBlockModel";
 import { summarizeProcessBlocks } from "../components/message-list/processSummaryModel";
 import { groupBlocksForWork } from "../components/message-list/progressGroupModel";
@@ -127,6 +128,10 @@ export function useAssistantMessageModel({
 		() => (displayPreferences.showThinking ? selectLiveThinkingId(message.blocks, isCurrentlyStreaming) : null),
 		[displayPreferences.showThinking, message.blocks, isCurrentlyStreaming],
 	);
+	const liveToolCallId = useMemo(
+		() => selectLiveToolCallId(message.blocks, isCurrentlyStreaming),
+		[message.blocks, isCurrentlyStreaming],
+	);
 	const streamingTailIndex = useMemo(() => {
 		if (!isCurrentlyStreaming) return -1;
 		for (let index = segments.length - 1; index >= 0; index--) {
@@ -163,6 +168,7 @@ export function useAssistantMessageModel({
 		isCurrentlyStreaming,
 		isPredicting: isTailMessage && !isCurrentlyStreaming && predicting,
 		liveThinkingId,
+		liveToolCallId,
 		workFoldCount,
 		processSummary,
 		segments,

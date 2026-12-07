@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from "react";
-import { Button, Switch } from "@vetta-org/ui";
+import { Button } from "@vetta-org/ui";
 import { MotionSelect } from "./MotionSelect";
 import { SettingRow, SettingSection, type SettingSectionMeta } from "./SettingChrome";
 import { NotificationSettingsView, type NotificationSettingsViewProps } from "./NotificationSettingsView";
@@ -8,8 +8,6 @@ export interface GeneralSettingsViewLabels {
 	readonly title: string;
 	readonly sections: {
 		readonly basics: string;
-		readonly app: string;
-		readonly developer: string;
 	};
 	readonly workspaceTitle: string;
 	readonly workspaceDescription: string;
@@ -19,18 +17,11 @@ export interface GeneralSettingsViewLabels {
 	readonly linkOpenTargetDescription: string;
 	readonly linkOpenTargetBuiltin: string;
 	readonly linkOpenTargetSystem: string;
-	readonly debugMode: string;
-	readonly debugModeDescription: string;
-	readonly exportDiagnostics: string;
-	readonly exportDiagnosticsDescription: string;
 	readonly startAppGuide: string;
 	readonly startAppGuideDescription: string;
 	readonly startAppGuideAction: string;
-	/** App updates row title, e.g. "当前版本". */
-	readonly appVersion: string;
 	readonly fullAccess: string;
 	readonly useSandbox: string;
-	readonly export: string;
 	readonly reset: string;
 }
 
@@ -53,16 +44,10 @@ export interface GeneralSettingsViewProps {
 	readonly sections: {
 		readonly basics: SettingSectionMeta;
 		readonly notifications: SettingSectionMeta;
-		readonly app: SettingSectionMeta;
-		readonly developer: SettingSectionMeta;
 	};
 	readonly workspacePath: string;
 	readonly onSelectWorkspace: () => void;
 	readonly onResetWorkspace: () => void;
-	/** 与 App 引导同构：description + 右侧 action；有更新时 detail 挂在行下。 */
-	readonly updatesDescription: string;
-	readonly updatesAction: ReactNode;
-	readonly updatesDetail?: ReactNode;
 	readonly executionMode: string;
 	readonly onExecutionModeChange: (mode: string) => void;
 	readonly sandboxUnavailableReason: string | null;
@@ -72,9 +57,6 @@ export interface GeneralSettingsViewProps {
 	/** 内置终端默认 Shell 选择（仅在探测到本机可用终端时展示）。 */
 	readonly terminalShell?: GeneralTerminalShellSettingProps;
 	readonly notifications: Omit<NotificationSettingsViewProps, "section">;
-	readonly debugMode: boolean;
-	readonly onDebugChange: (checked: boolean) => void;
-	readonly onExportDiagnostics: () => void;
 	readonly onStartAppGuide: () => void;
 	/** 网络代理区块，由宿主注入（需要读 models.json 的服务商列表）。 */
 	readonly networkSection?: ReactNode;
@@ -82,13 +64,11 @@ export interface GeneralSettingsViewProps {
 
 /**
  * Settings general page layout. Host chrome uses `@vetta-org/ui` primitives (not desktop components/ui).
- * UpdateChecker stays host-injected (desktop-connected).
  *
- * Grouped into 3 sections to reduce one-setting-per-card scatter:
- * - basics: workspace, sandbox, notifications
+ * Grouped into 3 sections:
+ * - basics: workspace, sandbox, link target, terminal shell, setup guide
+ * - notifications: system notification & sound
  * - network: 应用代理（宿主注入）
- * - app: updates, setup guide
- * - developer: debug mode, diagnostics export
  */
 export function GeneralSettingsView({
 	labels,
@@ -96,9 +76,6 @@ export function GeneralSettingsView({
 	workspacePath,
 	onSelectWorkspace,
 	onResetWorkspace,
-	updatesDescription,
-	updatesAction,
-	updatesDetail,
 	executionMode,
 	onExecutionModeChange,
 	sandboxUnavailableReason,
@@ -106,9 +83,6 @@ export function GeneralSettingsView({
 	onLinkOpenTargetChange,
 	terminalShell,
 	notifications,
-	debugMode,
-	onDebugChange,
-	onExportDiagnostics,
 	onStartAppGuide,
 	networkSection,
 }: GeneralSettingsViewProps): JSX.Element {
@@ -155,7 +129,6 @@ export function GeneralSettingsView({
 				<SettingRow
 					title={labels.linkOpenTarget}
 					description={labels.linkOpenTargetDescription}
-					border={Boolean(terminalShell && terminalShell.options.length > 0)}
 				>
 					<MotionSelect
 						value={linkOpenTarget}
@@ -167,7 +140,7 @@ export function GeneralSettingsView({
 					/>
 				</SettingRow>
 				{terminalShell && terminalShell.options.length > 0 ? (
-					<SettingRow title={terminalShell.title} description={terminalShell.description} border={false}>
+					<SettingRow title={terminalShell.title} description={terminalShell.description}>
 						<MotionSelect
 							aria-label={terminalShell.title}
 							value={terminalShell.value}
@@ -176,22 +149,6 @@ export function GeneralSettingsView({
 						/>
 					</SettingRow>
 				) : null}
-			</SettingSection>
-
-			<NotificationSettingsView {...notifications} section={sections.notifications} />
-
-			{networkSection}
-
-			<SettingSection title={labels.sections.app} section={sections.app}>
-				{/* 与下方 App 引导同一 SettingRow：左标题+描述，右 outline sm 按钮。 */}
-				<SettingRow
-					title={labels.appVersion}
-					description={updatesDescription || undefined}
-					border={!updatesDetail}
-				>
-					{updatesAction}
-				</SettingRow>
-				{updatesDetail ? <div className="border-b border-border px-5 pb-4">{updatesDetail}</div> : null}
 				<SettingRow title={labels.startAppGuide} description={labels.startAppGuideDescription} border={false}>
 					<Button variant="field" onClick={onStartAppGuide}>
 						{labels.startAppGuideAction}
@@ -199,20 +156,9 @@ export function GeneralSettingsView({
 				</SettingRow>
 			</SettingSection>
 
-			<SettingSection title={labels.sections.developer} section={sections.developer}>
-				<SettingRow title={labels.debugMode} description={labels.debugModeDescription}>
-					<Switch checked={debugMode} onCheckedChange={onDebugChange} />
-				</SettingRow>
-				<SettingRow
-					title={labels.exportDiagnostics}
-					description={labels.exportDiagnosticsDescription}
-					border={false}
-				>
-					<Button variant="field" onClick={onExportDiagnostics}>
-						{labels.export}
-					</Button>
-				</SettingRow>
-			</SettingSection>
+			<NotificationSettingsView {...notifications} section={sections.notifications} />
+
+			{networkSection}
 		</div>
 	);
 }

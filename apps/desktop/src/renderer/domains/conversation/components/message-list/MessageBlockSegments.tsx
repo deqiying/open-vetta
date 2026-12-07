@@ -1,11 +1,10 @@
-import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
 import { SegmentShell, ToolCallGroupView } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { CompactionBlockView } from "../blocks/CompactionBlock";
 import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
-import { ThinkingBlockView } from "../blocks/ThinkingBlock";
+import { LiveThinkingBlock, ThinkingBlockView } from "../blocks/ThinkingBlock";
 import { ToolCallBlockView } from "../blocks/ToolCallBlock";
 import type { BlockSegment } from "./messageBlockModel";
 import type { ChatToolCallPresentationViewModel } from "@shared/store/atoms";
@@ -24,10 +23,12 @@ export type { AssistantFoldData, BlockSegment } from "./messageBlockModel";
 const ToolCallGroup = memo(function ToolCallGroup({
 	blocks,
 	liveThinkingId,
+	liveToolCallId,
 	exportMode = false,
 }: {
 	blocks: GroupBlock[];
 	liveThinkingId?: string | null;
+	liveToolCallId?: string | null;
 	exportMode?: boolean;
 }) {
 	const { t } = useTranslation("chat");
@@ -64,9 +65,13 @@ const ToolCallGroup = memo(function ToolCallGroup({
 					exportMode={exportMode}
 				>
 					{block.type === "tool_call" ? (
-						<ToolCallBlockView block={block} exportMode={exportMode} />
+						<ToolCallBlockView
+							block={block}
+							exportMode={exportMode}
+							defaultExpanded={!exportMode && liveToolCallId === block.toolCallId}
+						/>
 					) : liveThinkingId === block.id ? (
-						<LiveThinkingView key={`thinking-${block.id}`} text={block.text} />
+						<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
 					) : (
 						<ThinkingBlockView key={`thinking-${block.id}`} text={block.text} exportMode={exportMode} />
 					)}
@@ -101,6 +106,8 @@ interface SegmentRendererProps {
 	isStreamingTail?: boolean;
 	/** 仍在追加的 thinking block id：就地换成实时滚动卡片。 */
 	liveThinkingId?: string | null;
+	/** 正在调用的最后一个工具 id：默认展开，完成后自动折叠。 */
+	liveToolCallId?: string | null;
 	animateIn?: boolean;
 	exportMode?: boolean;
 }
@@ -122,6 +129,7 @@ function areSegmentRendererPropsEqual(previous: SegmentRendererProps, next: Segm
 	return (
 		previous.isStreamingTail === next.isStreamingTail &&
 		previous.liveThinkingId === next.liveThinkingId &&
+		previous.liveToolCallId === next.liveToolCallId &&
 		previous.animateIn === next.animateIn &&
 		previous.exportMode === next.exportMode &&
 		previous.presentation === next.presentation &&
@@ -136,12 +144,20 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 	onTeamMemberOpen,
 	isStreamingTail = false,
 	liveThinkingId,
+	liveToolCallId,
 	animateIn = false,
 	exportMode = false,
 }: SegmentRendererProps) {
 	let content: JSX.Element | null;
 	if (segment.type === "tool_group") {
-		content = <ToolCallGroup blocks={segment.blocks} liveThinkingId={liveThinkingId} exportMode={exportMode} />;
+		content = (
+			<ToolCallGroup
+				blocks={segment.blocks}
+				liveThinkingId={liveThinkingId}
+				liveToolCallId={liveToolCallId}
+				exportMode={exportMode}
+			/>
+		);
 	} else if (segment.type === "progress_divider") {
 		content = <ProgressDivider block={segment.block} />;
 	} else {
@@ -153,23 +169,30 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 				// 正在追加的那条就地展示实时滚动卡片，结束后回到折叠条。
 				content =
 					liveThinkingId === segment.block.id ? (
-						<LiveThinkingView text={segment.block.text} />
+						<LiveThinkingBlock text={segment.block.text} />
 					) : (
 						<ThinkingBlockView text={segment.block.text} exportMode={exportMode} />
 					);
 				break;
-			case "tool_call":
+			case "tool_call": {
+				const defaultExpanded = !exportMode && liveToolCallId === segment.block.toolCallId;
 				content = presentation ? (
 					<ToolCallPresentation
 						block={segment.block}
 						presentation={presentation}
 						exportMode={exportMode}
+						defaultExpanded={defaultExpanded}
 						onTeamMemberOpen={onTeamMemberOpen}
 					/>
 				) : (
-					<ToolCallBlockView block={segment.block} exportMode={exportMode} />
+					<ToolCallBlockView
+						block={segment.block}
+						exportMode={exportMode}
+						defaultExpanded={defaultExpanded}
+					/>
 				);
 				break;
+			}
 			case "error":
 				content = <ErrorBlockView block={segment.block} exportMode={exportMode} />;
 				break;

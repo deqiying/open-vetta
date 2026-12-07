@@ -82,9 +82,7 @@ export class CodingAgentPluginToolRuntime {
 		baseAvailableTools: ReadonlyMap<string, RuntimeToolDefinition>,
 	): CodingAgentPluginToolSurface {
 		const config = this.options.readAgentPlugins();
-		const contributions = this.options.invokeTool
-			? resolveWinningToolContributions(config?.toolContributions ?? [])
-			: new Map<string, AgentPluginToolContribution>();
+		const contributions = this.readWinningContributions(config);
 		const availableTools = new Map(baseAvailableTools);
 		const activeTools = new Map(context.frame.tools);
 		const activation = this.options.resolveActivation(context);
@@ -117,6 +115,50 @@ export class CodingAgentPluginToolRuntime {
 			},
 			availableTools,
 		};
+	}
+
+	/**
+	 * 无副作用地计算当前已发布插件配置下的激活工具名集合，供空闲态 Session 状态读取与
+	 * `active_tools_update` 同步复用，保证与 `compose()` 使用同一套作用域和策略规则。
+	 */
+	projectActiveToolNames(input: {
+		readonly baseToolNames: readonly string[];
+		readonly availableToolNames: ReadonlySet<string>;
+		readonly activation: CodingAgentPluginToolActivation;
+	}): string[] {
+		const config = this.options.readAgentPlugins();
+		const contributions = this.readWinningContributions(config);
+		const availableToolNames = new Set(input.availableToolNames);
+		const activeToolNames = new Set(input.baseToolNames);
+
+		for (const [name, contribution] of contributions) {
+			if (input.availableToolNames.has(name) && this.options.shouldPreserveBaseTool?.(name) === true) continue;
+			availableToolNames.add(name);
+			if (isContributionActive(contribution, input.activation)) {
+				activeToolNames.add(name);
+			} else {
+				activeToolNames.delete(name);
+			}
+		}
+
+		for (const policy of config?.toolPolicyContributions ?? []) {
+			for (const name of policy.allow ?? []) {
+				if (availableToolNames.has(name)) activeToolNames.add(name);
+			}
+			for (const name of policy.deny ?? []) {
+				activeToolNames.delete(name);
+			}
+		}
+
+		return [...activeToolNames];
+	}
+
+	private readWinningContributions(
+		config: AgentPluginRuntimeConfig | undefined,
+	): ReadonlyMap<string, AgentPluginToolContribution> {
+		return this.options.invokeTool
+			? resolveWinningToolContributions(config?.toolContributions ?? [])
+			: new Map<string, AgentPluginToolContribution>();
 	}
 
 	private createToolDefinition(

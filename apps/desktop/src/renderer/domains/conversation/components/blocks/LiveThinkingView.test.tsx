@@ -90,4 +90,35 @@ describe("LiveThinkingView", () => {
 		expect(root?.getAttribute("data-font-scope")).toBe("process");
 		expect(viewport.style.maxHeight).toContain("var(--vetta-font-scale, 1)");
 	});
+
+	it("传入自定义 children 时去除外层 whitespace-pre-wrap 并保持滚底追踪", () => {
+		const frames: FrameRequestCallback[] = [];
+		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+			frames.push(callback);
+			return frames.length;
+		});
+		vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+		const { container, rerender } = render(
+			<LiveThinkingView text="**Checking**">
+				<strong>Checking</strong>
+			</LiveThinkingView>,
+		);
+		const strong = container.querySelector("strong");
+		expect(strong?.textContent).toBe("Checking");
+		expect(strong?.closest(".whitespace-pre-wrap")).toBeNull();
+
+		const viewport = viewportOf(container);
+		mockScrollMetrics(viewport, 96, 64);
+		frames.length = 0;
+		rerender(
+			<LiveThinkingView text="**Checking**\nmore">
+				<strong>Checking</strong>
+				<p>more</p>
+			</LiveThinkingView>,
+		);
+		expect(frames).toHaveLength(1);
+		act(() => frames.shift()?.(0));
+		expect(viewport.scrollTop).toBe(32);
+	});
 });

@@ -24,6 +24,7 @@ import type { PathLiteralCorrection } from "./quoted-path-correction.js";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateTail } from "./truncation.js";
 
 export const DEFAULT_COMMAND_BLOCK_UNTIL_SEC = 45;
+const OUTPUT_UPDATE_THROTTLE_MS = 200;
 
 export interface ForegroundCommandExecutorOptions extends CommandExecutionContextOptions {
 	readonly operations: ForegroundCommandOperations;
@@ -91,6 +92,43 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 		const chunks: Buffer[] = [];
 		let chunksBytes = 0;
 		const maxChunksBytes = DEFAULT_MAX_BYTES * 2;
+		let updateTimer: ReturnType<typeof setTimeout> | undefined;
+		let lastUpdateAt = 0;
+		let settled = false;
+
+		const clearUpdateTimer = () => {
+			if (!updateTimer) return;
+			clearTimeout(updateTimer);
+			updateTimer = undefined;
+		};
+
+		const emitUpdate = () => {
+			if (!options.onUpdate || settled) return;
+			lastUpdateAt = Date.now();
+			const truncation = truncateTail(decodeTextBuffer(Buffer.concat(chunks)));
+			options.onUpdate({
+				content: [{ type: "text", text: truncation.content || "" }],
+				details: {
+					truncation: truncation.truncated ? truncation : undefined,
+					fullOutputPath: tempFilePath,
+				},
+			});
+		};
+
+		const scheduleUpdate = () => {
+			if (!options.onUpdate || settled) return;
+			const elapsed = Date.now() - lastUpdateAt;
+			if (lastUpdateAt === 0 || elapsed >= OUTPUT_UPDATE_THROTTLE_MS) {
+				clearUpdateTimer();
+				emitUpdate();
+				return;
+			}
+			if (updateTimer) return;
+			updateTimer = setTimeout(() => {
+				updateTimer = undefined;
+				emitUpdate();
+			}, OUTPUT_UPDATE_THROTTLE_MS - elapsed);
+		};
 
 		const handleData = (data: Uint8Array) => {
 			const buffer = Buffer.from(data);
@@ -110,16 +148,7 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 				chunksBytes -= removed.length;
 			}
 
-			if (options.onUpdate) {
-				const truncation = truncateTail(decodeTextBuffer(Buffer.concat(chunks)));
-				options.onUpdate({
-					content: [{ type: "text", text: truncation.content || "" }],
-					details: {
-						truncation: truncation.truncated ? truncation : undefined,
-						fullOutputPath: tempFilePath,
-					},
-				});
-			}
+			scheduleUpdate();
 		};
 
 		options.operations
@@ -130,6 +159,8 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 				env: options.spawnContext.env,
 			})
 			.then(({ exitCode }) => {
+				settled = true;
+				clearUpdateTimer();
 				tempFileStream?.end();
 				const protectedChanges = detectDirectoryChanges(
 					options.protectedSnapshot,
@@ -150,6 +181,8 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 				resolve({ content: [{ type: "text", text: outputText }], details });
 			})
 			.catch((error: Error) => {
+				settled = true;
+				clearUpdateTimer();
 				tempFileStream?.end();
 				let output = prependPathCorrectionNotes(decodeTextBuffer(Buffer.concat(chunks)), options.pathCorrections);
 				if (error.message === "aborted") {

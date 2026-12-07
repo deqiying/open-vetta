@@ -289,6 +289,7 @@ export {
 	WRITE_TOOL_DESCRIPTION,
 	type WriteOperations,
 	type WritePathPolicy,
+	type WriteToolDetails,
 	type WriteToolInput,
 	WriteToolInputSchema,
 	type WriteToolOptions,

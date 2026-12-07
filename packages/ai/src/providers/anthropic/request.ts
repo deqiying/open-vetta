@@ -90,7 +90,9 @@ function applyThinkingOptions(
 	if (options?.thinkingEnabled) {
 		if (model.reasoning) {
 			if (supportsAdaptiveThinking(model.id)) {
-				params.thinking = { type: "adaptive" };
+				// Claude Opus 4.7+ / 5.x 在 adaptive 模式下默认 display="omitted"（只返签名、不返思考摘要），
+				// 显式指定 "summarized" 让流式响应照常下发 thinking_delta 供过程区展示。
+				params.thinking = { type: "adaptive", display: "summarized" };
 				if (options.effort) params.output_config = { effort: options.effort };
 			} else {
 				params.thinking = { type: "enabled", budget_tokens: options.thinkingBudgetTokens || 1024 };

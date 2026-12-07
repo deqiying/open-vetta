@@ -115,6 +115,42 @@ describe("Anthropic message conversion", () => {
 		]);
 	});
 
+	it("preserves empty signed thinking blocks for multi-turn replay while dropping unsigned empty thinking", () => {
+		const messages: Message[] = [
+			{
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "", thinkingSignature: "sig-omitted-1" },
+					{ type: "thinking", thinking: "   " },
+					{ type: "text", text: "Done" },
+				],
+				api: "anthropic-messages",
+				provider: "anthropic",
+				model: model.id,
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 1,
+			},
+		];
+
+		const converted = convertMessages(messages, model, false);
+
+		expect(converted[0]).toEqual({
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "", signature: "sig-omitted-1" },
+				{ type: "text", text: "Done" },
+			],
+		});
+	});
+
 	it("uses Claude Code tool casing only for OAuth requests", () => {
 		const tools: Tool[] = [
 			{ name: "read", description: "Read a file", parameters: Type.Object({ path: Type.String() }) },

@@ -152,6 +152,7 @@ export function ThinkingBlockChevron(): JSX.Element {
 
 export function ThinkingBlockContent({ children }: { readonly children: ReactNode }): JSX.Element {
 	const { expanded, exportMode, panelId } = useThinkingBlockContext("ThinkingBlock.Content");
+	const plainText = typeof children === "string";
 	return (
 		<CollapsePanel
 			open={expanded || exportMode}
@@ -160,7 +161,11 @@ export function ThinkingBlockContent({ children }: { readonly children: ReactNod
 			hidden={exportMode && !expanded}
 		>
 			<div className="ml-2 border-l border-border/40 pl-3 pt-1 pb-2">
-				<div className="whitespace-pre-wrap break-words text-[12px] leading-[1.6] text-muted-foreground/70">
+				<div
+					className={`min-w-0 break-words text-[12px] leading-[1.6] text-muted-foreground/70${
+						plainText ? " whitespace-pre-wrap" : ""
+					}`}
+				>
 					{children}
 				</div>
 			</div>

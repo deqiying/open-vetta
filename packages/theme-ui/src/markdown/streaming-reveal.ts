@@ -16,8 +16,10 @@ export const REVEAL_TICK_MS = 100;
 const CATCH_UP_RATIO = 1.15;
 /** 允许的最大滞后：积压超过这么多毫秒的量时加速追平。 */
 const MAX_LAG_MS = 1200;
+/** 积压超限时的平滑追平窗口：把突增积压分散在数帧内放出，避免单帧砸出整段文字。 */
+const CATCH_UP_WINDOW_MS = 400;
 /** 积压超过这么多字符（切回正在流式的会话）直接对齐，不追。 */
-const SNAP_BACKLOG_CHARS = 1500;
+export const SNAP_BACKLOG_CHARS = 1500;
 /** 没有速率样本时的默认放出速率（字符/毫秒）：约 60 字/秒。 */
 export const DEFAULT_RATE_PER_MS = 0.06;
 /** 速率下限，慢速流也保持可见的推进。 */
@@ -198,7 +200,10 @@ export function planReveal(input: RevealPlanInput): RevealStep | null {
 	} else {
 		budget = rate * elapsed * CATCH_UP_RATIO;
 		const maxLag = rate * MAX_LAG_MS;
-		if (backlog > maxLag) budget = Math.max(budget, backlog - maxLag / 2);
+		if (backlog > maxLag) {
+			const catchUpFraction = Math.min(1, Math.max(elapsed, REVEAL_TICK_MS) / CATCH_UP_WINDOW_MS);
+			budget = Math.max(budget, (backlog - maxLag / 2) * catchUpFraction);
+		}
 	}
 	let end = snapToTokenBoundary(text, revealed + Math.max(1, Math.ceil(budget)));
 

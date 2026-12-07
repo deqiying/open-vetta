@@ -25,6 +25,7 @@ export const SETTINGS_TAB_LOADERS = {
 	storage: async () => ({ default: (await import("./StorageSettings")).StorageSettings }),
 	shortcuts: async () => ({ default: (await import("./ShortcutsSettings")).ShortcutsSettings }),
 	webhook: async () => ({ default: (await import("./WebhookSettings")).WebhookSettings }),
+	about: async () => ({ default: (await import("./AboutSettings")).AboutSettings }),
 } satisfies Record<Exclude<SettingsTab, "mcp" | "extensions">, SettingsTabLoader>;
 
 export function prefetchSettingsTab(tab: string): void {

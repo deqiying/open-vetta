@@ -20,6 +20,8 @@ export interface MarkdownDefinition {
 	/** Custom hast elements emitted by a remark/rehype extension. */
 	readonly elements?: Readonly<Record<string, ComponentType<MarkdownElementProps>>>;
 	readonly codeBlock?: ComponentType<MarkdownCodeBlockProps>;
+	/** Custom renderer for inline `code` spans while preserving math and fenced code blocks. */
+	readonly inlineCode?: ComponentType<{ readonly children?: ReactNode }>;
 	readonly remarkPlugins?: Options["remarkPlugins"];
 	readonly rehypePlugins?: Options["rehypePlugins"];
 }
@@ -32,6 +34,7 @@ export function extendMarkdown(base: MarkdownDefinition, extension: MarkdownDefi
 		components: Object.freeze({ ...base.components, ...extension.components }),
 		elements: Object.freeze({ ...base.elements, ...extension.elements }),
 		codeBlock: extension.codeBlock ?? base.codeBlock,
+		inlineCode: extension.inlineCode ?? base.inlineCode,
 		remarkPlugins: [...(base.remarkPlugins ?? []), ...(extension.remarkPlugins ?? [])],
 		rehypePlugins: [...(base.rehypePlugins ?? []), ...(extension.rehypePlugins ?? [])],
 	});

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { Provider, createStore } from "jotai";
-import { render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from "react";
 import type * as ThemeChat from "@vetta-org/theme-ui/chat";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
@@ -15,9 +16,13 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.progressGroup.actionCount") return `${values?.count} 次操作`;
 			if (key === "messageList.progressGroup.thinking") return "正在思考";
 			if (key === "messageList.progressGroup.thinkingLabel") return "思考";
+			if (key === "messageList.processSummary.toolCount") return `${values?.count} 个工具`;
+			if (key === "messageList.processSummary.shellCount") return `${values?.count} 条命令`;
+			if (key === "messageList.processSummary.hasThinking") return "含思考";
 			if (key === "messageList.processSummary.skillChip") return `技能: ${values?.name}`;
 			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
 			if (key === "messageList.processSummary.errorCount") return `${values?.count} 项异常`;
+			if (key === "messageList.processSummary.moreChip") return `+${values?.count}`;
 			return key;
 		},
 	}),
@@ -46,11 +51,22 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 		Meta: ({ children }: { children: ReactNode }) => <span data-testid="group-meta">{children}</span>,
 		Chevron: () => null,
 		Content: ({ children }: { children: ReactNode }) => <>{children}</>,
-		RowRoot: ({ children }: { children: ReactNode }) => <>{children}</>,
+		RowRoot: ({ children, expanded }: { children: ReactNode; expanded?: boolean }) => (
+			<div data-row-expanded={String(Boolean(expanded))}>{children}</div>
+		),
 		RowFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowStatus: () => null,
-		RowText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+		RowText: forwardRef<HTMLSpanElement, ComponentPropsWithoutRef<"span">>(function MockRowText(
+			{ children, ...props },
+			ref,
+		) {
+			return (
+				<span ref={ref} {...props}>
+					{children}
+				</span>
+			);
+		}),
 		RowChevron: () => null,
 		RowContent: ({ children }: { children: ReactNode }) => <>{children}</>,
 	},
@@ -62,6 +78,7 @@ vi.mock("../blocks/ErrorBlock", () => ({ ErrorBlockView: () => null }));
 vi.mock("../blocks/TextBlock", () => ({ TextBlockView: () => null }));
 vi.mock("../blocks/ThinkingBlock", () => ({
 	ConciseThinkingBlockView: ({ title }: { title?: string }) => <span data-testid="thinking-title">{title}</span>,
+	LiveThinkingBlock: ({ text }: { text: string }) => <span data-testid="live-thinking">{text}</span>,
 }));
 vi.mock("../blocks/ToolCallBlock", () => ({
 	ToolCallBlockView: () => <span data-testid="tool-details" data-embedded="no" />,
@@ -78,16 +95,16 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 				: block.toolName === "glob"
 					? "匹配文件"
 					: `工具 ${block.toolName}`;
-		const primaryArg =
-			typeof block.args.path === "string"
-				? block.args.path
-				: typeof block.args.pattern === "string"
-					? block.args.pattern
-					: "";
+		const rawPath = typeof block.args.path === "string" ? block.args.path : "";
+		const fileName = rawPath ? (rawPath.split(/[/\\]/).filter(Boolean).pop() ?? rawPath) : "";
+		const primaryArg = fileName || (typeof block.args.pattern === "string" ? block.args.pattern : "");
+		const fullPath = rawPath || undefined;
 		return {
 			name,
 			detail: description || primaryArg,
+			...(!description && fullPath ? { detailTitle: fullPath } : {}),
 			...(description && primaryArg ? { secondary: primaryArg } : {}),
+			...(description && fullPath ? { secondaryTitle: fullPath } : {}),
 		};
 	},
 	toolAlias: (name: string) => (name === "bash" || name === "shell" ? "执行命令" : name),
@@ -105,7 +122,7 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 	truncateFirstLine: (cmd: string) => cmd.split("\n")[0] ?? "",
 }));
 
-import type { ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
+import { chatDisplayPreferencesAtom, type ThinkingBlock, type ToolCallBlock } from "@shared/store/atoms";
 import type { ProgressGroupSegment } from "./progressGroupModel";
 import { WorkSegmentRenderer } from "./WorkSegmentRenderer";
 
@@ -139,10 +156,12 @@ function stage(
 	};
 }
 
-function renderSegment(segment: ProgressGroupSegment, isLiveActivity = true): void {
+afterEach(cleanup);
+
+function renderSegment(segment: ProgressGroupSegment, isLiveActivity = true, exportMode = false): void {
 	render(
 		<Provider store={createStore()}>
-			<WorkSegmentRenderer segment={segment} isLiveActivity={isLiveActivity} />
+			<WorkSegmentRenderer segment={segment} isLiveActivity={isLiveActivity} exportMode={exportMode} />
 		</Provider>,
 	);
 }
@@ -293,8 +312,8 @@ describe("WorkSegmentRenderer live activity", () => {
 			false,
 		);
 
-		expect(screen.getByText("技能: pdf")).toBeTruthy();
-		expect(screen.getByText("MCP: github")).toBeTruthy();
+		expect(screen.getAllByText("技能: pdf")).toHaveLength(2);
+		expect(screen.getAllByText("MCP: github")).toHaveLength(2);
 		expect(screen.getByText("list_prs")).toBeTruthy();
 		expect(screen.getByText("执行命令")).toBeTruthy();
 		expect(screen.getByText("将生成的海报保存到当前工作目录并校验格式")).toBeTruthy();
@@ -366,6 +385,207 @@ describe("WorkSegmentRenderer live activity", () => {
 		);
 
 		expect(screen.queryByText(/项异常/)).toBeNull();
+	});
+
+	it("文件读取阶段行只展示文件名，鼠标悬浮弹出 Radix Tooltip 显示完整绝对路径", async () => {
+		const user = userEvent.setup();
+		renderSegment(
+			stage(
+				[
+					tool("read", {
+						toolCallId: "read-abs",
+						status: "success",
+						args: { path: "E:/Projects/open-vetta/resources/responses/responses.d.ts" },
+					}),
+				],
+				{ closed: true, summary: "确认 SDK 定义" },
+			),
+			false,
+		);
+
+		const fileNameEl = screen.getByText("responses.d.ts");
+		expect(fileNameEl.getAttribute("title")).toBeNull();
+		expect(screen.queryByText(/resources\/responses\/responses\.d\.ts/)).toBeNull();
+
+		await user.hover(fileNameEl);
+		const tooltip = await screen.findByRole("tooltip");
+		expect(tooltip.textContent).toBe("E:/Projects/open-vetta/resources/responses/responses.d.ts");
+	});
+
+	it("导出模式下文件操作行回退为原生 title 属性保存完整路径", () => {
+		renderSegment(
+			stage(
+				[
+					tool("read", {
+						toolCallId: "read-export",
+						status: "success",
+						args: { path: "E:/Projects/open-vetta/providers/events.ts" },
+					}),
+				],
+				{ closed: true, summary: "导出测试" },
+			),
+			false,
+			true,
+		);
+
+		const fileNameEl = screen.getByText("events.ts");
+		expect(fileNameEl.getAttribute("title")).toBe("E:/Projects/open-vetta/providers/events.ts");
+	});
+
+	it("子过程标题行像总过程一样使用图标+数字统计工具/命令/思考，并展示 Skill 与 MCP 胶囊而非笼统的「N 次操作」", () => {
+		const store = createStore();
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={stage(
+						[
+							thinking("核对发布产物构成"),
+							tool("read", { toolCallId: "r1", status: "success", args: { path: "package.json" } }),
+							tool("grep", { toolCallId: "g1", status: "success", args: { pattern: "builder" } }),
+							tool("bash", { toolCallId: "b1", status: "success", args: { command: "ls -la" } }),
+							tool("invoke_skill", { toolCallId: "s1", status: "success", args: { name: "diagnose" } }),
+							tool("mcp_github_list_releases", { toolCallId: "m1", status: "success" }),
+						],
+						{ closed: true, summary: "确认桌面发布配置与本地样本" },
+					)}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText(/次操作/)).toBeNull();
+		// 共 5 次工具调用，其中 1 次 bash → 4 个非命令工具 + 1 条命令 + 1 次思考
+		expect(screen.getByLabelText("4 个工具").textContent).toBe("4");
+		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
+		expect(screen.getByLabelText("含思考").textContent).toBe("1");
+		expect(screen.getAllByText("技能: diagnose").length).toBeGreaterThanOrEqual(1);
+		expect(screen.getAllByText("MCP: github").length).toBeGreaterThanOrEqual(1);
+	});
+
+	it("启发式 tool_group 子过程同样使用图标+数字统计，并在关闭 showThinking 时隐藏思考计数", () => {
+		const store = createStore();
+		store.set(chatDisplayPreferencesAtom, { showThinking: false });
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={{
+						type: "tool_group",
+						blocks: [
+							thinking("隐藏思考"),
+							tool("read", { toolCallId: "r2", status: "success" }),
+							tool("bash", { toolCallId: "b2", status: "success", args: { command: "pwd" } }),
+						],
+					}}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText(/次操作/)).toBeNull();
+		expect(screen.getByLabelText("1 个工具").textContent).toBe("1");
+		expect(screen.getByLabelText("1 条命令").textContent).toBe("1");
+		expect(screen.queryByLabelText("含思考")).toBeNull();
+	});
+
+	it("工作组内成功完成的 write 与 edit 子行在文件名旁展示绿增红减行数，进行中或失败不展示", () => {
+		const store = createStore();
+		render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={stage(
+						[
+							tool("write", {
+								toolCallId: "w1",
+								status: "success",
+								args: { path: "mise.toml", content: "a\nb\n" },
+								uiDetails: { diffStats: { additions: 20, deletions: 0 } },
+							}),
+							tool("edit", {
+								toolCallId: "e1",
+								status: "success",
+								args: { path: "scripts/test.mjs" },
+								uiDetails: { diff: ["-1 old", "+1 newA", "+2 newB", "+3 newC"].join("\n") },
+							}),
+							tool("write", {
+								toolCallId: "w2",
+								status: "pending",
+								args: { path: "pending.toml", content: "line\n" },
+							}),
+						],
+						{ closed: true, summary: "编写配置与测试" },
+					)}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.getByText("+20").className).toContain("text-emerald-400");
+		expect(screen.getByText("+3").className).toContain("text-emerald-400");
+		expect(screen.getByText("−1").className).toContain("text-destructive");
+		expect(screen.queryByText("+1")).toBeNull();
+	});
+
+	it("阶段内正在调用的最后一个工具默认展开，完成后自动折叠", () => {
+		const store = createStore();
+		const runningSegment = stage(
+			[
+				tool("read", { toolCallId: "done-1", status: "success", args: { path: "a.ts" } }),
+				tool("bash", {
+					toolCallId: "live-2",
+					status: "pending",
+					args: { command: "bun test" },
+					streamingOutput: "running...",
+				}),
+			],
+			{ closed: false, summary: "执行测试" },
+		);
+
+		const { container, rerender } = render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={runningSegment}
+					isLiveActivity
+					isStreamingMessage
+					liveToolCallId="live-2"
+				/>
+			</Provider>,
+		);
+
+		// 正在调用的最后一个工具 live-2 的行默认展开，done-1 保持折叠。
+		const rows = Array.from(container.querySelectorAll("[data-row-expanded]"));
+		const doneRow = rows.find((row) => row.textContent?.includes("a.ts"));
+		const liveRow = rows.find((row) => row.textContent?.includes("bun test"));
+		expect(doneRow?.getAttribute("data-row-expanded")).toBe("false");
+		expect(liveRow?.getAttribute("data-row-expanded")).toBe("true");
+
+		// 工具执行完毕后 liveToolCallId 置空，该行自动折叠。
+		const finishedSegment = stage(
+			[
+				tool("read", { toolCallId: "done-1", status: "success", args: { path: "a.ts" } }),
+				tool("bash", {
+					toolCallId: "live-2",
+					status: "success",
+					args: { command: "bun test" },
+					result: "all passed",
+				}),
+			],
+			{ closed: false, summary: "执行测试" },
+		);
+		rerender(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={finishedSegment}
+					isLiveActivity
+					isStreamingMessage
+					liveToolCallId={null}
+				/>
+			</Provider>,
+		);
+
+		const finishedLiveRow = Array.from(container.querySelectorAll("[data-row-expanded]")).find((row) =>
+			row.textContent?.includes("bun test"),
+		);
+		expect(finishedLiveRow?.getAttribute("data-row-expanded")).toBe("false");
 	});
 });
 

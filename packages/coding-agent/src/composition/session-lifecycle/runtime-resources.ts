@@ -112,21 +112,25 @@ export function createCodingAgentSessionRuntimeResources(
 		toolController: {
 			readActiveToolNames: () => {
 				const override = options.configurationState.readActiveToolNamesOverride();
-				return override
-					? override.filter((toolName) => options.turnCapabilityAssembly.readAvailableTools().has(toolName))
-					: [
-							...readActiveToolNames(
-								options.codingTools,
-								stateActivation,
-								options.knowledgeAvailable,
-								options.activation,
-								options.mcpController,
-							),
-							...(options.extensionToolRuntime?.readActiveToolNames(
-								stateActivation,
-								options.session.readSessionId(),
-							) ?? []),
-						];
+				if (override) {
+					return override.filter((toolName) => options.turnCapabilityAssembly.readAvailableTools().has(toolName));
+				}
+				const base = [
+					...readActiveToolNames(
+						options.codingTools,
+						stateActivation,
+						options.knowledgeAvailable,
+						options.activation,
+						options.mcpController,
+					),
+					...(options.extensionToolRuntime?.readActiveToolNames(
+						stateActivation,
+						options.session.readSessionId(),
+					) ?? []),
+				];
+				return options.turnCapabilityAssembly.projectIdleActiveToolNames
+					? [...options.turnCapabilityAssembly.projectIdleActiveToolNames(base, stateActivation)]
+					: base;
 			},
 			readAvailableTools: () => options.turnCapabilityAssembly.readAvailableTools(),
 			setActiveToolNames: (toolNames) => options.configurationState.setActiveToolNamesOverride(toolNames),
@@ -159,8 +163,9 @@ function readSessionState(
 	options: CodingAgentSessionRuntimeResourcesOptions,
 	stateActivation: CodingAgentToolActivation,
 ) {
+	const pluginTurnActiveToolNames = options.turnCapabilityAssembly.readPluginActiveToolNames();
 	const baseToolNames =
-		options.turnCapabilityAssembly.readPluginActiveToolNames() ??
+		pluginTurnActiveToolNames ??
 		readActiveToolNames(
 			options.codingTools,
 			stateActivation,
@@ -182,6 +187,10 @@ function readSessionState(
 		...(options.askUserQuestionRuntime.isEnabled() ? [CODING_AGENT_ASK_USER_QUESTION_TOOL_NAME] : []),
 		...(options.extensionToolRuntime?.readActiveToolNames(stateActivation, options.session.readSessionId()) ?? []),
 	];
+	const projectedActiveToolNames =
+		pluginTurnActiveToolNames === undefined && options.turnCapabilityAssembly.projectIdleActiveToolNames
+			? options.turnCapabilityAssembly.projectIdleActiveToolNames(activeToolNames, stateActivation)
+			: activeToolNames;
 	const contextWindow = options.modelRuntime.readCurrentModel().contextWindow;
 	const contextUsage = options.contextRuntime.readUsage(contextWindow);
 	const override = options.configurationState.readActiveToolNamesOverride();
@@ -192,7 +201,7 @@ function readSessionState(
 		...(contextUsage.composition ? { contextComposition: contextUsage.composition } : {}),
 		activeToolNames: override
 			? override.filter((toolName) => options.turnCapabilityAssembly.readAvailableTools().has(toolName))
-			: [...new Set(activeToolNames)],
+			: [...new Set(projectedActiveToolNames)],
 	};
 }
 

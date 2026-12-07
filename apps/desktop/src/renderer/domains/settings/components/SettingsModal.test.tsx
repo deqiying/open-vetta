@@ -2,8 +2,12 @@
 import {
 	closeSettingsModal,
 	confirmDialogAtom,
+	diagnosticsExportDialogOpenAtom,
+	filePreviewAtom,
 	openSettingsModal,
 	settingsModalAtom,
+	updaterCurrentNotesDialogOpenAtom,
+	updaterRestartDialogOpenAtom,
 } from "@shared/store/atoms";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ShortcutRecorderView } from "@vetta-org/theme-ui/settings/ShortcutRecorderView";
@@ -62,7 +66,12 @@ vi.mock("../../../route-page-loaders", () => ({
 afterEach(() => {
 	cleanup();
 	closeSettingsModal();
-	getDefaultStore().set(confirmDialogAtom, null);
+	const store = getDefaultStore();
+	store.set(confirmDialogAtom, null);
+	store.set(updaterRestartDialogOpenAtom, false);
+	store.set(updaterCurrentNotesDialogOpenAtom, false);
+	store.set(diagnosticsExportDialogOpenAtom, false);
+	store.set(filePreviewAtom, null);
 });
 
 describe("SettingsModal", () => {
@@ -179,5 +188,39 @@ describe("SettingsModal", () => {
 		expect(backdrop).toBeTruthy();
 		fireEvent.mouseDown(backdrop!);
 		expect(getDefaultStore().get(settingsModalAtom).open).toBe(false);
+	});
+
+	it("上层存在版本检查弹窗、诊断导出弹窗或文件预览灯箱时，Escape 与遮罩点击均不误关设置弹窗", async () => {
+		render(<SettingsModal />);
+
+		openSettingsModal({ tab: "about" });
+		expect(await screen.findByTestId("mock-settings-page")).toBeTruthy();
+
+		const store = getDefaultStore();
+		const backdrop = document.querySelector<HTMLElement>('[data-slot="settings-modal-backdrop"]');
+		expect(backdrop).toBeTruthy();
+
+		// 版本检查弹窗打开时让渡 Escape 与遮罩点击
+		store.set(updaterRestartDialogOpenAtom, true);
+		fireEvent.keyDown(document, { key: "Escape" });
+		fireEvent.mouseDown(backdrop!);
+		expect(store.get(settingsModalAtom).open).toBe(true);
+		store.set(updaterRestartDialogOpenAtom, false);
+
+		// 导出诊断包弹窗打开时让渡 Escape
+		store.set(diagnosticsExportDialogOpenAtom, true);
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(store.get(settingsModalAtom).open).toBe(true);
+		store.set(diagnosticsExportDialogOpenAtom, false);
+
+		// 图片灯箱打开时让渡 Escape（例如从版本介绍点开配图）
+		store.set(filePreviewAtom, { name: "preview.webp", url: "data:image/webp;base64,UklGRg==", kind: "image" });
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(store.get(settingsModalAtom).open).toBe(true);
+		store.set(filePreviewAtom, null);
+
+		// 所有上层全局浮层关闭后，Escape 恢复正常关闭设置弹窗
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(store.get(settingsModalAtom).open).toBe(false);
 	});
 });

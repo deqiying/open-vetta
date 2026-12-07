@@ -236,18 +236,28 @@ export function extractToolMcpApp(result: unknown, details: unknown) {
 	return readMcpAppAttachment(details ?? resultRecord?.details);
 }
 
+function extractDiffStats(details: Record<string, unknown>): ToolCallUiDetails["diffStats"] {
+	const additions = asFiniteNumber(details.additions);
+	const deletions = asFiniteNumber(details.deletions);
+	if (additions === undefined || deletions === undefined) return undefined;
+	if (!Number.isInteger(additions) || !Number.isInteger(deletions) || additions < 0 || deletions < 0) return undefined;
+	return { additions, deletions };
+}
+
 export function extractToolUiDetails(result: unknown, details: unknown): ToolCallUiDetails | undefined {
 	const resultRecord = asRecord(result);
 	const detailsRecord = asRecord(details) ?? asRecord(resultRecord?.details);
 	if (!detailsRecord) return undefined;
 
 	const diff = typeof detailsRecord.diff === "string" ? detailsRecord.diff : undefined;
+	const diffStats = extractDiffStats(detailsRecord);
 	const firstChangedLine = asFiniteNumber(detailsRecord.firstChangedLine);
 	const askUserQuestion = extractAskUserQuestion(detailsRecord);
 	const knowledge = extractKnowledge(detailsRecord);
 	const planReview = extractPlanReview(detailsRecord);
 	if (
 		diff === undefined &&
+		diffStats === undefined &&
 		firstChangedLine === undefined &&
 		askUserQuestion === undefined &&
 		knowledge === undefined &&
@@ -257,6 +267,7 @@ export function extractToolUiDetails(result: unknown, details: unknown): ToolCal
 
 	return {
 		...(diff !== undefined ? { diff } : {}),
+		...(diffStats !== undefined ? { diffStats } : {}),
 		...(firstChangedLine !== undefined ? { firstChangedLine } : {}),
 		...(askUserQuestion !== undefined ? { askUserQuestion } : {}),
 		...(planReview !== undefined ? { planReview } : {}),
@@ -985,6 +996,29 @@ export function withToolCallStarted(
 	return { ...message, blocks };
 }
 
+/**
+ * Record tool.update on one assistant message: update runtime-only `streamingOutput`
+ * while the call is pending, without mutating terminal `result`.
+ */
+export function withToolCallUpdated(
+	message: ConversationAgentMessageViewModel,
+	toolCallId: string,
+	partialResult: unknown,
+): ConversationAgentMessageViewModel {
+	const blockIdx = message.blocks.findIndex((b) => b.type === "tool_call" && b.toolCallId === toolCallId);
+	if (blockIdx === -1) return message;
+	const block = message.blocks[blockIdx] as ToolCallBlock;
+	if (block.status !== "pending") return message;
+	const text = extractResultText(partialResult);
+	if (!text || text === block.streamingOutput) return message;
+	const blocks = [...message.blocks];
+	blocks[blockIdx] = {
+		...block,
+		streamingOutput: text,
+	};
+	return { ...message, blocks };
+}
+
 /** Record tool.end on one assistant message; returns the same object when the call is absent. */
 export function withToolCallEnded(
 	message: ConversationAgentMessageViewModel,
@@ -1012,7 +1046,8 @@ export function withToolCallEnded(
 		startedAt: timing?.startedAt ?? block.startedAt,
 		durationMs: timing?.durationMs ?? block.durationMs,
 		phases: timing?.phases ?? block.phases,
-		// Clear currentPhase — execution is over, the badge is no longer "live".
+		// Clear live-only metadata — execution is over, terminal `result` takes over.
+		streamingOutput: undefined,
 		currentPhase: undefined,
 	};
 	return { ...message, blocks };

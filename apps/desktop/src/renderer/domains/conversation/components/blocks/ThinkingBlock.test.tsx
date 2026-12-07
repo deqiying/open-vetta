@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
@@ -13,7 +14,9 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { LiveThinkingView } from "@vetta-org/theme-ui/chat";
-import { ThinkingBlockView } from "./ThinkingBlock";
+import { ConciseThinkingBlockView, LiveThinkingBlock, ThinkingBlockView } from "./ThinkingBlock";
+
+afterEach(cleanup);
 
 describe("ThinkingBlockView", () => {
 	it("历史思考是折叠条，正文默认不展开", () => {
@@ -24,6 +27,59 @@ describe("ThinkingBlockView", () => {
 		expect(screen.getByText("思考过程")).toBeTruthy();
 		expect(screen.getByText("2 行")).toBeTruthy();
 		expect(toggle.closest("[data-font-scope='process']")).not.toBeNull();
+	});
+
+	it("展开后将思考过程内容按 Markdown 渲染且保留执行过程字号作用域", async () => {
+		const user = userEvent.setup();
+		const { container } = render(
+			<ThinkingBlockView
+				text={"**Checking parser release history**\n\n- Inspect `events.ts`\n- Verify adapter"}
+			/>,
+		);
+
+		const toggle = screen.getByRole("button");
+		await user.click(toggle);
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+		const strong = container.querySelector("strong");
+		expect(strong?.textContent).toBe("Checking parser release history");
+		const inlineCode = container.querySelector("code");
+		expect(inlineCode?.textContent).toBe("events.ts");
+		expect(container.querySelectorAll("li")).toHaveLength(2);
+		expect(container.textContent).not.toContain("**Checking parser release history**");
+		expect(strong?.closest(".whitespace-pre-wrap")).toBeNull();
+		expect(strong?.closest("[data-font-scope='process']")).not.toBeNull();
+	});
+});
+
+describe("ConciseThinkingBlockView", () => {
+	it("Work 模式折叠思考展开后同样按 Markdown 渲染", async () => {
+		const user = userEvent.setup();
+		const { container } = render(
+			<ConciseThinkingBlockView
+				title="思考"
+				text={"**Inspecting installed type definitions**\n\n检查 `responses.d.ts`"}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button"));
+
+		expect(container.querySelector("strong")?.textContent).toBe("Inspecting installed type definitions");
+		expect(container.querySelector("code")?.textContent).toBe("responses.d.ts");
+		expect(container.textContent).not.toContain("**Inspecting installed type definitions**");
+	});
+});
+
+describe("LiveThinkingBlock", () => {
+	it("流式思考卡片将 Markdown 加粗、行内代码与代码块正确渲染", () => {
+		const { container } = render(
+			<LiveThinkingBlock text={"**Checking parser release history**\n\n```ts\nconst x = 1;\n```"} />,
+		);
+
+		expect(container.querySelector("strong")?.textContent).toBe("Checking parser release history");
+		expect(container.querySelector("pre code")?.textContent).toBe("const x = 1;");
+		expect(container.textContent).not.toContain("**Checking parser release history**");
+		expect(container.querySelector("[data-font-scope='process']")).not.toBeNull();
 	});
 });
 

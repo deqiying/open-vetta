@@ -155,6 +155,11 @@ export interface CodingAgentTurnCapabilitySessionAssembly {
 	readAvailableTools(): ReadonlyMap<string, RuntimeToolDefinition>;
 	refreshConfigurationResources(signal?: AbortSignal): Promise<void>;
 	readPluginActiveToolNames(): readonly string[] | undefined;
+	projectIdleActiveToolNames(
+		baseToolNames: readonly string[],
+		activation: CodingAgentToolActivation,
+	): readonly string[];
+	invalidateIdlePluginActiveToolNames(): void;
 	reconfigureAgentPluginSkills(agentPlugins: AgentPluginRuntimeConfig | undefined): Promise<void>;
 	rebindSession(sessionId: string): void;
 	previewInitialSystemPrompt(acquireSnapshot: () => ReturnType<RuntimeSnapshotProvider["acquire"]>): Promise<void>;
@@ -494,6 +499,28 @@ export async function createCodingAgentTurnCapabilitySessionAssembly(
 		promptAdapter,
 		readAvailableTools,
 		readPluginActiveToolNames: () => pluginRunOrchestrator?.readActiveToolNames(),
+		projectIdleActiveToolNames(baseToolNames, activation) {
+			const availableToolNames = new Set<string>([...readAvailableTools().keys(), ...baseToolNames]);
+			const withPluginMcp = [...baseToolNames];
+			for (const { tool } of options.pluginMcpRuntime?.view().tools ?? []) {
+				availableToolNames.add(tool.name);
+				if (!mcpController || mcpController.isToolVisible(tool.name)) {
+					withPluginMcp.push(tool.name);
+				}
+			}
+			const projected = pluginToolRuntime
+				? pluginToolRuntime.projectActiveToolNames({
+						baseToolNames: withPluginMcp,
+						availableToolNames,
+						activation: toPluginToolActivation(activation),
+					})
+				: withPluginMcp;
+			const allowsTool = bindToolSelection();
+			return [...new Set(projected)].filter((toolName) => allowsTool(toolName));
+		},
+		invalidateIdlePluginActiveToolNames() {
+			pluginRunOrchestrator?.invalidateIdleActiveToolNames();
+		},
 		async reconfigureAgentPluginSkills(agentPlugins) {
 			await promptResourceSource?.setRuntimeSkillPaths(readPluginSkillPaths(agentPlugins));
 		},

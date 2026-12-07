@@ -8,6 +8,7 @@ describe("routeSessionEvent", () => {
 	it("sends the assistant stream and Turn facts to the conversation feed", () => {
 		expect(routeSessionEvent(event({ channel: "assistant", type: "error" }))).toBe("conversation-feed");
 		expect(routeSessionEvent(event({ type: "conversation.turn.started" }))).toBe("conversation-feed");
+		expect(routeSessionEvent(event({ type: "tool.update" }))).toBe("conversation-feed");
 		expect(routeSessionEvent(event({ type: "error" }))).toBe("conversation-feed");
 	});
 

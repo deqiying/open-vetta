@@ -18,6 +18,7 @@ import {
 	withToolCallEnded,
 	withToolCallPhase,
 	withToolCallStarted,
+	withToolCallUpdated,
 } from "./chat-service";
 import { classifyChatError } from "./classifyChatError";
 import { mergeHistorySnapshot, withStableRenderKey } from "./conversation-feed-history";
@@ -246,6 +247,15 @@ function applyRuntimeEvent(state: ConversationFeedState, event: SessionEvent): C
 					index,
 					withToolCallStarted(item, event.toolCallId, event.toolName, args, event.startedAt),
 				),
+			);
+		}
+		case "tool.update": {
+			const index = findToolCallMessageIndex(state.items, event.toolCallId);
+			if (index < 0) return state;
+			const item = state.items[index] as AgentItem;
+			return withItems(
+				state,
+				replaceAt(state.items, index, withToolCallUpdated(item, event.toolCallId, event.partialResult)),
 			);
 		}
 		case "tool.phase": {

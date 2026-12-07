@@ -12,6 +12,7 @@ export interface CodingAgentPluginConfigurationRuntimeOptions {
 	readonly configurationState: CodingAgentSessionConfigurationState;
 	readonly source?: CodingAgentPluginRuntimeSource;
 	readonly apply: (agentPlugins: AgentPluginRuntimeConfig | undefined) => Promise<void>;
+	readonly onApplied?: (phase: "idle-apply" | "turn-apply") => Promise<void> | void;
 	readonly observationPublisher?: RuntimeObservationPublisher;
 }
 
@@ -91,6 +92,7 @@ export class CodingAgentPluginConfigurationRuntime {
 			await apply;
 			if (hasOverride) this.options.configurationState.setAgentPluginOverride(agentPlugins);
 			else this.options.configurationState.publishBaseAgentPluginRevision();
+			await this.options.onApplied?.(phase);
 			this.options.observationPublisher?.record(CODING_AGENT_PLUGIN_CONFIGURATION_OBSERVATION, {
 				phase: "completed",
 				source,

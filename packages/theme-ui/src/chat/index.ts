@@ -36,6 +36,8 @@ export type {
 	AssistantMessageFoldChip,
 	AssistantMessageFoldLabels,
 	AssistantMessageFoldMetric,
+	ProcessSummaryChipsProps,
+	ProcessSummaryMetricsProps,
 } from "./AssistantMessageView";
 export {
 	AssistantMessage,
@@ -43,6 +45,8 @@ export {
 	AssistantMessagePredictingStatus,
 	AssistantMessageProcessContainer,
 	AssistantMessageStreamingStatus,
+	ProcessSummaryChips,
+	ProcessSummaryMetrics,
 	StreamingIndicator,
 } from "./AssistantMessageView";
 export type {
@@ -483,6 +487,7 @@ export {
 export type { TodoStatusBarLabels, TodoStatusBarViewProps } from "./TodoStatusBarView";
 export { TodoStatusBarView } from "./TodoStatusBarView";
 export type {
+	ToolCallDiffStatsProps,
 	ToolCallPrimitiveProps,
 	ToolCallRootProps,
 	ToolCallTriggerProps,
@@ -493,6 +498,7 @@ export {
 	ToolCallChevron,
 	ToolCallContent,
 	ToolCallDetail,
+	ToolCallDiffStats,
 	ToolCallEmbedded,
 	ToolCallFrame,
 	ToolCallName,

@@ -377,6 +377,7 @@
 		"executing": "Executing…",
 		"outputTitle": "Output",
 		"outputErrorBadge": "Error",
+		"outputLiveBadge": "Live",
 		"linesCount": "{{count}} lines",
 		"expandCommand": "Expand command ({{count}} lines)",
 		"collapseCommand": "Collapse command",

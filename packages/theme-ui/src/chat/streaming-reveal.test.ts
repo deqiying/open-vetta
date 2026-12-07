@@ -106,10 +106,11 @@ describe("planReveal", () => {
 		expect(planReveal({ ...base, text, revealed: 0, ratePerMs: 1, final: true })?.end).toBe(text.length);
 	});
 
-	test("catches up when the backlog exceeds the allowed lag and snaps when it is huge", () => {
+	test("catches up smoothly when the backlog exceeds the allowed lag and snaps when it is huge", () => {
 		const text = "word ".repeat(100);
 		const slow = planReveal({ ...base, text, revealed: 0, ratePerMs: 0.02 });
 		expect(slow?.end).toBeGreaterThan(0.02 * 100 * 1.15 + 5);
+		expect(slow?.end).toBeLessThan(text.length / 2);
 		const huge = planReveal({ ...base, text: "x ".repeat(1000), revealed: 0 });
 		expect(huge?.end).toBe(2000);
 	});
