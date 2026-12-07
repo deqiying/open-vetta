@@ -109,7 +109,7 @@ export type InputBarDrawerItem =
 			onSendNow: (id: string) => void;
 	  };
 
-/** 输入卡片下方的待办条；无待办时为 null。 */
+/** 输入卡片上方的待办条；无待办时为 null。 */
 export interface InputBarTodoModel {
 	items: readonly TodoItem[];
 	/** 打开活动面板的待办页。 */
@@ -167,10 +167,15 @@ export interface InputBarCommandModel {
 	readonly onOpen: () => void;
 }
 
-export type InputBarLeadingTool = {
-	readonly kind: "execution-mode";
-	readonly model: ExecutionModeSelectorViewProps;
-};
+export type InputBarLeadingTool =
+	| {
+			readonly kind: "execution-mode";
+			readonly model: ExecutionModeSelectorViewProps;
+	  }
+	| {
+			readonly kind: "conversation-mode";
+			readonly model: ExecutionModeSelectorViewProps;
+	  };
 export type InputBarTrailingTool = {
 	readonly kind: "context-usage";
 	readonly model: ContextRingModel;
@@ -209,7 +214,7 @@ export interface InputBarModel {
 	commands?: InputBarCommandModel;
 	drawerItems: InputBarDrawerItem[];
 	drawerActiveTab: string | null;
-	/** 输入卡片外部下方的待办条。 */
+	/** 输入卡片外部上方的待办条。 */
 	todo: InputBarTodoModel | null;
 	/** 输入卡片外部下方的当前目标摘要；点击后就地展开详情 Popover。 */
 	goal: InputBarGoalModel | null;
@@ -269,8 +274,6 @@ export interface InputBarModel {
 
 	/** 工具栏按真实组成项装配，避免用 showX/capability 布尔值扩展产品分支。 */
 	leadingTools: readonly InputBarLeadingTool[];
-	/** 为 true 时执行模式选择器不在工具栏左侧出现，而是放进模型选择菜单的底栏。 */
-	executionModeInModelMenu?: boolean;
 	trailingTools: readonly InputBarTrailingTool[];
 	sendBehavior: "direct" | "queueable";
 	labels: InputBarLabels;

@@ -17,6 +17,7 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.progressGroup.thinkingLabel") return "思考";
 			if (key === "messageList.processSummary.skillChip") return `技能: ${values?.name}`;
 			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
+			if (key === "messageList.processSummary.errorCount") return `${values?.count} 项异常`;
 			return key;
 		},
 	}),
@@ -67,7 +68,28 @@ vi.mock("../blocks/ToolCallBlock", () => ({
 	EmbeddedToolCallBlockView: () => <span data-testid="tool-details" data-embedded="yes" />,
 }));
 vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
-	toolLabel: (block: { toolName: string }) => ({ name: `工具 ${block.toolName}`, detail: "" }),
+	toolLabel: (block: { toolName: string; args: Record<string, unknown> }) => {
+		const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
+		const mcpMatch = block.toolName.match(/^mcp_([^_]+)_(.+)$/);
+		const name = mcpMatch
+			? mcpMatch[2]
+			: block.toolName === "generate_image"
+				? "生成图片"
+				: block.toolName === "glob"
+					? "匹配文件"
+					: `工具 ${block.toolName}`;
+		const primaryArg =
+			typeof block.args.path === "string"
+				? block.args.path
+				: typeof block.args.pattern === "string"
+					? block.args.pattern
+					: "";
+		return {
+			name,
+			detail: description || primaryArg,
+			...(description && primaryArg ? { secondary: primaryArg } : {}),
+		};
+	},
 	toolAlias: (name: string) => (name === "bash" || name === "shell" ? "执行命令" : name),
 	toolIcon: () => "icon-[solar--settings-linear]",
 	parseMcpTool: (name: string) => {
@@ -240,7 +262,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
 	});
 
-	it("Skill、MCP 和 Shell 阶段行显式展示身份徽章与工具前缀，避免与正文混淆", () => {
+	it("Skill、MCP、Shell 及其他工具阶段行统一展示工具身份前缀、说明与宽屏次要参数", () => {
 		renderSegment(
 			stage(
 				[
@@ -253,6 +275,18 @@ describe("WorkSegmentRenderer live activity", () => {
 							command: "python -c 'print(1)'",
 						},
 					}),
+					tool("generate_image", {
+						status: "success",
+						args: { description: "生成悟空首次变身超级赛亚人4的竖版海报" },
+					}),
+					tool("read", {
+						status: "success",
+						args: { description: "查看海报成图与标题", path: "poster.png" },
+					}),
+					tool("glob", {
+						status: "success",
+						args: { pattern: "*.png" },
+					}),
 				],
 				{ closed: true, summary: "执行外部工具" },
 			),
@@ -261,9 +295,17 @@ describe("WorkSegmentRenderer live activity", () => {
 
 		expect(screen.getByText("技能: pdf")).toBeTruthy();
 		expect(screen.getByText("MCP: github")).toBeTruthy();
+		expect(screen.getByText("list_prs")).toBeTruthy();
 		expect(screen.getByText("执行命令")).toBeTruthy();
 		expect(screen.getByText("将生成的海报保存到当前工作目录并校验格式")).toBeTruthy();
 		expect(screen.getByText("$ python -c 'print(1)'")).toBeTruthy();
+		expect(screen.getByText("生成图片")).toBeTruthy();
+		expect(screen.getByText("生成悟空首次变身超级赛亚人4的竖版海报")).toBeTruthy();
+		expect(screen.getByText("工具 read")).toBeTruthy();
+		expect(screen.getByText("查看海报成图与标题")).toBeTruthy();
+		expect(screen.getByText("poster.png")).toBeTruthy();
+		expect(screen.getByText("匹配文件")).toBeTruthy();
+		expect(screen.getByText("*.png")).toBeTruthy();
 	});
 
 	it("流式执行期间当前活跃小组默认展开，完成后自动收起", () => {
@@ -289,6 +331,41 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(
 			screen.getByTestId("group-title").closest("[data-group-expanded]")?.getAttribute("data-group-expanded"),
 		).toBe("false");
+	});
+
+	it("子过程包含异常工具时在子过程标题行显示异常标签，无异常时不显示", () => {
+		const { rerender } = render(
+			<Provider store={createStore()}>
+				<WorkSegmentRenderer
+					segment={stage(
+						[
+							tool("bash", { toolCallId: "bash-1", status: "error", args: { command: "go test" } }),
+							tool("read", { toolCallId: "read-1", status: "success", isError: true }),
+							tool("glob", { toolCallId: "glob-1", status: "success" }),
+						],
+						{ closed: true, summary: "核对回归测试" },
+					)}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.getByText("2 项异常")).toBeTruthy();
+
+		rerender(
+			<Provider store={createStore()}>
+				<WorkSegmentRenderer
+					segment={stage([tool("glob", { toolCallId: "glob-2", status: "success" })], {
+						id: "stage-clean",
+						closed: true,
+						summary: "创建中文提交",
+					})}
+					isLiveActivity={false}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText(/项异常/)).toBeNull();
 	});
 });
 

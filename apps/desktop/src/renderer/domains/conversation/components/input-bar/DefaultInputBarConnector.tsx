@@ -30,6 +30,7 @@ import { useInputBarTriggerModel } from "./useInputBarTriggerModel";
 import { useSpeechInput } from "./useSpeechInput";
 import { useSessionDropZoneModel } from "../../hooks/useSessionDropZoneModel";
 import { useInputActionBarModel } from "../useInputActionBarModel";
+import { useConversationModeSelectorModel } from "../../hooks/useConversationModeSelectorModel";
 import { useDefaultContextRingModel } from "../../hooks/useContextRingModel";
 import { useDefaultExecutionModeSelectorModel } from "../../hooks/useExecutionModeSelectorModel";
 import { usePlanModeModel } from "../../hooks/usePlanModeModel";
@@ -57,14 +58,15 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 	const goalVisible =
 		currentScenario === null || currentScenario === "conversation" || currentScenario === "project";
 	const composingGoal = goalVisible && goalMode.composing;
-	const actionBar = useInputActionBarModel(
-		goalVisible && goalMode.canCompose
-			? { active: composingGoal, onToggle: goalMode.onToggleCompose }
-			: undefined,
-	);
+	const actionBar = useInputActionBarModel();
 	const speechInput = useSpeechInput(session.hasSession);
 	const executionModeModel = useDefaultExecutionModeSelectorModel();
 	const planMode = usePlanModeModel();
+	const conversationModeModel = useConversationModeSelectorModel({
+		planMode,
+		goalMode,
+		disabled: !session.hasSession,
+	});
 	const contextUsageModel = useDefaultContextRingModel(true);
 	const canSend = composingGoal
 		? session.hasSession && !session.isStreaming && !session.isBlank && !goalMode.busy
@@ -171,9 +173,14 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 		(event: KeyboardEvent): boolean => {
 			// `/`、`@` 菜单打开时 Tab / Esc 归菜单。
 			if (!trigger.slashOpen && !trigger.atOpen && inlineSuggestion.handleKeyDown(event)) return true;
-			return planMode.handleKeyDown(event);
+			if (planMode.handleKeyDown(event)) {
+				// Shift+Tab 切换计划模式时退出目标草稿态，维持「智能体 / 计划 / 目标」三态互斥。
+				if (goalMode.composing) goalMode.setComposing(false);
+				return true;
+			}
+			return false;
 		},
-		[inlineSuggestion.handleKeyDown, planMode.handleKeyDown, trigger.atOpen, trigger.slashOpen],
+		[goalMode, inlineSuggestion.handleKeyDown, planMode, trigger.atOpen, trigger.slashOpen],
 	);
 
 	const model: InputBarModel = {
@@ -230,8 +237,10 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 		cancelPendingEditLabel: t("messageList.interrupt.cancel"),
 		contextMenu,
 		editor: { namespace: "chat-input" },
-		leadingTools: [{ kind: "execution-mode", model: executionModeModel }],
-		executionModeInModelMenu: true,
+		leadingTools: [
+			{ kind: "execution-mode", model: executionModeModel },
+			...(goalVisible ? [{ kind: "conversation-mode" as const, model: conversationModeModel }] : []),
+		],
 		trailingTools: contextUsageModel ? [{ kind: "context-usage", model: contextUsageModel }] : [],
 		sendBehavior: "queueable",
 		labels,

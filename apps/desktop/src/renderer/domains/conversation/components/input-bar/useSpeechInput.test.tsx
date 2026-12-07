@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
 import type { DesktopApi, DesktopSpeechInputApi, SpeechInputEvent, SpeechInputStatus, SpeechModelState } from "@preload/api";
+import { DEFAULT_SPEECH_BUTTON_VISIBILITY, speechButtonVisibilityAtom } from "@shared/store/atoms";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getDefaultStore } from "jotai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -100,6 +102,8 @@ describe("useSpeechInput", () => {
 	let bridge: FakeBridge;
 
 	beforeEach(() => {
+		localStorage.clear();
+		getDefaultStore().set(speechButtonVisibilityAtom, DEFAULT_SPEECH_BUTTON_VISIBILITY);
 		mocks.speechInputBuildEnabled = true;
 		mocks.editor.length = 0;
 		mocks.microphone.length = 0;
@@ -161,8 +165,25 @@ describe("useSpeechInput", () => {
 		expect(mocks.microphone).toEqual([]);
 	});
 
+	it("hides the microphone by default when the offline speech model is not installed, and reveals it once ready", async () => {
+		bridge.status = MISSING_STATUS;
+		bridge.modelState = NOT_INSTALLED;
+		const { result } = renderHook(() => useSpeechInput(true));
+
+		await waitFor(() => expect(bridge.requests).toContain("getModelState"));
+		expect(result.current.visible).toBe(false);
+
+		act(() => emit({ type: "model", state: READY_MODEL }));
+		expect(result.current.visible).toBe(true);
+
+		// 设置中显式隐藏后，即使离线模型已就绪也隐藏麦克风。
+		act(() => getDefaultStore().set(speechButtonVisibilityAtom, "hide"));
+		expect(result.current.visible).toBe(false);
+	});
+
 	it("starts with an installed model and inserts final text", async () => {
 		const { result } = renderHook(() => useSpeechInput(true));
+		await waitFor(() => expect(result.current.visible).toBe(true));
 		await waitFor(() => expect(result.current.title).toBe("inputBar.speech.actions.start"));
 
 		act(() => result.current.onToggle());
@@ -176,6 +197,7 @@ describe("useSpeechInput", () => {
 
 	it("asks before downloading, shows progress, and records only after the next microphone click", async () => {
 		const user = userEvent.setup();
+		getDefaultStore().set(speechButtonVisibilityAtom, "show");
 		bridge.status = MISSING_STATUS;
 		bridge.modelState = NOT_INSTALLED;
 		const installation = deferred<SpeechModelState>();
@@ -225,6 +247,7 @@ describe("useSpeechInput", () => {
 
 	it("cancels a download from the prompt and offers the download again", async () => {
 		const user = userEvent.setup();
+		getDefaultStore().set(speechButtonVisibilityAtom, "show");
 		bridge.status = MISSING_STATUS;
 		bridge.modelState = NOT_INSTALLED;
 		bridge.install = () => new Promise<SpeechModelState>(() => undefined);
@@ -242,6 +265,7 @@ describe("useSpeechInput", () => {
 
 	it("explains a failed download and retries it", async () => {
 		const user = userEvent.setup();
+		getDefaultStore().set(speechButtonVisibilityAtom, "show");
 		bridge.status = MISSING_STATUS;
 		bridge.modelState = NOT_INSTALLED;
 		const outcomes: SpeechModelState[] = [{ ...MODEL_BASE, phase: "failed", errorCode: "network" }, READY_MODEL];
@@ -268,5 +292,17 @@ describe("useSpeechInput", () => {
 		expect(mocks.microphone).toEqual(["start", "stop"]);
 		expect(result.current.disabled).toBe(false);
 		expect(result.current.title).toBe("inputBar.speech.errors.missing");
+	});
+
+	it("stops an active recording when the user hides the microphone in settings", async () => {
+		const { result } = renderHook(() => useSpeechInput(true));
+		await waitFor(() => expect(result.current.visible).toBe(true));
+		await waitFor(() => expect(result.current.title).toBe("inputBar.speech.actions.start"));
+		act(() => result.current.onToggle());
+		await waitFor(() => expect(mocks.microphone).toEqual(["start"]));
+
+		act(() => getDefaultStore().set(speechButtonVisibilityAtom, "hide"));
+		await waitFor(() => expect(mocks.microphone).toEqual(["start", "stop"]));
+		expect(result.current.visible).toBe(false);
 	});
 });

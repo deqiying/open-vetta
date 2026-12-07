@@ -121,16 +121,18 @@ describe("InputBar toolbar abilities", () => {
 
 describe("InputBar leading toolbar divider", () => {
 	const EXECUTION_MODE_TOOL = [{ kind: "execution-mode", model: {} }] as unknown as InputBarModel["leadingTools"];
+	const BOTH_MODE_TOOLS = [
+		{ kind: "execution-mode", model: {} },
+		{ kind: "conversation-mode", model: {} },
+	] as unknown as InputBarModel["leadingTools"];
 
 	/** 只填 InputBarLeadingActions 真正读到的字段，其余由类型断言补齐。 */
 	function leadingModel({
 		slashOpen = false,
-		executionModeInModelMenu,
 		leadingTools = [],
 		activeActions = [],
 	}: {
 		readonly slashOpen?: boolean;
-		readonly executionModeInModelMenu?: boolean;
 		readonly leadingTools?: InputBarModel["leadingTools"];
 		readonly activeActions?: InputBarModel["activeActions"];
 	} = {}): InputBarModel {
@@ -139,7 +141,6 @@ describe("InputBar leading toolbar divider", () => {
 			commands: { slashOpen, onOpen: vi.fn() },
 			activeActions,
 			leadingTools,
-			executionModeInModelMenu,
 			labels: {
 				toolbar: { skills: "Skills", addImage: "Add image", attachFile: "Attach file", queue: "Queue" },
 				capsule: { removeDefault: "Remove", activeGroup: (count: number) => `${count} active` },
@@ -148,27 +149,30 @@ describe("InputBar leading toolbar divider", () => {
 		} as unknown as InputBarModel;
 	}
 
-	it("draws no divider when the command panel is closed and the sandbox picker moved into the model menu", () => {
-		const { container } = render(
-			<InputBarLeadingActions model={leadingModel({ executionModeInModelMenu: true, leadingTools: EXECUTION_MODE_TOOL })} />,
-		);
+	it("draws no divider when the command panel is closed and there are no leading tools or active capsules", () => {
+		const { container } = render(<InputBarLeadingActions model={leadingModel()} />);
 
 		expect(screen.getByRole("button", { name: "Skills" })).toBeTruthy();
 		expect(container.querySelector("[data-input-bar-divider]")).toBeNull();
+	});
+
+	it("renders both execution mode and conversation mode pickers in the input bar with a divider", () => {
+		const { container } = render(<InputBarLeadingActions model={leadingModel({ leadingTools: BOTH_MODE_TOOLS })} />);
+
+		expect(screen.getAllByTestId("execution-mode")).toHaveLength(2);
+		expect(container.querySelector("[data-input-bar-divider]")).not.toBeNull();
 	});
 
 	it("keeps the divider when an active capsule is the only thing on the right", () => {
 		const { container } = render(
 			<InputBarLeadingActions
 				model={leadingModel({
-					executionModeInModelMenu: true,
-					leadingTools: EXECUTION_MODE_TOOL,
-					activeActions: [{ id: "plan-mode", label: "Plan mode", onToggle: vi.fn() }],
+					activeActions: [{ id: "plugin-image", label: "Image generation", onToggle: vi.fn() }],
 				})}
 			/>,
 		);
 
-		expect(screen.getByTestId("active-capsules").textContent).toBe("plan-mode");
+		expect(screen.getByTestId("active-capsules").textContent).toBe("plugin-image");
 		expect(container.querySelector("[data-input-bar-divider]")).not.toBeNull();
 	});
 
@@ -176,7 +180,6 @@ describe("InputBar leading toolbar divider", () => {
 		const { container } = render(
 			<InputBarLeadingActions
 				model={leadingModel({
-					executionModeInModelMenu: true,
 					slashOpen: true,
 				})}
 			/>,
@@ -186,7 +189,7 @@ describe("InputBar leading toolbar divider", () => {
 		expect(container.querySelector("[data-input-bar-divider]")).not.toBeNull();
 	});
 
-	it("keeps the divider for the team composer that still hosts the sandbox picker", () => {
+	it("keeps the divider for the team composer that hosts the sandbox picker", () => {
 		const { container } = render(
 			<InputBarLeadingActions model={leadingModel({ leadingTools: EXECUTION_MODE_TOOL })} />,
 		);

@@ -9,6 +9,8 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export interface ContextRingModel {
 	percent: number;
+	/** 圆环旁展示的整数百分比（如 `35%`）；压缩中或用量未知时为 null。 */
+	percentLabel: string | null;
 	offset: number;
 	color: string;
 	isCompacting: boolean;
@@ -149,10 +151,12 @@ function buildContextRingModel(
 	const offset = CONTEXT_RING_CIRCUMFERENCE - (clamped / 100) * CONTEXT_RING_CIRCUMFERENCE;
 
 	const color = percent > 90 ? "var(--destructive)" : "var(--primary)";
+	const hasUsage = hasActualTokens || ctx.percent !== null;
+	const percentLabel = !isCompacting && hasUsage ? `${Math.round(clamped)}%` : null;
 
 	const tooltip = isCompacting
 		? t("contextRing.tooltip.compacting")
-		: hasActualTokens || ctx.percent !== null
+		: hasUsage
 			? t("contextRing.tooltip.usage", {
 					percent: percent.toFixed(1),
 					window: formatTokens(ctx.contextWindow),
@@ -162,6 +166,7 @@ function buildContextRingModel(
 
 	return {
 		percent,
+		percentLabel,
 		offset,
 		color,
 		isCompacting,

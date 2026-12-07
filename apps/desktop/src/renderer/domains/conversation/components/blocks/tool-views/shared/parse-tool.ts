@@ -53,16 +53,23 @@ function getToolCallDescription(args: Record<string, unknown>): string {
 	return typeof description === "string" ? description.trim() : "";
 }
 
-function composeToolLabel(
-	displayName: string,
-	detail: string,
-	description: string,
-	aliased: boolean,
-): { name: string; detail: string } {
-	if (aliased && description) return { name: description, detail };
+export interface ToolLabelResult {
+	readonly name: string;
+	readonly detail: string;
+	readonly secondary?: string;
+}
+
+function composeToolLabel(displayName: string, primaryArg: string, description: string): ToolLabelResult {
+	if (description) {
+		return {
+			name: displayName,
+			detail: description,
+			...(primaryArg ? { secondary: primaryArg } : {}),
+		};
+	}
 	return {
 		name: displayName,
-		detail: description ? [description, detail].filter(Boolean).join(" · ") : detail,
+		detail: primaryArg,
 	};
 }
 
@@ -88,24 +95,30 @@ function resolvePluginToolLabel(name: string): string | null {
 export function toolAlias(name: string): string {
 	const fromPlugin = resolvePluginToolLabel(name);
 	if (fromPlugin) return fromPlugin;
-	return i18n.t(`chat:toolLabel.alias.${name}`, { defaultValue: name });
+	const translated = i18n.t(`chat:toolLabel.alias.${name}`, { defaultValue: name });
+	return typeof translated === "string" && translated.trim().length > 0 ? translated : name;
 }
 
-/** Get icon for tool (Solar linear iconography per DESIGN.md §6) */
+/** Get semantic icon for tool (Solar linear iconography per DESIGN.md §6, fallback to mdi wrench-outline). */
 export function toolIcon(name: string): string {
 	if (name.startsWith("mcp_")) return "icon-[solar--plug-circle-linear]";
+	if (name.startsWith("team_")) return "icon-[solar--users-group-rounded-linear]";
 	switch (name) {
 		case "invoke_skill":
 			return "icon-[solar--magic-stick-3-linear]";
 		case "read":
 			return "icon-[solar--document-text-linear]";
 		case "write":
-			return "icon-[solar--file-text-linear]";
+			return "icon-[solar--document-add-linear]";
 		case "edit":
-			return "icon-[solar--pen-new-square-linear]";
+			return "icon-[solar--pen-2-linear]";
 		case "bash":
 		case "shell":
-			return "icon-[solar--command-linear]";
+		case "task_output":
+			return "icon-[solar--programming-linear]";
+		case "task_stop":
+		case "interrupt_agent":
+			return "icon-[solar--stop-circle-linear]";
 		case "ls":
 		case "find":
 		case "glob":
@@ -113,11 +126,41 @@ export function toolIcon(name: string): string {
 		case "tree":
 			return "icon-[solar--folder-with-files-linear]";
 		case "grep":
+		case "tool_search":
 			return "icon-[solar--magnifer-linear]";
+		case "todo":
+			return "icon-[solar--checklist-minimalistic-linear]";
 		case "ask_user_question":
 			return "icon-[solar--question-circle-linear]";
 		case "exit_plan_mode":
-			return "icon-[solar--checklist-minimalistic-linear]";
+			return "icon-[solar--clipboard-check-linear]";
+		case "current_time":
+			return "icon-[solar--clock-circle-linear]";
+		case "memory":
+			return "icon-[solar--database-linear]";
+		case "generate_image":
+			return "icon-[solar--gallery-add-linear]";
+		case "edit_image":
+			return "icon-[solar--gallery-edit-linear]";
+		case "extract_text_from_img":
+			return "icon-[solar--eye-scan-linear]";
+		case "extract_text_from_pdf":
+		case "render_pdf_page":
+		case "doc_to_pdf":
+		case "html_to_pdf":
+			return "icon-[solar--file-text-linear]";
+		case "spawn_agent":
+		case "dispatch_workflows":
+		case "followup_task":
+			return "icon-[solar--users-group-rounded-linear]";
+		case "list_agents":
+			return "icon-[solar--users-group-two-rounded-linear]";
+		case "wait_agent":
+			return "icon-[solar--hourglass-linear]";
+		case "send_message":
+			return "icon-[solar--chat-round-line-linear]";
+		case "im_send_attachment":
+			return "icon-[solar--file-send-linear]";
 		case "easy_use_vettaApp":
 			return "icon-[solar--widget-linear]";
 		case "kb_write_page":
@@ -126,23 +169,23 @@ export function toolIcon(name: string): string {
 		case "kb_list_available_tags":
 			return "icon-[solar--tag-linear]";
 		default:
-			return "icon-[solar--settings-linear]";
+			return "icon-[mdi--wrench-outline]";
 	}
 }
 
 /**
  * Format the tool header label.
- * @param aliased Work 模式传 true：优先以模型提供的 `description` 作为主文案，
- *   缺少描述时用语义别名兜底；Coding 模式保持工具名为主、描述为详情。
+ * @param aliased Work 模式传 true：工具名走语义别名或插件注册 label；始终保留工具名，
+ *   `description` 作为主说明、主参数作为宽屏次要预览，避免退化成无法识别工具的纯文本。
  */
-export function toolLabel(block: ToolCallBlock, aliased = false): { name: string; detail: string } {
+export function toolLabel(block: ToolCallBlock, aliased = false): ToolLabelResult {
 	const mcp = parseMcpTool(block.toolName);
 	const args = block.args;
 	const description = getToolCallDescription(args);
 
 	if (mcp) {
 		const path = args.path || args.uri || args.url || args.file_path;
-		return composeToolLabel(mcp.tool, path ? shortenPath(String(path)) : "", description, aliased);
+		return composeToolLabel(mcp.tool, path ? shortenPath(String(path)) : "", description);
 	}
 
 	const name = block.toolName;
@@ -161,10 +204,20 @@ export function toolLabel(block: ToolCallBlock, aliased = false): { name: string
 		}
 	} else if (name === "bash" || name === "shell") {
 		const cmd = args.command;
-		if (typeof cmd === "string") detail = cmd.length > 80 ? `${cmd.slice(0, 77)}...` : cmd;
+		if (typeof cmd === "string") detail = `$ ${truncateFirstLine(cmd, 48)}`;
 	} else if (name === "grep") {
 		const pattern = args.pattern;
 		if (typeof pattern === "string") detail = `/${pattern}/`;
+	} else if (name === "glob") {
+		const pattern = typeof args.pattern === "string" ? args.pattern.trim() : "";
+		const path = typeof args.path === "string" ? args.path.trim() : "";
+		if (pattern && path && path !== ".") {
+			detail = `${shortenPath(path)} · ${pattern}`;
+		} else if (pattern) {
+			detail = pattern;
+		} else if (path) {
+			detail = shortenPath(path);
+		}
 	} else if (name === "find" || name === "ls" || name === "dir_tree" || name === "tree") {
 		const path = args.path ?? args.pattern;
 		if (typeof path === "string") detail = shortenPath(path);
@@ -222,7 +275,7 @@ export function toolLabel(block: ToolCallBlock, aliased = false): { name: string
 		}
 	}
 
-	return composeToolLabel(displayName, detail, description, aliased);
+	return composeToolLabel(displayName, detail, description);
 }
 
 export function truncateFirstLine(cmd: string, maxLen = 40): string {

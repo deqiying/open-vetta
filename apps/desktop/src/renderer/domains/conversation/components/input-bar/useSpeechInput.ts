@@ -2,6 +2,8 @@ import type { SpeechInputErrorCode, SpeechInputStatus } from "@preload/api";
 import { speechModelProgressPercent } from "@shared/components/SpeechModelControls";
 import { useSpeechModel } from "@shared/hooks/useSpeechModel";
 import { isWindows } from "@shared/lib/platform";
+import { resolveSpeechButtonVisible, speechButtonVisibilityAtom } from "@shared/store/atoms";
+import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isSpeechInputBuildEnabled } from "@/shared/feature-flags";
@@ -29,6 +31,7 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 	const [status, setStatus] = useState<SpeechInputStatus>(INITIAL_STATUS);
 	const [promptOpen, setPromptOpen] = useState(false);
 	const speechModel = useSpeechModel(speechEnabled);
+	const buttonVisibility = useAtomValue(speechButtonVisibilityAtom);
 	const captureRef = useRef<MicrophonePcmCapture | null>(null);
 	const sessionIdRef = useRef<string | null>(null);
 	const busyRef = useRef(false);
@@ -152,6 +155,14 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 	const modelState = speechModel.state;
 	const installModel = speechModel.install;
 	const cancelModelInstall = speechModel.cancel;
+	const visible = speechEnabled && resolveSpeechButtonVisible(buttonVisibility, modelState);
+
+	// 在设置中隐藏麦克风或移除模型导致入口隐藏时，立即结束录音并收起下载弹窗。
+	useEffect(() => {
+		if (visible) return;
+		setPromptOpen(false);
+		if (sessionIdRef.current) void stop();
+	}, [stop, visible]);
 
 	return useMemo(() => {
 		const downloadingText =
@@ -175,7 +186,7 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 					? downloadingText
 					: null;
 		return {
-			visible: speechEnabled,
+			visible,
 			active: status.phase === "listening",
 			disabled: !enabled || status.phase === "loading" || status.phase === "stopping",
 			title: titleByPhase[status.phase],
@@ -189,5 +200,5 @@ export function useSpeechInput(enabled: boolean): SpeechInputModel {
 				onCancel: cancelModelInstall,
 			},
 		};
-	}, [cancelModelInstall, enabled, errorText, installModel, modelState, promptOpen, speechEnabled, status, t, toggle]);
+	}, [cancelModelInstall, enabled, errorText, installModel, modelState, promptOpen, status, t, toggle, visible]);
 }

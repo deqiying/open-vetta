@@ -121,6 +121,14 @@ export function InputBarView({ model, className, classNames, children }: InputBa
 					permissionLabels={model.labels.permission}
 				/>
 
+				<InputBarFooter.Item>
+					{model.todo ? (
+						<div className="px-1 pb-1.5" data-input-bar-todo-row="">
+							<InputBarTodoStatus todo={model.todo} className="p-0" />
+						</div>
+					) : null}
+				</InputBarFooter.Item>
+
 				<MessageInput.Root
 					focused={model.isFocused}
 					topConnected={slashVisible}
@@ -237,14 +245,13 @@ export function InputBarView({ model, className, classNames, children }: InputBa
 					</InputBarFooter.Item>
 					<InputBarFooter.Item>
 						{/*
-						 * 目标、待办条与底部面板 pill 同属一行：放进多个 Item 会变成纵向堆叠，
+						 * 目标与底部面板 pill 同属一行：放进多个 Item 会变成纵向堆叠，
 						 * 而它们是同一类「这个会话现在有什么在跑」的指示物。
 						 */}
-						{model.goal || model.todo || model.bottomPanelPills ? (
+						{model.goal || model.bottomPanelPills ? (
 							// 行距由这一行统一给：各摘要不再各自占一行，也不会与右侧 pill 错位。
 							<div className="flex min-w-0 items-center gap-2 px-1 pt-1.5" data-input-bar-status-row="">
 								{model.goal ? <InputBarGoalStatus goal={model.goal} className="p-0" /> : null}
-								{model.todo ? <InputBarTodoStatus todo={model.todo} className="p-0" /> : null}
 								{model.bottomPanelPills ? (
 									<BottomPanelPillsView
 										pills={model.bottomPanelPills.pills}

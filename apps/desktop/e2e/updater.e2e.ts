@@ -39,20 +39,31 @@ describe("Vetta Desktop packaged updater", () => {
 		// Exercise an existing installation with first-run setup already completed.
 		await browser.execute((setupKey) => {
 			localStorage.setItem(setupKey, "1");
-			window.location.hash = "/settings/general";
 		}, SETUP_WIZARD_STORAGE_KEY);
 		await browser.refresh();
+		const appFrame = await $(".app-frame").getElement();
+		await appFrame.waitForDisplayed({ timeout: UPDATE_TIMEOUT_MS });
+
+		// `/settings/$tab` is a route compatibility bridge that opens the in-memory
+		// SettingsModal and immediately redirects back to the underlying route, so it
+		// must run after reload once the router and root layout are mounted.
+		await browser.execute(() => {
+			window.location.hash = "/settings/general";
+		});
 		const checkButton = await $('[data-testid="updater-check"]').getElement();
 		await checkButton.waitForDisplayed({ timeout: UPDATE_TIMEOUT_MS });
 
 		// The startup check can still own the button when settings first opens.
 		await checkButton.waitForEnabled({ timeout: UPDATE_TIMEOUT_MS });
+		await checkButton.scrollIntoView({ block: "center" });
 		await checkButton.click();
 		await waitForUpdaterPhase(checkButton, "checking");
 
 		if (process.platform === "linux") {
 			await waitForUpdaterPhase(checkButton, "available");
-			const dialog = await $('[role="dialog"][aria-modal="true"]');
+			// SettingsModal is also a role="dialog" aria-modal="true" surface; exclude it
+			// so this selector waits specifically for UpdateRestartDialog.
+			const dialog = await $('[role="dialog"][aria-modal="true"]:not([data-slot="settings-modal-content"])');
 			await dialog.waitForDisplayed({ timeout: UPDATE_TIMEOUT_MS });
 			expect(await dialog.getText()).toContain(currentVersion);
 

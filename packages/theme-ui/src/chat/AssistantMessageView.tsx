@@ -25,6 +25,13 @@ export interface AssistantMessageFoldChip {
 	readonly label: string;
 }
 
+export interface AssistantMessageFoldMetric {
+	readonly kind: "duration" | "tool" | "shell" | "thinking";
+	readonly icon: string;
+	readonly value?: string;
+	readonly label: string;
+}
+
 export interface AssistantMessageFoldLabels {
 	streamingFold: (elapsed: number) => string;
 	waitingFold: (elapsed: number) => string;
@@ -66,9 +73,10 @@ export function AssistantMessageFold({
 	onToggle,
 	exportPanelId,
 	labels,
+	metrics,
 	summaryParts,
 	chips,
-	hasError = false,
+	hasError: _hasError = false,
 }: {
 	state: "streaming" | "complete";
 	count: number;
@@ -78,6 +86,7 @@ export function AssistantMessageFold({
 	onToggle: () => void;
 	exportPanelId?: string;
 	labels: AssistantMessageFoldLabels;
+	metrics?: readonly AssistantMessageFoldMetric[];
 	summaryParts?: readonly string[];
 	chips?: readonly AssistantMessageFoldChip[];
 	hasError?: boolean;
@@ -89,7 +98,7 @@ export function AssistantMessageFold({
 				<div className={waitingForFirstActivity ? "flex items-center gap-1.5" : "mb-2 flex items-center gap-1.5"}>
 					<span
 						aria-hidden="true"
-						className="icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-primary/70"
+						className="icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70"
 					/>
 					<span className="processing-shimmer text-[12px] font-medium">
 						{waitingForFirstActivity
@@ -104,6 +113,7 @@ export function AssistantMessageFold({
 	const collapsedLabel = labels.expandFold(count);
 	const expandedLabel = labels.collapseFold(count);
 	const primaryLabel = expanded ? expandedLabel : collapsedLabel;
+	const hasMetrics = Boolean(metrics && metrics.length > 0);
 	const hasSummary = Boolean(summaryParts && summaryParts.length > 0);
 	const hasChips = Boolean(chips && chips.length > 0);
 
@@ -120,19 +130,29 @@ export function AssistantMessageFold({
 			>
 				<span
 					aria-hidden="true"
-					className={
-						hasError
-							? "icon-[solar--danger-circle-linear] h-3.5 w-3.5 shrink-0 text-amber-400"
-							: "icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/75"
-					}
+					className="icon-[solar--check-circle-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"
 				/>
 				<span
 					data-export-toggle-label=""
-					className="shrink-0 text-[12.5px] font-medium text-foreground/85"
+					className="shrink-0 text-[12px] font-medium text-foreground/85"
 				>
 					{primaryLabel}
 				</span>
-				{hasSummary ? (
+				{hasMetrics ? (
+					<span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-[12px] tabular-nums text-muted-foreground/75">
+						{metrics!.map((metric) => (
+							<span
+								key={metric.kind}
+								title={metric.label}
+								aria-label={metric.label}
+								className="inline-flex shrink-0 items-center gap-1"
+							>
+								<span aria-hidden="true" className={`${metric.icon} h-3.5 w-3.5 shrink-0 text-muted-foreground/65`} />
+								{metric.value ? <span>{metric.value}</span> : null}
+							</span>
+						))}
+					</span>
+				) : hasSummary ? (
 					<span className="min-w-0 truncate text-[12px] tabular-nums text-muted-foreground/75">
 						{summaryParts!.map((part, index) => (
 							<span key={`${index}-${part}`}>

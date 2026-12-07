@@ -23,7 +23,7 @@ import { KbFilterByTagsView, KbListTagsView, KbWritePageView } from "./tool-view
 import { ReadImageView } from "./tool-views/ReadImageView";
 import { WriteContentView } from "./tool-views/WriteContentView";
 import { formatDurationPrecise, formatPhases, formatStartedAt } from "./tool-views/shared/format";
-import { getStringArg } from "./tool-views/shared/parse-tool";
+import { getStringArg, parseMcpTool } from "./tool-views/shared/parse-tool";
 
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
@@ -268,6 +268,63 @@ function ToolErrorResult({ block }: { block: ToolCallBlock }) {
 	) : null;
 }
 
+function formatToolArgsJson(args: Record<string, unknown>): string {
+	try {
+		return JSON.stringify(args, null, 2);
+	} catch {
+		return String(args);
+	}
+}
+
+function getEmbeddedDisplayArgs(block: ToolCallBlock, hasShellCommand: boolean): Record<string, unknown> | null {
+	const entries = Object.entries(block.args).filter(([key, value]) => {
+		if (value === undefined) return false;
+		// bash/shell 下方 BashTerminalCard 已完整展示 command，避免重复显示。
+		if (hasShellCommand && key === "command") return false;
+		return true;
+	});
+	if (entries.length === 0) return null;
+	return Object.fromEntries(entries);
+}
+
+function EmbeddedToolCallDetails({
+	block,
+	aliased,
+	hasShellCommand,
+}: {
+	block: ToolCallBlock;
+	aliased: boolean;
+	hasShellCommand: boolean;
+}) {
+	const { t } = useTranslation("chat");
+	const label = useToolCallLabel(block, aliased);
+	const mcp = parseMcpTool(block.toolName);
+	const displayName = mcp ? `${mcp.server} / ${mcp.tool}` : label.name;
+	const showRawName = displayName !== block.toolName;
+	const displayArgs = getEmbeddedDisplayArgs(block, hasShellCommand);
+
+	return (
+		<div className="mb-2 flex flex-col gap-1.5">
+			<div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+				<span className="font-medium text-foreground/80">{displayName}</span>
+				{showRawName ? (
+					<span className="rounded-md border border-border/40 bg-muted/40 px-1.5 py-px font-mono text-[10px] text-muted-foreground/75">
+						{block.toolName}
+					</span>
+				) : null}
+			</div>
+			{displayArgs ? (
+				<div className="flex flex-col gap-1">
+					<span className="text-[10px] font-medium text-muted-foreground/60">{t("toolCall.args")}</span>
+					<pre className="max-h-[220px] overflow-auto rounded-lg border border-border/40 bg-muted/25 p-2 font-mono text-[11px] leading-[1.5] whitespace-pre-wrap break-words text-muted-foreground/75">
+						{formatToolArgsJson(displayArgs)}
+					</pre>
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 export function ToolCallBlockViewHost({
 	block,
 	exportMode = false,
@@ -309,6 +366,14 @@ export function ToolCallBlockViewHost({
 					) : null}
 					<ToolCall.Name>{label.name}</ToolCall.Name>
 					{label.detail ? <ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail> : null}
+					{label.secondary ? (
+						<span
+							title={label.secondary}
+							className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
+						>
+							{label.secondary}
+						</span>
+					) : null}
 					{projection.isPending && projection.currentPhase ? (
 						<ToolCall.Phase>{projection.currentPhase}</ToolCall.Phase>
 					) : null}
@@ -325,10 +390,11 @@ export function ToolCallBlockViewHost({
 	);
 }
 
-/** Work 阶段行已经展示过句子，展开时只出结果体、不再套技术头。 */
+/** 阶段行展开态：展示工具名与入参，并完整保留原始输出视图。 */
 export function EmbeddedToolCallBlockView({
 	block,
 	exportMode = false,
+	aliased = false,
 }: ToolCallBlockProps): JSX.Element {
 	const projection = projectToolCallBlock(block, exportMode);
 	const pluginSlot = useToolCallPluginSlot(block.toolName);
@@ -341,6 +407,11 @@ export function EmbeddedToolCallBlockView({
 	}
 	return (
 		<ToolCall.Embedded>
+			<EmbeddedToolCallDetails
+				block={block}
+				aliased={aliased}
+				hasShellCommand={projection.shellCommand !== null}
+			/>
 			<ToolCallContent block={block} exportMode={exportMode} backgroundTask={backgroundTask} />
 		</ToolCall.Embedded>
 	);

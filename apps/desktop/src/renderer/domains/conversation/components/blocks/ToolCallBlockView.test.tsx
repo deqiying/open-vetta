@@ -133,4 +133,31 @@ describe("message content compound primitives", () => {
 		expect(trigger.getAttribute("aria-expanded")).toBe("true");
 		expect(screen.getByText("config body")).toBeTruthy();
 	});
+
+	it("renders green circle-check when progress group is done and spinner while running", () => {
+		const { container, rerender } = render(
+			<ProgressGroup.Root blockCount={1} done={false}>
+				<ProgressGroup.Frame>
+					<ProgressGroup.Trigger>
+						<ProgressGroup.Status />
+						<ProgressGroup.Title>Running</ProgressGroup.Title>
+					</ProgressGroup.Trigger>
+				</ProgressGroup.Frame>
+			</ProgressGroup.Root>,
+		);
+		expect(container.querySelector(".icon-\\[solar--refresh-linear\\].animate-spin")).toBeTruthy();
+
+		rerender(
+			<ProgressGroup.Root blockCount={1} done>
+				<ProgressGroup.Frame>
+					<ProgressGroup.Trigger>
+						<ProgressGroup.Status />
+						<ProgressGroup.Title>Done</ProgressGroup.Title>
+					</ProgressGroup.Trigger>
+				</ProgressGroup.Frame>
+			</ProgressGroup.Root>,
+		);
+		expect(container.querySelector(".icon-\\[solar--check-circle-linear\\].text-emerald-400")).toBeTruthy();
+		expect(container.querySelector(".icon-\\[solar--stars-minimalistic-linear\\]")).toBeNull();
+	});
 });

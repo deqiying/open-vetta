@@ -75,10 +75,12 @@ describe("processSummaryModel", () => {
 		expect(hiddenThinkingStats.thinkingCount).toBe(0);
 	});
 
-	it("生成带总耗时的摘要文本并将超过 3 个的能力微徽章折叠为 +N", () => {
+	it("生成剥离命令数后的微统计指标，并将超过 3 个的能力微徽章折叠为 +N", () => {
 		const stats = summarizeProcessBlocks([
 			thinking("分析"),
+			thinking("复核"),
 			tool("bash", { command: "echo hi" }, { status: "error" }),
+			tool("bash", { command: "pwd" }),
 			tool("invoke_skill", { name: "pdf" }),
 			tool("mcp_github_search"),
 			tool("mcp_linear_list"),
@@ -98,7 +100,14 @@ describe("processSummaryModel", () => {
 			"43秒",
 		);
 
-		expect(view.summaryParts).toEqual(["43秒", "4 个工具", "1 条命令", "含思考"]);
+		// 共 5 次工具调用（含 2 次命令执行）→ 剥离为 3 个工具 + 2 条命令，不重复计数。
+		expect(view.summaryParts).toEqual(["43秒", "3 个工具", "2 条命令", "含思考"]);
+		expect(view.metrics).toEqual([
+			{ kind: "duration", icon: "icon-[solar--clock-circle-linear]", value: "43秒", label: "43秒" },
+			{ kind: "tool", icon: "icon-[mdi--wrench-outline]", value: "3", label: "3 个工具" },
+			{ kind: "shell", icon: "icon-[solar--programming-linear]", value: "2", label: "2 条命令" },
+			{ kind: "thinking", icon: "icon-[solar--lightbulb-bolt-linear]", value: "2", label: "含思考" },
+		]);
 		expect(view.hasError).toBe(true);
 		expect(view.chips).toEqual([
 			{ kind: "error", label: "1 项异常" },

@@ -12,14 +12,14 @@ export const ProgressToolInputSchema = Type.Object({
 	summary: Type.Optional(
 		Type.String({
 			description:
-				"Completed-state title for the PREVIOUS stage, in the user's language (max 40 chars). Omit on the very first call.",
+				"Optional refined title for the PREVIOUS stage in the same concise, tense-neutral verb-object phrase style (no '已'/'Reviewed' prefix, max 40 chars). Omit on the very first call.",
 			maxLength: 40,
 		}),
 	),
 	label: Type.Optional(
 		Type.String({
 			description:
-				"In-progress title for the stage you are STARTING now, in the user's language (max 40 chars). Omit only when closing the final stage without starting a new one.",
+				"Concise, tense-neutral verb-object phrase for the stage you are STARTING now, in the user's language (no '正在'/'Reviewing' prefix, max 40 chars). Omit only when closing a stage without starting a new one.",
 			maxLength: 40,
 		}),
 	),

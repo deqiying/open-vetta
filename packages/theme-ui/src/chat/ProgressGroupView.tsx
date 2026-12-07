@@ -121,7 +121,7 @@ export function ProgressGroupStatus(): JSX.Element {
 		<span
 			className={
 				done
-					? "icon-[solar--stars-minimalistic-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/65"
+					? "icon-[solar--check-circle-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"
 					: "icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70"
 			}
 		/>

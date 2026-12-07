@@ -32,7 +32,11 @@ export type {
 	AskUserQuestionViewProps,
 } from "./AskUserQuestionView";
 export { AskUserQuestionView } from "./AskUserQuestionView";
-export type { AssistantMessageFoldChip, AssistantMessageFoldLabels } from "./AssistantMessageView";
+export type {
+	AssistantMessageFoldChip,
+	AssistantMessageFoldLabels,
+	AssistantMessageFoldMetric,
+} from "./AssistantMessageView";
 export {
 	AssistantMessage,
 	AssistantMessageFold,

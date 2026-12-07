@@ -1,5 +1,8 @@
 import type { ContentBlock, ToolCallBlock } from "@shared/store/atoms";
-import type { AssistantMessageFoldChip } from "@vetta-org/theme-ui/chat/AssistantMessageView";
+import type {
+	AssistantMessageFoldChip,
+	AssistantMessageFoldMetric,
+} from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { PROGRESS_TOOL_NAME } from "./messageBlockModel";
 
 function parseMcpServerName(toolName: string): string | null {
@@ -127,15 +130,54 @@ export function buildProcessSummaryView(
 	labels: ProcessSummaryLabels,
 	durationLabel?: string | null,
 ): {
+	readonly metrics: readonly AssistantMessageFoldMetric[];
 	readonly summaryParts: readonly string[];
 	readonly chips: readonly AssistantMessageFoldChip[];
 	readonly hasError: boolean;
 } {
+	// 命令执行从工具调用计数中单独剥离，避免 56 次调用（含 2 次命令）同时展示为 56 + 2 造成重复计数误解。
+	const nonShellToolCount = Math.max(0, stats.toolCount - stats.shellCount);
+	const metrics: AssistantMessageFoldMetric[] = [];
 	const summaryParts: string[] = [];
-	if (durationLabel) summaryParts.push(durationLabel);
-	if (stats.toolCount > 0) summaryParts.push(labels.toolCount(stats.toolCount));
-	if (stats.shellCount > 0) summaryParts.push(labels.shellCount(stats.shellCount));
-	if (stats.thinkingCount > 0) summaryParts.push(labels.hasThinking);
+
+	if (durationLabel) {
+		summaryParts.push(durationLabel);
+		metrics.push({
+			kind: "duration",
+			icon: "icon-[solar--clock-circle-linear]",
+			value: durationLabel,
+			label: durationLabel,
+		});
+	}
+	if (nonShellToolCount > 0) {
+		const label = labels.toolCount(nonShellToolCount);
+		summaryParts.push(label);
+		metrics.push({
+			kind: "tool",
+			icon: "icon-[mdi--wrench-outline]",
+			value: String(nonShellToolCount),
+			label,
+		});
+	}
+	if (stats.shellCount > 0) {
+		const label = labels.shellCount(stats.shellCount);
+		summaryParts.push(label);
+		metrics.push({
+			kind: "shell",
+			icon: "icon-[solar--programming-linear]",
+			value: String(stats.shellCount),
+			label,
+		});
+	}
+	if (stats.thinkingCount > 0) {
+		summaryParts.push(labels.hasThinking);
+		metrics.push({
+			kind: "thinking",
+			icon: "icon-[solar--lightbulb-bolt-linear]",
+			value: String(stats.thinkingCount),
+			label: labels.hasThinking,
+		});
+	}
 
 	const allChips: AssistantMessageFoldChip[] = [];
 	if (stats.errorCount > 0) {
@@ -157,6 +199,7 @@ export function buildProcessSummaryView(
 				];
 
 	return {
+		metrics,
 		summaryParts,
 		chips,
 		hasError: stats.errorCount > 0,

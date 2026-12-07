@@ -39,8 +39,8 @@ export interface TodoStatusBarViewProps {
 }
 
 /**
- * 输入框外部下方的待办条：状态点 + 进度 + 当前条目（光斑标签）。
- * 点击展开 popover，里面是完整清单；不再使用抽屉与数字徽标。
+ * 输入框外部上方的待办条：状态点 + 进度 + 当前条目（光斑标签）。
+ * 宽度随内容自适应并限制上限，不占满整个输入框；点击向上展开完整清单 popover。
  */
 export function TodoStatusBarView({
 	items,
@@ -65,7 +65,7 @@ export function TodoStatusBarView({
 						aria-label={labels.trigger}
 						title={label}
 						className={cn(
-							"group flex min-w-0 max-w-full items-center gap-2 rounded-full px-2 py-1 text-[11px] transition-colors",
+							"group flex min-w-0 max-w-[min(24rem,75%)] items-center gap-2 rounded-full px-2 py-1 text-[11px] transition-colors",
 							open ? "bg-accent/60" : "hover:bg-accent/50",
 							classNames?.trigger,
 						)}

@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 
 export interface PlanModeModel {
 	readonly active: boolean;
+	readonly setActive: (next: boolean) => Promise<void>;
 	readonly onToggle: () => void;
 	/** 输入区内的键盘入口；返回 true 表示已处理。 */
 	readonly handleKeyDown: (event: KeyboardEvent) => boolean;
@@ -55,5 +56,5 @@ export function usePlanModeModel(): PlanModeModel {
 		[onToggle, shortcut],
 	);
 
-	return useMemo(() => ({ active, onToggle, handleKeyDown }), [active, handleKeyDown, onToggle]);
+	return useMemo(() => ({ active, setActive, onToggle, handleKeyDown }), [active, handleKeyDown, onToggle, setActive]);
 }

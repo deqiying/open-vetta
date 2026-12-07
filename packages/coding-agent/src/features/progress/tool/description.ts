@@ -14,15 +14,15 @@ Workflow:
 1. For a qualifying multi-step task, call progress(label="…") before the first work tool.
 2. Do the work: read, search, extract, convert, whatever the stage needs.
 3. When you move to a genuinely different stage, call
-   progress(summary="<what the finished stage achieved>", label="<what you start now>").
+   progress(summary="<optional refined title for the finished stage>", label="<title for the stage you start now>").
 4. Write the final answer. Do not call progress again afterwards.
 
 Writing good titles:
 - Write in the user's language. Keep each under 40 characters.
-- \`label\` is present tense, what you are doing: "Reviewing the quarterly expense sheets".
-- \`summary\` is past tense, what came out of it: "Reviewed 5 expense sheets".
-- Describe the goal in the user's terms, not the mechanism. Say "Collecting last quarter's
-  figures", not "Running grep and read".
+- Use the SAME concise, tense-neutral verb-object phrase style for BOTH \`label\` and \`summary\` (e.g. "核对季度费用表" / "Review quarterly expense sheets", "复现版本错误并修复常量" / "Reproduce version bug and fix constant").
+- Do NOT add tense or status prefixes like "正在…", "已…", "已完成…", "Reviewing…", or "Reviewed…"—the UI icon already indicates running vs. completed, and the final stage closes implicitly without a \`summary\`, so mixing tenses makes the stage list feel inconsistent.
+- Use \`summary\` only to refine the finished stage with concrete scope or outcome if helpful (still in the same tense-neutral phrase style, e.g. "核对 5 份季度费用表" / "Review 5 quarterly expense sheets"); otherwise keep its phrasing consistent with \`label\`.
+- Describe the goal in the user's terms, not the mechanism. Say "汇总上季度数据" / "Collect last quarter's figures", not "Running grep and read".
 - Do not number the stages. Do not repeat the same title twice in a row.
 
 When to open a new stage:

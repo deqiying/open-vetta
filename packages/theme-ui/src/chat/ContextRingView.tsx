@@ -1,3 +1,4 @@
+import { cn } from "@vetta-org/ui/utils";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import type { JSX } from "react";
 
@@ -28,6 +29,8 @@ export interface ContextRingViewProps {
 	color: string;
 	isCompacting: boolean;
 	tooltip: string;
+	/** 圆环旁的可选短文案（如百分比 `35%`）；不传则只渲染纯圆环图标。 */
+	label?: string | null;
 	className?: string;
 }
 
@@ -39,22 +42,23 @@ export interface ContextRingViewProps {
  * 挂出文档流后两端都不成立。只对齐到圈的右缘（align end），长文案往左伸，不去挤面板。
  */
 export function ContextRingView({
-	percent: _percent,
+	percent,
 	offset,
 	color,
 	isCompacting,
 	tooltip,
+	label,
 	className,
 }: ContextRingViewProps): JSX.Element {
 	return (
 		<TooltipPrimitive.Provider delayDuration={200}>
 			<TooltipPrimitive.Root>
 				<TooltipPrimitive.Trigger asChild>
-					<div className={`relative flex items-center cursor-default${className ? ` ${className}` : ""}`}>
+					<div className={cn("relative flex items-center cursor-default", label ? "gap-1.5" : undefined, className)}>
 						<svg
 							width={SIZE}
 							height={SIZE}
-							className={isCompacting ? "" : "rotate-[-90deg]"}
+							className={cn("shrink-0", isCompacting ? "" : "rotate-[-90deg]")}
 							style={isCompacting ? { animation: "context-ring-spin 1s linear infinite" } : undefined}
 						>
 							<circle
@@ -92,6 +96,16 @@ export function ContextRingView({
 								/>
 							)}
 						</svg>
+						{label ? (
+							<span
+								className={cn(
+									"hidden text-[11px] font-medium leading-none tabular-nums @[24rem]:inline",
+									percent > 90 ? "text-destructive" : "text-muted-foreground",
+								)}
+							>
+								{label}
+							</span>
+						) : null}
 					</div>
 				</TooltipPrimitive.Trigger>
 				<TooltipPrimitive.Portal>

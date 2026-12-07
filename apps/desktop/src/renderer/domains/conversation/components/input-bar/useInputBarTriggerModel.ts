@@ -4,6 +4,8 @@ import { recordInputFilesAdded } from "@shared/lib/app-monitor-events";
 import { isImagePath } from "@shared/lib/input-tokens";
 import { perfSendBegin, perfSendMark } from "@shared/lib/perf-send";
 import { matchesShortcut } from "@shared/lib/platform";
+import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
+import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AtPanelItem, AtPanelSelection } from "../AtPanel";
 import { PANEL_REVEAL_MS } from "../command-panel/constants";
@@ -54,6 +56,7 @@ export function useInputBarTriggerModel({
 	onAtItemSelect?: (item: AtPanelItem) => void;
 }) {
 	const steerShortcut = useEffectiveShortcut("steer-message");
+	const { sendKey } = useAtomValue(chatDisplayPreferencesAtom);
 	// Lexical dispatches KEY_ENTER through its command pipeline. A browser/IME
 	// replay can deliver the same KeyboardEvent more than once; consume an event
 	// identity only once so Ctrl+Enter cannot create duplicate Team requests.
@@ -104,11 +107,21 @@ export function useInputBarTriggerModel({
 	const handleEnter = useCallback(
 		(event?: KeyboardEvent): boolean => {
 			if (event?.repeat) return true;
+			const matchesSteer = Boolean(event && matchesShortcut(event, steerShortcut));
+			const matchesModEnter = Boolean(event && matchesShortcut(event, "mod+enter"));
+			if (sendKey === "mod+enter" && event) {
+				// Ctrl/⌘+Enter 发送模式下，普通 Enter 交还编辑器换行；
+				// 仅当按下 mod+enter 或命中用户自定义的（非 mod+enter）steer 快捷键时触发发送。
+				const matchesCustomSteer = matchesSteer && steerShortcut !== "mod+enter";
+				if (!matchesModEnter && !matchesCustomSteer) return false;
+			}
 			if (event) {
 				if (handledEnterEvents.current.has(event)) return true;
 				handledEnterEvents.current.add(event);
 			}
-			const streamingBehavior = event && matchesShortcut(event, steerShortcut) ? "steer" : "followUp";
+			// 发送键为 mod+enter 且 steer 仍为默认 mod+enter 时，流式期间按 mod+enter 走常规排队，避免误打断。
+			const streamingBehavior =
+				sendKey === "mod+enter" && steerShortcut === "mod+enter" ? "followUp" : matchesSteer ? "steer" : "followUp";
 			if (canSend) {
 				const interactionId = perfSendBegin("enter");
 				void onSend(undefined, { interactionId, streamingBehavior });
@@ -127,7 +140,7 @@ export function useInputBarTriggerModel({
 			}
 			return false;
 		},
-		[canSend, firstSuggestion, hasSession, isEmpty, isStreaming, onSend, steerShortcut],
+		[canSend, firstSuggestion, hasSession, isEmpty, isStreaming, onSend, sendKey, steerShortcut],
 	);
 
 	const handleTriggerChange = useCallback((next: TriggerMatch | null) => {

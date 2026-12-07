@@ -6,6 +6,7 @@ import {
 	InputBarActiveActions,
 	InputBarAttachmentActions,
 	InputBarContextAction,
+	InputBarConversationModeAction,
 	InputBarExecutionModeAction,
 	InputBarSendAction,
 	InputBarSkillsAction,
@@ -20,12 +21,12 @@ export function InputBarLeadingActions({ model }: { readonly model: InputBarMode
 	const attachmentsVisible = !commands || commands.slashOpen;
 	/**
 	 * 竖线只用来分组：右侧没有任何可见控件时就撤掉，避免留下悬空的断线。
-	 * 已激活的胶囊、工具栏里的执行模式、命令面板展开后的图片/附件按钮都算右侧内容。
+	 * 已激活的胶囊、工具栏里的执行模式/对话模式、命令面板展开后的图片/附件按钮都算右侧内容。
 	 */
 	const dividerVisible =
 		attachmentsVisible ||
 		model.activeActions.length > 0 ||
-		(!model.executionModeInModelMenu && model.leadingTools.length > 0);
+		model.leadingTools.length > 0;
 	return (
 		<>
 			{/*
@@ -53,11 +54,13 @@ export function InputBarLeadingActions({ model }: { readonly model: InputBarMode
 				onSelectFiles={() => void model.actions.handleSelectFiles()}
 				onSelectImages={() => void model.actions.handleSelectImages()}
 			/>
-			{model.executionModeInModelMenu
-				? null
-				: model.leadingTools.map((tool) => (
-						<InputBarExecutionModeAction key={tool.kind} visible={!slashOpen} model={tool.model} />
-					))}
+			{model.leadingTools.map((tool) =>
+				tool.kind === "conversation-mode" ? (
+					<InputBarConversationModeAction key={tool.kind} visible={!slashOpen} model={tool.model} />
+				) : (
+					<InputBarExecutionModeAction key={tool.kind} visible={!slashOpen} model={tool.model} />
+				),
+			)}
 			<InputBarActiveActions
 				items={model.activeActions}
 				removeHint={model.labels.capsule.removeDefault}
@@ -98,12 +101,9 @@ export function InputBarToolbar({
 	readonly children: ReactNode;
 }): JSX.Element {
 	const slashOpen = model.commands?.slashOpen ?? false;
-	const footer = useMemo<ModelSelectorFooterValue | null>(
-		() =>
-			model.executionModeInModelMenu
-				? { executionMode: model.leadingTools.find((tool) => tool.kind === "execution-mode")?.model, active: !slashOpen }
-				: null,
-		[model.executionModeInModelMenu, model.leadingTools, slashOpen],
+	const footer = useMemo<ModelSelectorFooterValue>(
+		() => ({ active: !slashOpen }),
+		[slashOpen],
 	);
 	return (
 		<>

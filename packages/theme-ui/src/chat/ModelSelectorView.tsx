@@ -148,13 +148,15 @@ export interface ModelSelectorViewProps {
 	/** 收藏功能；不传则隐藏收藏入口 */
 	favorites?: ModelSelectorFavorites;
 	/**
-	 * 带推理档位的模型 key。选中这些模型后菜单保持打开，让用户接着在第三栏选档位；
+	 * 带推理档位的模型 key。选中这些模型后菜单保持打开，让用户接着在底部推理条选档位；
 	 * 不传则选中任何模型都直接关闭菜单。
 	 */
 	reasoningModelKeys?: ReadonlySet<string>;
 	/** 受控的开合状态；不传则视图自己管理。 */
 	open?: boolean;
-	/** 底栏左侧（如快捷键提示）与右侧（如执行模式选择）的内容；两个都不传就没有底栏。 */
+	/** 搜索栏右侧的可选提示（如唤起菜单的快捷键）；不传就不显示。 */
+	searchShortcut?: ReactNode;
+	/** 底栏左侧与右侧的可选内容；两个都不传就没有底栏。 */
 	footerStart?: ReactNode;
 	footerEnd?: ReactNode;
 	/** 菜单开合回调，宿主可借此在打开时刷新模型目录 */
@@ -222,6 +224,7 @@ export function ModelSelectorView({
 	favorites,
 	reasoningModelKeys,
 	open: openProp,
+	searchShortcut,
 	footerStart,
 	footerEnd,
 	onModelSelect,
@@ -527,7 +530,7 @@ export function ModelSelectorView({
 									)}
 								</div>
 							)}
-							<div className="flex w-64 min-w-0 shrink flex-col p-1">
+							<div className="flex w-80 min-w-0 shrink flex-col p-1">
 								<div className="flex shrink-0 items-center gap-0.5 p-0.5">
 									<div className="relative min-w-0 flex-1" onKeyDown={handleSearchKeyDown}>
 										<span
@@ -556,6 +559,7 @@ export function ModelSelectorView({
 											</button>
 										)}
 									</div>
+									{searchShortcut && <div className="flex shrink-0 items-center px-0.5">{searchShortcut}</div>}
 									{refresh && (
 										<button
 											type="button"
@@ -618,30 +622,41 @@ export function ModelSelectorView({
 									</div>
 								)}
 							</div>
-							{menuLevels.length > 0 && (
-								<div className="relative flex w-32 shrink-0 flex-col overflow-hidden border-l border-border/40">
-									<ThemeSurface slot="chat.modelSelectorReasoningMenu" />
-									<div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto p-1">
-										<DropdownMenuLabel className={COMPACT_LABEL_CLASS}>{labels.reasoningHeader}</DropdownMenuLabel>
+						</div>
+						{menuLevels.length > 0 && (
+							<div
+								data-slot="model-selector-reasoning-bar"
+								className="relative shrink-0 overflow-hidden border-t border-border/40"
+							>
+								<ThemeSurface slot="chat.modelSelectorReasoningMenu" />
+								<div className="relative z-10 flex items-center gap-2 px-2.5 py-2">
+									<span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+										{labels.reasoningHeader}
+									</span>
+									<div
+										role="group"
+										aria-label={labels.reasoningHeader}
+										className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-lg bg-muted/50 p-0.5"
+									>
 										{menuLevels.map((level) => (
 											<DropdownMenuItem
 												key={level}
+												aria-current={level === currentLevel ? "true" : undefined}
 												className={cn(
-													COMPACT_ITEM_CLASS,
-													level === currentLevel && "bg-accent text-accent-foreground",
+													"min-w-0 flex-1 justify-center gap-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
+													level === currentLevel
+														? "bg-accent text-foreground ring-1 ring-inset ring-border/50"
+														: "text-muted-foreground hover:text-foreground",
 												)}
 												onSelect={() => onReasoningSelect(level)}
 											>
-												<span className="min-w-0 flex-1 truncate">{labels.levelLabel(level)}</span>
-												{level === currentLevel && (
-													<span className="icon-[solar--check-circle-linear] h-3 w-3 shrink-0" />
-												)}
+												{labels.levelLabel(level)}
 											</DropdownMenuItem>
 										))}
 									</div>
 								</div>
-							)}
-						</div>
+							</div>
+						)}
 					{(footerStart || footerEnd) && (
 						<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-border/40 px-2">
 							<div className="flex min-w-0 items-center">{footerStart}</div>

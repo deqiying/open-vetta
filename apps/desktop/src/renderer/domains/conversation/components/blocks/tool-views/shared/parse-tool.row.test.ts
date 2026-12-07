@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 
+import { i18n, initI18n } from "@shared/i18n";
 import type { ToolCallBlock } from "@shared/store/atoms";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { getToolSkillName, toolCallDurationMs, toolCallIconColorClass, toolIcon, toolLabel } from "./parse-tool";
+
+beforeAll(async () => {
+	initI18n();
+	await i18n.changeLanguage("zh");
+});
 
 function block(toolName: string, args: Record<string, unknown>): ToolCallBlock {
 	return {
@@ -42,7 +48,7 @@ describe("toolCallDurationMs", () => {
 });
 
 describe("toolLabel", () => {
-	it("uses the model-authored call description as the Work-mode primary label", () => {
+	it("keeps the aliased tool name primary and exposes description and arg preview separately in Work mode", () => {
 		expect(
 			toolLabel(
 				block("read", {
@@ -52,8 +58,9 @@ describe("toolLabel", () => {
 				true,
 			),
 		).toEqual({
-			name: "核对团队会话的展示逻辑",
-			detail: "C:/workspace/teamChatModel.ts",
+			name: "读取",
+			detail: "核对团队会话的展示逻辑",
+			secondary: "C:/workspace/teamChatModel.ts",
 		});
 	});
 
@@ -64,10 +71,24 @@ describe("toolLabel", () => {
 		});
 	});
 
-	it("uses the call description for MCP tools in Work mode", () => {
+	it("keeps the MCP tool name primary with description and path preview in Work mode", () => {
 		expect(
 			toolLabel(block("mcp_github_search_code", { description: "查找重复会话的实现", path: "src" }), true),
-		).toEqual({ name: "查找重复会话的实现", detail: "src" });
+		).toEqual({ name: "search_code", detail: "查找重复会话的实现", secondary: "src" });
+	});
+
+	it("extracts pattern and path preview for glob calls", () => {
+		expect(toolLabel(block("glob", { pattern: "**/*.png" }), true)).toEqual({
+			name: "匹配文件",
+			detail: "**/*.png",
+		});
+		expect(
+			toolLabel(block("glob", { description: "查找生成的海报", pattern: "*.png", path: "output" }), true),
+		).toEqual({
+			name: "匹配文件",
+			detail: "查找生成的海报",
+			secondary: "output · *.png",
+		});
 	});
 
 	it("extracts skill name and arguments for invoke_skill and maps semantic solar icons", () => {
@@ -79,6 +100,11 @@ describe("toolLabel", () => {
 		});
 		expect(toolIcon("invoke_skill")).toBe("icon-[solar--magic-stick-3-linear]");
 		expect(toolIcon("mcp_github_list_prs")).toBe("icon-[solar--plug-circle-linear]");
-		expect(toolIcon("bash")).toBe("icon-[solar--command-linear]");
+		expect(toolIcon("bash")).toBe("icon-[solar--programming-linear]");
+		expect(toolIcon("edit")).toBe("icon-[solar--pen-2-linear]");
+		expect(toolIcon("write")).toBe("icon-[solar--document-add-linear]");
+		expect(toolIcon("generate_image")).toBe("icon-[solar--gallery-add-linear]");
+		expect(toolIcon("todo")).toBe("icon-[solar--checklist-minimalistic-linear]");
+		expect(toolIcon("unknown_plugin_tool")).toBe("icon-[mdi--wrench-outline]");
 	});
 });

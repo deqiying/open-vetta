@@ -18,7 +18,6 @@ import {
 	recordInputActionToggled,
 } from "../../../shared/lib/app-monitor-events";
 import { usePluginTextResolver } from "../../plugins/runtime/plugin-i18n";
-import { usePlanModeModel } from "../hooks/usePlanModeModel";
 
 const KNOWLEDGE_TOOLS = ["kb_filter_by_tags", "kb_list_available_tags"];
 
@@ -39,14 +38,6 @@ export interface BuiltinInputAction {
 	onToggle: () => void;
 }
 
-export const BUILTIN_PLAN_MODE_ACTION_ID = "__builtin_plan_mode__";
-export const BUILTIN_GOAL_MODE_ACTION_ID = "__builtin_goal_mode__";
-
-export interface GoalModeInputAction {
-	readonly active: boolean;
-	readonly onToggle: () => void;
-}
-
 export interface InputActionBarModel {
 	actions: {
 		toggleItem: (id: string) => void;
@@ -60,11 +51,6 @@ function knowledgeVisible(activeTools: Set<string> | null): boolean {
 	return activeTools === null || KNOWLEDGE_TOOLS.some((tool) => activeTools.has(tool));
 }
 
-/** 计划模式需要有人审批计划；新会话页（场景未定）也放行，由发送时落地。 */
-function planModeVisible(scenario: ConversationScenario | null): boolean {
-	return scenario === null || scenario === "conversation" || scenario === "project";
-}
-
 function actionVisible(
 	action: RegisteredInputAction,
 	activeTools: Set<string> | null,
@@ -74,7 +60,7 @@ function actionVisible(
 	return activeTools === null || !action.requiresActiveTool || activeTools.has(action.requiresActiveTool);
 }
 
-export function useInputActionBarModel(goalMode?: GoalModeInputAction): InputActionBarModel {
+export function useInputActionBarModel(): InputActionBarModel {
 	const { t } = useTranslation("chat");
 	const resolvePluginText = usePluginTextResolver();
 	const allActions = useAtomValue(pluginInputActionsAtom);
@@ -85,7 +71,6 @@ export function useInputActionBarModel(goalMode?: GoalModeInputAction): InputAct
 	const currentScenario = useAtomValue(currentScenarioAtom);
 	const activeSession = useAtomValue(activeSessionAtom);
 	const sessionPath = activeSession?.sessionPath || null;
-	const planMode = usePlanModeModel();
 	const showKnowledge = knowledgeBaseEnabled && knowledgeVisible(activeTools);
 	const visibleActions = allActions.filter((action) => actionVisible(action, activeTools, currentScenario));
 
@@ -133,28 +118,6 @@ export function useInputActionBarModel(goalMode?: GoalModeInputAction): InputAct
 						iconClass: "icon-[mdi--book-search-outline]",
 						active: knowledgeActive,
 						onToggle: toggleKnowledge,
-					},
-				]
-			: []),
-		...(planModeVisible(currentScenario)
-			? [
-					{
-						id: BUILTIN_PLAN_MODE_ACTION_ID,
-						label: t("inputActionBar.planMode.label"),
-						iconClass: "icon-[solar--checklist-minimalistic-linear]",
-						active: planMode.active,
-						onToggle: planMode.onToggle,
-					},
-				]
-			: []),
-		...(goalMode
-			? [
-					{
-						id: BUILTIN_GOAL_MODE_ACTION_ID,
-						label: t("inputActionBar.goalMode.label"),
-						iconClass: "icon-[solar--target-linear]",
-						active: goalMode.active,
-						onToggle: goalMode.onToggle,
 					},
 				]
 			: []),

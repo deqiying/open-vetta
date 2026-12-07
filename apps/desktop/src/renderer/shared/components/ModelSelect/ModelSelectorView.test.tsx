@@ -126,11 +126,15 @@ describe("ModelSelectorView 三栏布局", () => {
 		expect(screen.getByRole("menuitem", { name: /^Alpha Model 2\b/ })).toBeTruthy();
 	});
 
-	it("所选模型有推理档位时显示第三栏，选档位后关闭菜单", async () => {
+	it("所选模型有推理档位时在底部渲染横向分段条，选档位后立即生效并关闭菜单", async () => {
 		const user = userEvent.setup();
 		const onReasoningSelect = vi.fn();
-		renderView({ menuLevels: ["off", "high"], currentLevel: "high", onReasoningSelect });
+		renderView({ menuLevels: ["off", "low", "high"], currentLevel: "high", onReasoningSelect });
 		await openMenu(user);
+
+		const bar = document.querySelector('[data-slot="model-selector-reasoning-bar"]');
+		expect(bar).not.toBeNull();
+		expect(within(bar as HTMLElement).getByRole("menuitem", { name: "level:high" }).getAttribute("aria-current")).toBe("true");
 
 		await user.click(screen.getByRole("menuitem", { name: "level:off" }));
 		expect(onReasoningSelect).toHaveBeenCalledWith("off");
@@ -556,7 +560,17 @@ describe("ModelSelectorView 底栏与受控开合", () => {
 		expect(screen.queryByText("hint-left")).toBeNull();
 	});
 
-	it("面板是毛玻璃材质：半透明底色加背景模糊", async () => {
+	it("传了 searchShortcut 就在搜索栏右侧渲染，不产生多余底栏", async () => {
+		const user = userEvent.setup();
+		renderView({ searchShortcut: <kbd>Ctrl+P</kbd> });
+		await openMenu(user);
+
+		const search = screen.getByPlaceholderText("Search models");
+		const searchRow = search.closest("div")?.parentElement;
+		expect(searchRow?.textContent).toContain("Ctrl+P");
+	});
+
+	it("面板是毛玻璃材质：半透明底色加背景模糊，不叠额外渐变高光", async () => {
 		const user = userEvent.setup();
 		renderView();
 		await openMenu(user);
@@ -564,8 +578,8 @@ describe("ModelSelectorView 底栏与受控开合", () => {
 		const content = document.querySelector('[data-slot="dropdown-menu-content"]') as HTMLElement;
 		expect(content.className).toContain("bg-background/40");
 		expect(content.className).toContain("backdrop-blur-2xl");
-		// 透出背后内容就别再叠自绘的描边/高光/阴影。
-		expect(content.className).not.toContain("ring-white");
+		// 深色 1px 描边由全局 FLOATING_SURFACE_CLASS 统一提供（见 packages/ui/src/utils.ts）；
+		// 面板自身不额外叠自绘渐变高光。
 		expect(content.innerHTML).not.toContain("bg-gradient");
 	});
 

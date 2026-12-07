@@ -25,6 +25,7 @@ export * from "./running-sessions-atoms";
 export * from "./scheduler-atoms";
 export * from "./session-input-draft";
 export { selectedSpaceAtom } from "./spaces";
+export * from "./speech-input-preferences-atom";
 export * from "./subagents-atoms";
 export * from "./team-member-model-atoms";
 export * from "./toast-atoms";
