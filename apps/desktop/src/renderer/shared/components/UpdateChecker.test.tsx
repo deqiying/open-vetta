@@ -4,7 +4,7 @@
 import common from "@/shared/i18n/locales/en/common.json";
 import settings from "@/shared/i18n/locales/en/settings.json";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/shared/notification-preferences";
-import { GeneralSettings } from "@domains/settings/components/GeneralSettings";
+import { AboutSettings } from "@domains/settings/components/AboutSettings";
 import type { UpdaterState } from "@preload/api";
 import { useUpdaterInit } from "@shared/hooks/useUpdaterInit";
 import { updaterCurrentNotesDialogOpenAtom, updaterStateAtom } from "@shared/store/updater-atoms";
@@ -21,7 +21,7 @@ function SettingsWithUpdateDialog() {
 	useUpdaterInit();
 	return (
 		<>
-			<GeneralSettings />
+			<AboutSettings />
 			<UpdateRestartDialog />
 		</>
 	);
@@ -107,7 +107,7 @@ describe("UpdateCheckerAction", () => {
 		render(
 			<Provider store={store}>
 				<I18nextProvider i18n={i18n}>
-					<GeneralSettings />
+					<AboutSettings />
 				</I18nextProvider>
 			</Provider>,
 		);

@@ -20,7 +20,8 @@ export type SettingsTabLabelKey =
 	| "tabPet"
 	| "tabPermissions"
 	| "tabRemote"
-	| "tabSshHosts";
+	| "tabSshHosts"
+	| "tabAbout";
 
 export type SettingsTabGroup = "preferences" | "agent" | "workspace" | "connectivity" | "system";
 
@@ -219,6 +220,14 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		icon: "icon-[mdi--shield-lock-outline]",
 		macOnly: true,
 	},
+	{
+		key: "about",
+		group: "system",
+		groupLabelKey: "tabGroupSystem",
+		label: "关于",
+		labelKey: "tabAbout",
+		icon: "icon-[solar--info-circle-linear]",
+	},
 ] as const;
 
 export const SETTINGS_SECTIONS = [
@@ -229,8 +238,8 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "general", id: "general-basics", title: "基础", titleKey: "section_general-basics" },
 	{ tab: "general", id: "general-notifications", title: "通知", titleKey: "section_general-notifications" },
 	{ tab: "general", id: "general-network", title: "网络代理", titleKey: "section_general-network" },
-	{ tab: "general", id: "general-app", title: "应用", titleKey: "section_general-app" },
-	{ tab: "general", id: "general-developer", title: "开发者", titleKey: "section_general-developer" },
+	{ tab: "about", id: "about-updates", title: "版本更新", titleKey: "section_about-updates" },
+	{ tab: "about", id: "about-developer", title: "开发者", titleKey: "section_about-developer" },
 	{ tab: "launcher", id: "launcher-features", title: "能做什么", titleKey: "section_launcher-features" },
 	{ tab: "launcher", id: "launcher-shortcut", title: "快捷键", titleKey: "section_launcher-shortcut" },
 	{ tab: "remote", id: "remote-devices", title: "已配对的手机", titleKey: "section_remote-devices" },

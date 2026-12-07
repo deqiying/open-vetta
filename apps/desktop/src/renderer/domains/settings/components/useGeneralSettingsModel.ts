@@ -7,8 +7,6 @@ import type {
 } from "@preload/api";
 import { playNotificationSound } from "@shared/audio/notification-sound-player";
 import {
-	confirmDialogAtom,
-	debugModeAtom,
 	type LinkOpenTarget,
 	linkOpenTargetAtom,
 	type SessionExecutionMode,
@@ -16,7 +14,6 @@ import {
 	setLinkOpenTargetAtom,
 	workspacePathAtom,
 } from "@shared/store/atoms";
-import { diagnosticsExportDialogOpenAtom } from "@shared/store/diagnostics-export-atoms";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,13 +31,11 @@ export interface GeneralSettingsTerminalShellOption {
 export interface GeneralSettingsModel {
 	actions: {
 		changeExecutionMode: (mode: string) => Promise<void>;
-		exportDiagnostics: () => void;
 		changeLinkOpenTarget: (target: LinkOpenTarget) => void;
 		changeTerminalShell: (shell: string) => Promise<void>;
 		resetWorkspace: () => Promise<void>;
 		selectWorkspace: () => Promise<void>;
 		startAppGuide: () => void;
-		toggleDebug: (checked: boolean) => void;
 		toggleNotifications: (checked: boolean) => void;
 		toggleSound: (enabled: boolean) => void;
 		changeNotificationSystemScope: (scope: NotificationDeliveryScope) => void;
@@ -50,7 +45,6 @@ export interface GeneralSettingsModel {
 		changeNotificationEventSound: (event: NotificationEventType, soundId: BuiltinNotificationSoundId | null) => void;
 		previewNotificationSound: (soundId?: BuiltinNotificationSoundId) => void;
 	};
-	debugMode: boolean;
 	executionMode: SessionExecutionMode;
 	linkOpenTarget: LinkOpenTarget;
 	labels: GeneralSettingsLabels;
@@ -63,12 +57,6 @@ export interface GeneralSettingsModel {
 }
 
 interface GeneralSettingsLabels {
-	appVersion: string;
-	debugMode: string;
-	debugModeDescription: string;
-	export: string;
-	exportDiagnostics: string;
-	exportDiagnosticsDescription: string;
 	fullAccess: string;
 	linkOpenTarget: string;
 	linkOpenTargetDescription: string;
@@ -78,9 +66,7 @@ interface GeneralSettingsLabels {
 	sandboxDescription: string;
 	sandboxTitle: string;
 	sections: {
-		app: string;
 		basics: string;
-		developer: string;
 		notifications: string;
 	};
 	startAppGuide: string;
@@ -114,10 +100,7 @@ interface GeneralSettingsLabels {
 export function useGeneralSettingsModel(): GeneralSettingsModel {
 	const { t } = useTranslation("settings");
 	const [workspacePath, setWorkspacePath] = useAtom(workspacePathAtom);
-	const [debugMode, setDebugMode] = useAtom(debugModeAtom);
 	const [executionMode, setExecutionMode] = useAtom(sessionExecutionModeAtom);
-	const setConfirmDialog = useSetAtom(confirmDialogAtom);
-	const setDiagnosticsExportDialogOpen = useSetAtom(diagnosticsExportDialogOpenAtom);
 	const linkOpenTarget = useAtomValue(linkOpenTargetAtom);
 	const setLinkOpenTarget = useSetAtom(setLinkOpenTargetAtom);
 	const [sandboxUnavailableReason, setSandboxUnavailableReason] = useState<string | null>(null);
@@ -176,34 +159,6 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 		await window.vetta.config.set({ workspacePath: defaultPath });
 		recordSettingsUsage({ tab: "general", action: "reset", target: "workspace" });
 	}, [setWorkspacePath]);
-
-	const toggleDebug = useCallback(
-		(checked: boolean) => {
-			if (!checked) {
-				setConfirmDialog({
-					title: t("closeDebugTitle"),
-					message: t("closeDebugMessage"),
-					confirmLabel: t("closeDebugConfirm"),
-					variant: "danger",
-					onConfirm: () => {
-						void window.vetta.debug.clearDebugDir();
-						setDebugMode(false);
-						localStorage.setItem("vetta-debug-mode", "false");
-						void window.vetta.config.set({ debugMode: false });
-						recordSettingsUsage({ tab: "general", action: "disabled", target: "debug-mode" });
-					},
-				});
-				return;
-			}
-			setDebugMode(true);
-			localStorage.setItem("vetta-debug-mode", "true");
-			void window.vetta.config.set({ debugMode: true });
-			recordSettingsUsage({ tab: "general", action: "enabled", target: "debug-mode" });
-		},
-		[setConfirmDialog, setDebugMode, t],
-	);
-
-	const exportDiagnostics = useCallback(() => setDiagnosticsExportDialogOpen(true), [setDiagnosticsExportDialogOpen]);
 
 	const toggleNotifications = useCallback((checked: boolean) => {
 		setNotificationsEnabled(checked);
@@ -309,11 +264,6 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 
 	const labels = useMemo<GeneralSettingsLabels>(
 		() => ({
-			debugMode: t("debugMode"),
-			debugModeDescription: t("debugModeDescription"),
-			export: t("export"),
-			exportDiagnostics: t("exportDiagnostics"),
-			exportDiagnosticsDescription: t("exportDiagnosticsDescription"),
 			fullAccess: t("fullAccess"),
 			linkOpenTarget: t("linkOpenTarget"),
 			linkOpenTargetDescription: t("linkOpenTargetDescription"),
@@ -323,12 +273,9 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			sandboxDescription: t("sandboxDescription"),
 			sandboxTitle: t("sandbox.title"),
 			sections: {
-				app: t(SETTINGS_SECTION["general-app"].titleKey),
 				basics: t(SETTINGS_SECTION["general-basics"].titleKey),
-				developer: t(SETTINGS_SECTION["general-developer"].titleKey),
 				notifications: t(SETTINGS_SECTION["general-notifications"].titleKey),
 			},
-			appVersion: t("appVersion"),
 			startAppGuide: t("startAppGuide"),
 			startAppGuideAction: t("startAppGuideAction"),
 			startAppGuideDescription: t("startAppGuideDescription"),
@@ -373,11 +320,9 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			changeExecutionMode,
 			changeLinkOpenTarget,
 			changeTerminalShell,
-			exportDiagnostics,
 			resetWorkspace,
 			selectWorkspace,
 			startAppGuide,
-			toggleDebug,
 			toggleNotifications,
 			toggleSound: (enabled) => updateNotificationPreferences((current) => ({ ...current, soundEnabled: enabled })),
 			changeNotificationSystemScope: (scope) =>
@@ -393,7 +338,6 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			previewNotificationSound: (soundId?: BuiltinNotificationSoundId) =>
 				void playNotificationSound(soundId ?? "soft-chime", notificationPreferences.soundVolume),
 		},
-		debugMode,
 		executionMode,
 		linkOpenTarget,
 		labels,

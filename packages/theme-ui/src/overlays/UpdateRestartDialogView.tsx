@@ -90,7 +90,10 @@ export function UpdateRestartDialogView({
 					animate={{ opacity: 1 }}
 					exit={{ opacity: 0 }}
 					transition={{ duration: 0.15 }}
-					className={cn("pointer-events-auto fixed inset-0 z-[100] flex items-center justify-center", OVERLAY_BACKDROP_CLASS)}
+					className={cn(
+						"no-drag pointer-events-auto fixed inset-0 z-[100] flex items-center justify-center",
+						OVERLAY_BACKDROP_CLASS,
+					)}
 					onClick={(e) => {
 						if (e.target === overlayRef.current) onClose();
 					}}

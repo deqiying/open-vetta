@@ -127,4 +127,26 @@ describe("导出诊断包弹窗", () => {
 		await waitFor(() => expect(result.current.phase).toBe("idle"));
 		expect(result.current.savedFileName).toBeUndefined();
 	});
+
+	it("空闲时按 Escape 关闭弹窗，导出进行中按 Escape 不关闭", async () => {
+		let finish: (value: ExportResult) => void = () => {};
+		nextExport = () => new Promise((resolve) => (finish = resolve));
+		const { result } = renderOpenDialog();
+
+		act(() => result.current.onExport());
+		expect(result.current.phase).toBe("exporting");
+
+		act(() => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+		});
+		expect(result.current.visible).toBe(true);
+
+		await act(async () => finish({ canceled: true }));
+		expect(result.current.phase).toBe("idle");
+
+		act(() => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+		});
+		expect(result.current.visible).toBe(false);
+	});
 });

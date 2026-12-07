@@ -13,6 +13,7 @@ export * from "./chat-atoms";
 export * from "./chat-display-preferences-atom";
 export * from "./conversation-tags-atoms";
 export * from "./debug-atoms";
+export * from "./diagnostics-export-atoms";
 export * from "./file-atoms";
 export * from "./file-preview-atoms";
 export * from "./goal-atoms";

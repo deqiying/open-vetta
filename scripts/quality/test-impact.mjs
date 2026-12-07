@@ -184,9 +184,20 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 	],
 	[
 		"packages/theme-ui/src/settings/GeneralSettingsView.tsx",
+		desktopTests("src/renderer/domains/settings/components/GeneralSettings.test.tsx"),
+	],
+	[
+		"packages/theme-ui/src/overlays/UpdateRestartDialogView.tsx",
 		desktopTests(
-			"src/renderer/domains/settings/components/GeneralSettings.test.tsx",
+			"src/renderer/shared/components/UpdateRestartDialog.test.tsx",
 			"src/renderer/shared/components/UpdateChecker.test.tsx",
+		),
+	],
+	[
+		"packages/theme-ui/src/overlays/DiagnosticsExportDialogView.tsx",
+		desktopTests(
+			"src/renderer/shared/components/UpdateRestartDialog.test.tsx",
+			"src/renderer/shared/components/useDiagnosticsExportDialogModel.test.tsx",
 		),
 	],
 	[

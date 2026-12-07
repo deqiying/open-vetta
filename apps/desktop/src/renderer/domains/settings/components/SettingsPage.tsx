@@ -28,6 +28,7 @@ const SETTINGS_CONTENT: Record<ActiveSettingsTab, LazyExoticComponent<ComponentT
 	pet: lazy(SETTINGS_TAB_LOADERS.pet),
 	remote: lazy(SETTINGS_TAB_LOADERS.remote),
 	sshHosts: lazy(SETTINGS_TAB_LOADERS.sshHosts),
+	about: lazy(SETTINGS_TAB_LOADERS.about),
 };
 
 /** 离线语音模型区段追加在「环境」页内容之后，不新增设置分类。 */

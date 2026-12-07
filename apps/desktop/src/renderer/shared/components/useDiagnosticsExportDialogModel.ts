@@ -1,4 +1,5 @@
-import { diagnosticsExportDialogOpenAtom } from "@shared/store/diagnostics-export-atoms";
+import { useShortcutScope } from "@shared/shortcuts";
+import { diagnosticsExportDialogOpenAtom } from "@shared/store/atoms";
 import type { DiagnosticsExportDialogPhase, DiagnosticsExportDialogViewLabels } from "@vetta-org/theme-ui/overlays";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -72,7 +73,17 @@ export function useDiagnosticsExportDialogModel(): DiagnosticsExportDialogModel 
 		void window.vetta.shell.openExternal(DIAGNOSTICS_ISSUE_URL);
 	}, []);
 
-	const onClose = useCallback(() => setOpen(false), [setOpen]);
+	const onClose = useCallback(() => {
+		if (!exportingRef.current) setOpen(false);
+	}, [setOpen]);
+
+	useShortcutScope({
+		id: "modal:diagnostics-export",
+		kind: "modal",
+		active: open,
+		exclusive: true,
+		bindings: [{ key: "escape", run: onClose }],
+	});
 
 	return {
 		visible: open,

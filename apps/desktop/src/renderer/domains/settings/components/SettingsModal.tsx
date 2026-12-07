@@ -1,7 +1,15 @@
 import { Button } from "@shared/components/ui/button";
 import { getEffectiveShortcut, loadShortcutBindings } from "@shared/lib/shortcuts";
 import { useShortcutScope } from "@shared/shortcuts";
-import { closeSettingsModal, confirmDialogAtom, settingsModalAtom } from "@shared/store/atoms";
+import {
+	closeSettingsModal,
+	confirmDialogAtom,
+	diagnosticsExportDialogOpenAtom,
+	filePreviewAtom,
+	settingsModalAtom,
+	updaterCurrentNotesDialogOpenAtom,
+	updaterRestartDialogOpenAtom,
+} from "@shared/store/atoms";
 import { cn, OVERLAY_BACKDROP_CLASS, PANEL_SHADOW_CLASS } from "@vetta-org/ui/utils";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
@@ -14,10 +22,20 @@ const LazySettingsPage = lazy(loadSettingsPage);
 
 /**
  * 判断当前是否已有更高层级的浮层打开（设置内的二级 Radix Dialog/Drawer/Select/Popover，
- * 或全局 ConfirmDialog）。存在时外层设置弹窗必须让渡 Escape 与遮罩点击，避免级联误关。
+ * 或全局 ConfirmDialog / 版本更新弹窗 / 导出诊断包弹窗 / 文件预览灯箱）。
+ * 存在时外层设置弹窗必须让渡 Escape、设置开关快捷键与遮罩点击，避免级联误关。
  */
 export function hasHigherOverlayOpen(): boolean {
-	if (getDefaultStore().get(confirmDialogAtom) !== null) return true;
+	const store = getDefaultStore();
+	if (
+		store.get(confirmDialogAtom) !== null ||
+		store.get(updaterRestartDialogOpenAtom) ||
+		store.get(updaterCurrentNotesDialogOpenAtom) ||
+		store.get(diagnosticsExportDialogOpenAtom) ||
+		store.get(filePreviewAtom) !== null
+	) {
+		return true;
+	}
 	if (typeof document === "undefined") return false;
 	return Boolean(
 		document.querySelector(
