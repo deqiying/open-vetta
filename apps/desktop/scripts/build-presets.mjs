@@ -23,12 +23,10 @@ const pluginsDir = dirname(presetsDir);
 const cachePath = join(desktopAppDir, ".desktop-dev", "preset-build-cache.json");
 const ignoredDirectoryNames = new Set(["dist", "node_modules", "release"]);
 
-export function shouldSkipWorkspaceInstall({
-	ci = process.env.CI,
-	cacheInstallHash,
-	installHash,
-	workspaceNodeModulesReady,
-}) {
+export function shouldSkipWorkspaceInstall(options) {
+	const { cacheInstallHash, installHash, workspaceNodeModulesReady } = options;
+	// 仅在调用方省略 `ci` 键时读取宿主 process.env.CI；显式传入 `ci: undefined` 视为非 CI。
+	const ci = Object.hasOwn(options, "ci") ? options.ci : process.env.CI;
 	if (!workspaceNodeModulesReady) return false;
 	if (cacheInstallHash === installHash) return true;
 	// CI 工作流前置已执行冻结安装，不再对已就绪的 node_modules 重复跑第二次 bun install，
@@ -36,11 +34,12 @@ export function shouldSkipWorkspaceInstall({
 	return ci === true || ci === "true" || ci === "1";
 }
 
-export function resolvePresetBuildConcurrency({
-	platform = process.platform,
-	availableParallelism = getAvailableParallelism(),
-	envConcurrency = process.env.VETTA_PRESET_BUILD_CONCURRENCY,
-} = {}) {
+export function resolvePresetBuildConcurrency(options = {}) {
+	const { platform = process.platform, availableParallelism = getAvailableParallelism() } = options;
+	// 仅在调用方省略 `envConcurrency` 键时读取宿主环境变量；显式传入 `undefined` 不得被宿主覆盖。
+	const envConcurrency = Object.hasOwn(options, "envConcurrency")
+		? options.envConcurrency
+		: process.env.VETTA_PRESET_BUILD_CONCURRENCY;
 	if (envConcurrency !== undefined && envConcurrency !== "") {
 		const parsed = Number.parseInt(String(envConcurrency), 10);
 		if (Number.isFinite(parsed) && parsed >= 1) return parsed;

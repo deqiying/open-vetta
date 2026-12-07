@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	resolvePresetBuildConcurrency,
 	runPresetBuilds,
 	shouldSkipWorkspaceInstall,
 } from "./build-presets.mjs";
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 describe("Desktop preset build orchestration", () => {
 	it("skips redundant workspace install in CI when workspace node_modules are already present", () => {
@@ -27,6 +31,8 @@ describe("Desktop preset build orchestration", () => {
 	});
 
 	it("still requires a matching cache hash for local non-CI runs", () => {
+		// 即使进程处于 CI=true，显式传入 ci: undefined 也必须按非 CI 处理，不能回退读取宿主 process.env.CI。
+		vi.stubEnv("CI", "true");
 		expect(
 			shouldSkipWorkspaceInstall({
 				ci: undefined,
@@ -44,9 +50,20 @@ describe("Desktop preset build orchestration", () => {
 				workspaceNodeModulesReady: true,
 			}),
 		).toBe(true);
+		// 省略 ci 键时仍按宿主 process.env.CI 判定。
+		expect(
+			shouldSkipWorkspaceInstall({
+				cacheInstallHash: "",
+				installHash: "lock-hash",
+				workspaceNodeModulesReady: true,
+			}),
+		).toBe(true);
 	});
 
 	it("bounds preset build concurrency on Windows and non-Windows with env override", () => {
+		// 显式传入 envConcurrency: undefined 时不得泄漏宿主 VETTA_PRESET_BUILD_CONCURRENCY。
+		vi.stubEnv("VETTA_PRESET_BUILD_CONCURRENCY", "9");
+		expect(resolvePresetBuildConcurrency({ platform: "win32", availableParallelism: 4 })).toBe(9);
 		expect(resolvePresetBuildConcurrency({ platform: "win32", availableParallelism: 4, envConcurrency: "" })).toBe(2);
 		expect(resolvePresetBuildConcurrency({ platform: "win32", availableParallelism: 16, envConcurrency: undefined })).toBe(2);
 		expect(resolvePresetBuildConcurrency({ platform: "win32", availableParallelism: 1, envConcurrency: undefined })).toBe(1);
