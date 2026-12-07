@@ -570,7 +570,7 @@ describe("ModelSelectorView 底栏与受控开合", () => {
 		expect(searchRow?.textContent).toContain("Ctrl+P");
 	});
 
-	it("面板是毛玻璃材质：半透明底色加背景模糊", async () => {
+	it("面板是毛玻璃材质：半透明底色加背景模糊，不叠额外渐变高光", async () => {
 		const user = userEvent.setup();
 		renderView();
 		await openMenu(user);
@@ -578,8 +578,8 @@ describe("ModelSelectorView 底栏与受控开合", () => {
 		const content = document.querySelector('[data-slot="dropdown-menu-content"]') as HTMLElement;
 		expect(content.className).toContain("bg-background/40");
 		expect(content.className).toContain("backdrop-blur-2xl");
-		// 透出背后内容就别再叠自绘的描边/高光/阴影。
-		expect(content.className).not.toContain("ring-white");
+		// 深色 1px 描边由全局 FLOATING_SURFACE_CLASS 统一提供（见 packages/ui/src/utils.ts）；
+		// 面板自身不额外叠自绘渐变高光。
 		expect(content.innerHTML).not.toContain("bg-gradient");
 	});
 
