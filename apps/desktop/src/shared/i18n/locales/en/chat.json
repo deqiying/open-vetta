@@ -891,6 +891,9 @@
 		"errorBlock": {
 			"showDetail": "Show details",
 			"hideDetail": "Hide details",
+			"resume": "Resume",
+			"resuming": "Resuming…",
+			"resumeTitle": "Continue from where it stopped",
 			"retriedNote": "Retried {{count}} time(s) automatically",
 			"repeatedNote": "Happened {{count}} times",
 			"diagnostic": {
@@ -951,6 +954,13 @@
 		},
 		"editButton": "Edit",
 		"forkButton": "Fork to new session",
+		"deliveryFailed": {
+			"label": "Not delivered: the request failed. Click to send again",
+			"resending": "Sending again…",
+			"confirmTitle": "Send this message again?",
+			"confirmBody": "The request for this message failed before any reply. Vetta will request a reply to it again; the message itself is not duplicated.",
+			"confirm": "Send again"
+		},
 		"forkOrigin": {
 			"label": "Forked from original session",
 			"labelWithPreview": "Forked from message"

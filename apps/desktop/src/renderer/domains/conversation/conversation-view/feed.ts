@@ -3,6 +3,7 @@ import type { ChatConversationItem } from "@shared/store/chat-atoms";
 import type { ActivityWorkspace } from "@shared/workspace/activity-workspace";
 import { type Atom, atom } from "jotai";
 import { createContext, useContext } from "react";
+import type { FailureRecoveryTarget } from "../services/failure-recovery-target";
 
 /**
  * Commands on a user message. Each is a hook so a part can follow state the
@@ -50,6 +51,17 @@ export interface ConversationCapabilities {
 	readonly openTeamMember?: (memberId: string) => void;
 	/** Runtime whose subagent observations belong to this conversation. */
 	readonly subagentRuntimeId?: string;
+	/** Continue the conversation after its newest request failed. */
+	readonly failureRecovery?: FailureRecoveryCapability;
+}
+
+export interface FailureRecoveryCapability {
+	/** Where the conversation offers continuing after its newest request failed, or null. */
+	readonly target: Atom<FailureRecoveryTarget | null>;
+	/** Run the failed request again from its last valid step. Rejects when no Turn was started. */
+	readonly resume: () => Promise<void>;
+	/** Ask before sending a failed prompt again; `onConfirm` runs once the user agrees. */
+	readonly confirmResend: (onConfirm: () => void) => void;
 }
 
 /**

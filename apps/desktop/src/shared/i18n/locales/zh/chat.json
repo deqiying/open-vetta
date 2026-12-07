@@ -891,6 +891,9 @@
 		"errorBlock": {
 			"showDetail": "查看详情",
 			"hideDetail": "收起详情",
+			"resume": "恢复",
+			"resuming": "正在恢复…",
+			"resumeTitle": "从中断的位置继续",
 			"retriedNote": "已自动重试 {{count}} 次",
 			"repeatedNote": "重复出现 {{count}} 次",
 			"diagnostic": {
@@ -951,6 +954,13 @@
 		},
 		"editButton": "编辑",
 		"forkButton": "分叉为新会话",
+		"deliveryFailed": {
+			"label": "发送失败：请求未成功，点击重新发送",
+			"resending": "正在重新发送…",
+			"confirmTitle": "重新发送这条消息？",
+			"confirmBody": "这条消息的请求在回复前就失败了。将重新为它请求回复，消息本身不会重复出现。",
+			"confirm": "重新发送"
+		},
 		"forkOrigin": {
 			"label": "分叉自原会话",
 			"labelWithPreview": "分叉自消息"
