@@ -158,7 +158,7 @@ export function createNodeCodingToolEnvironment(options: NodeCodingToolEnvironme
 			}),
 			...commandEnvironment.registrations,
 			createLsToolRegistration(options.cwd),
-			createGlobToolRegistration(options.cwd),
+			createGlobToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
 			createGrepToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
 			createFindToolRegistration(options.cwd, { executableResolver: options.executableResolver }),
 			createTreeToolRegistration(options.cwd, { executableResolver: options.executableResolver }),

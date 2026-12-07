@@ -98,6 +98,25 @@ describe("Node shell runtime", () => {
 			args: ["-c"],
 		});
 
+		// Scoop 安装的 Git 在 PATH 上常只暴露 scoop\shims\git.exe，需能直接命中 apps\git\current 下的 Git Bash。
+		const scoopDefaultGitBash = "C:\\Users\\xiao\\scoop\\apps\\git\\current\\bin\\bash.exe";
+		expect(
+			resolveNodeShell({
+				platform: "win32",
+				env: { USERPROFILE: "C:\\Users\\xiao" },
+				fileExists: (path) => path === scoopDefaultGitBash,
+				findExecutables: (name) => {
+					if (name === "bash.exe") return ["C:\\Windows\\System32\\bash.exe"];
+					if (name === "git.exe") return ["C:\\Users\\xiao\\scoop\\shims\\git.exe"];
+					if (name === "pwsh.exe") return ["C:\\Program Files\\PowerShell\\7\\pwsh.exe"];
+					return [];
+				},
+			}),
+		).toEqual({
+			executable: scoopDefaultGitBash,
+			args: ["-c"],
+		});
+
 		const shimBash = "C:\\Users\\xiao\\scoop\\shims\\bash.exe";
 		expect(
 			resolveNodeShell({
@@ -169,10 +188,15 @@ describe("Node shell runtime", () => {
 			process.platform === "win32"
 				? ["C:/Windows", "C:/tools"].join(delimiter)
 				: ["/usr/local/bin", "/usr/bin"].join(delimiter);
-		const first = createNodeShellEnvironment(binDirectory, { Path: initialPath, KEEP: "value" });
+		const first = createNodeShellEnvironment(binDirectory, {
+			Path: initialPath,
+			BASH_ENV: "C:\\Users\\xiao\\.bashrc",
+			KEEP: "value",
+		});
 		const second = createNodeShellEnvironment(binDirectory, first);
 		expect(first.Path).toBe([binDirectory, initialPath].join(delimiter));
 		expect(second.Path).toBe(first.Path);
+		expect(second.BASH_ENV).toBe("C:\\Users\\xiao\\.bashrc");
 		expect(second.KEEP).toBe("value");
 	});
 });

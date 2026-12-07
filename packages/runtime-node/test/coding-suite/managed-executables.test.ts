@@ -9,7 +9,6 @@ import {
 	createManagedCodingToolExecutableResolver,
 	downloadCodingToolArchiveWithRetry,
 	fetchLatestCodingToolVersion,
-	findFallbackShimCodingToolPath,
 	findPreferredManagedCodingToolPath,
 	installCodingToolArchive,
 	type ManagedCodingToolExecutableDependencies,
@@ -75,81 +74,91 @@ describe("managed coding-tool executables", () => {
 		).resolves.toBeUndefined();
 	});
 
-	it("downloads a standalone binary instead of using a shim when online, and falls back to a verified shim when offline or download fails", async () => {
+	it("prefers working host executables (direct binary, then verified shim) before managed fallbacks and caches probes", async () => {
 		const shimFd = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims\\fd.exe";
 		const realFd = "C:\\mise\\fd\\latest\\fd.exe";
+		const managedFd = join("C:\\vetta\\bin", "fd.exe");
 
-		// 仅有 shim 时首选查找返回 null，驱动在线下载独立托管版本，避免每次工具调用走 mise shim。
+		// 宿主 PATH 仅有可用的 mise/Scoop shim 时直接复用宿主工具，不触发联网下载。
 		expect(
 			findPreferredManagedCodingToolPath("fd", {
 				toolsDirectory: "C:\\vetta\\bin",
 				platform: "win32",
 				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
-				fileExists: (path) => path === shimFd,
-				probeExecutable: () => true,
+				fileExists: (path) => path === shimFd || path === managedFd,
+				probeExecutable: (cmd) => cmd === shimFd,
 			}),
-		).toBeNull();
-		// 存在非 shim 真实二进制且探针返回成功时直接复用。
+		).toBe(shimFd);
+
+		// 宿主 PATH 同时存在直连二进制与 shim 时，优先非 shim 真实二进制。
 		expect(
 			findPreferredManagedCodingToolPath("fd", {
 				toolsDirectory: "C:\\vetta\\bin",
 				platform: "win32",
 				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims;C:\\mise\\fd\\latest" },
 				fileExists: (path) => path === shimFd || path === realFd,
-				probeExecutable: (cmd) => cmd === realFd,
+				probeExecutable: (cmd) => cmd === realFd || cmd === shimFd,
 			}),
 		).toBe(realFd);
-		// shim 探针失败（退出码非 0）时兜底也不得误判可用。
+
+		// 宿主 shim 探针失败（退出码非 0）时，回退到已存在的托管目录二进制；托管目录也不存在则返回 null 以便下载。
 		expect(
-			findFallbackShimCodingToolPath("fd", {
+			findPreferredManagedCodingToolPath("fd", {
+				toolsDirectory: "C:\\vetta\\bin",
+				platform: "win32",
+				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
+				fileExists: (path) => path === shimFd || path === managedFd,
+				probeExecutable: () => false,
+			}),
+		).toBe(managedFd);
+		expect(
+			findPreferredManagedCodingToolPath("fd", {
+				toolsDirectory: "C:\\vetta\\bin",
 				platform: "win32",
 				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
 				fileExists: (path) => path === shimFd,
 				probeExecutable: () => false,
 			}),
 		).toBeNull();
-		expect(
-			findFallbackShimCodingToolPath("fd", {
-				platform: "win32",
-				env: { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" },
-				fileExists: (path) => path === shimFd,
-				probeExecutable: (cmd) => cmd === shimFd,
-			}),
-		).toBe(shimFd);
 
+		// 宿主 shim 已可用时，resolveManagedCodingToolExecutable 不触发下载。
+		let downloads = 0;
 		await expect(
 			resolveManagedCodingToolExecutable(
 				"fd",
 				true,
 				createDependencies({
-					getPath: () => null,
-					getFallbackPath: () => shimFd,
-					download: async () => "C:\\vetta\\bin\\fd.exe",
-				}),
-			),
-		).resolves.toBe("C:\\vetta\\bin\\fd.exe");
-		await expect(
-			resolveManagedCodingToolExecutable(
-				"fd",
-				true,
-				createDependencies({
-					getPath: () => null,
-					getFallbackPath: () => shimFd,
-					isOffline: () => true,
+					getPath: () => shimFd,
+					download: async () => {
+						downloads += 1;
+						return managedFd;
+					},
 				}),
 			),
 		).resolves.toBe(shimFd);
-		await expect(
-			resolveManagedCodingToolExecutable(
-				"fd",
-				true,
-				createDependencies({
-					getPath: () => null,
-					getFallbackPath: () => shimFd,
-					download: async () => Promise.reject(new Error("network down")),
-				}),
-			),
-		).resolves.toBe(shimFd);
+		expect(downloads).toBe(0);
+
+		// 同一 PATH 下重复解析复用缓存，PATH 变化后自动重探。
+		const env: NodeJS.ProcessEnv = { Path: "C:\\Users\\xiao\\AppData\\Local\\mise\\shims" };
+		const existing = new Set([shimFd, realFd]);
+		let probes = 0;
+		const resolver = createManagedCodingToolExecutableResolver({
+			toolsDirectory: "C:\\vetta\\bin",
+			platform: "win32",
+			env,
+			fileExists: (path) => existing.has(path),
+			probeExecutable: (cmd) => {
+				probes += 1;
+				return cmd === shimFd || cmd === realFd;
+			},
+		});
+		await expect(resolver.resolve("fd")).resolves.toBe(shimFd);
+		await expect(resolver.resolve("fd")).resolves.toBe(shimFd);
+		expect(probes).toBe(1);
+
+		env.Path = "C:\\Users\\xiao\\AppData\\Local\\mise\\shims;C:\\mise\\fd\\latest";
+		await expect(resolver.resolve("fd")).resolves.toBe(realFd);
+		expect(probes).toBe(2);
 	});
 
 	it.each([

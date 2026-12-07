@@ -172,6 +172,25 @@ function isShimPath(candidate: string): boolean {
 	return candidate.replaceAll("/", "\\").toLowerCase().includes("\\shims\\");
 }
 
+function getScoopRoots(env: NodeJS.ProcessEnv): string[] {
+	const roots: string[] = [];
+	const scoop = readEnvIgnoreCase(env, "SCOOP");
+	if (scoop) roots.push(scoop);
+	const userProfile = readEnvIgnoreCase(env, "USERPROFILE");
+	if (userProfile) roots.push(win32.join(userProfile, "scoop"));
+	const scoopGlobal = readEnvIgnoreCase(env, "SCOOP_GLOBAL");
+	if (scoopGlobal) roots.push(scoopGlobal);
+	const programData = readEnvIgnoreCase(env, "ProgramData");
+	if (programData) roots.push(win32.join(programData, "scoop"));
+	const seen = new Set<string>();
+	return roots.filter((root) => {
+		const key = root.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
 function getStandardGitBashCandidates(env: NodeJS.ProcessEnv): string[] {
 	const roots = [
 		readEnvIgnoreCase(env, "ProgramFiles") ?? "C:\\Program Files",
@@ -181,6 +200,7 @@ function getStandardGitBashCandidates(env: NodeJS.ProcessEnv): string[] {
 	const gitDirs = [
 		...roots.map((root) => win32.join(root, "Git")),
 		...(localAppData ? [win32.join(localAppData, "Programs", "Git")] : []),
+		...getScoopRoots(env).map((root) => win32.join(root, "apps", "git", "current")),
 	];
 	return gitDirs.flatMap((gitDir) => [
 		win32.join(gitDir, "bin", "bash.exe"),

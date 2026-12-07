@@ -87,3 +87,9 @@ test("records the built Windows platform tag in latest.yml metadata", () => {
 	assert.equal(metadata.path, "Vetta-1.2.3-win-x64.exe");
 	assert.deepEqual(metadata.files, [{ url: "Vetta-1.2.3-win-x64.exe", sha512: "abc", size: 123 }]);
 });
+
+test("disables Inno Setup RedirectionGuard for per-user installs so child Scoop junctions stay usable", async () => {
+	const installerScript = await readFile(join(import.meta.dirname, "..", "build", "installer.iss"), "utf8");
+	assert.match(installerScript, /^PrivilegesRequired=lowest\r?$/m);
+	assert.match(installerScript, /^RedirectionGuard=no\r?$/m);
+});

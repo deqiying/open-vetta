@@ -31,6 +31,10 @@ UninstallDisplayIcon={app}\Vetta.exe
 Compression=lzma2/max
 SolidCompression=no
 PrivilegesRequired=lowest
+; Inno Setup 6.7+ defaults to RedirectionGuard=yes, which is inherited by the
+; postinstall Vetta.exe process tree and blocks non-admin NTFS junctions such as
+; Scoop's apps\<pkg>\current. Safe to disable here because setup runs unelevated.
+RedirectionGuard=no
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 WizardStyle=modern
