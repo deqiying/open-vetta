@@ -64,7 +64,17 @@ describe("useContextRingModel", () => {
 		const { result } = renderHook(() => useDefaultContextRingModel(false), { wrapper });
 
 		expect(result.current?.percent).toBe(40);
+		expect(result.current?.percentLabel).toBe("40%");
 		expect(result.current?.tooltip).toBe("contextRing.tooltip.usage");
+	});
+
+	it("hides percentLabel when compacting or when context usage is unknown", () => {
+		const store = createStore();
+		store.set(contextUsageAtom, { percent: null, contextWindow: 100_000 });
+		const wrapper = ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>;
+
+		const { result } = renderHook(() => useDefaultContextRingModel(false), { wrapper });
+		expect(result.current?.percentLabel).toBeNull();
 	});
 
 	it("builds an independent context model for every team member", () => {
@@ -109,7 +119,9 @@ describe("useContextRingModel", () => {
 		expect(result.current).toHaveLength(2);
 		expect(result.current.map((scope) => scope.id)).toEqual(["leader", "reviewer"]);
 		expect(result.current[0]?.model.percent).toBe(20);
+		expect(result.current[0]?.model.percentLabel).toBe("20%");
 		expect(result.current[1]?.model.percent).toBe(50);
+		expect(result.current[1]?.model.percentLabel).toBeNull();
 		expect(result.current[1]?.model.isCompacting).toBe(true);
 	});
 });

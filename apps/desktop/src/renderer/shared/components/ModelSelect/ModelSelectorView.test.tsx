@@ -126,11 +126,15 @@ describe("ModelSelectorView 三栏布局", () => {
 		expect(screen.getByRole("menuitem", { name: /^Alpha Model 2\b/ })).toBeTruthy();
 	});
 
-	it("所选模型有推理档位时显示第三栏，选档位后关闭菜单", async () => {
+	it("所选模型有推理档位时在底部渲染横向分段条，选档位后立即生效并关闭菜单", async () => {
 		const user = userEvent.setup();
 		const onReasoningSelect = vi.fn();
-		renderView({ menuLevels: ["off", "high"], currentLevel: "high", onReasoningSelect });
+		renderView({ menuLevels: ["off", "low", "high"], currentLevel: "high", onReasoningSelect });
 		await openMenu(user);
+
+		const bar = document.querySelector('[data-slot="model-selector-reasoning-bar"]');
+		expect(bar).not.toBeNull();
+		expect(within(bar as HTMLElement).getByRole("menuitem", { name: "level:high" }).getAttribute("aria-current")).toBe("true");
 
 		await user.click(screen.getByRole("menuitem", { name: "level:off" }));
 		expect(onReasoningSelect).toHaveBeenCalledWith("off");
@@ -554,6 +558,16 @@ describe("ModelSelectorView 底栏与受控开合", () => {
 		renderView();
 		await openMenu(user);
 		expect(screen.queryByText("hint-left")).toBeNull();
+	});
+
+	it("传了 searchShortcut 就在搜索栏右侧渲染，不产生多余底栏", async () => {
+		const user = userEvent.setup();
+		renderView({ searchShortcut: <kbd>Ctrl+P</kbd> });
+		await openMenu(user);
+
+		const search = screen.getByPlaceholderText("Search models");
+		const searchRow = search.closest("div")?.parentElement;
+		expect(searchRow?.textContent).toContain("Ctrl+P");
 	});
 
 	it("面板是毛玻璃材质：半透明底色加背景模糊", async () => {

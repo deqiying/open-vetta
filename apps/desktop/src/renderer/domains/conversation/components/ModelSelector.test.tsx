@@ -44,22 +44,6 @@ vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const executionMode: NonNullable<ModelSelectorFooterValue["executionMode"]> = {
-	open: false,
-	disabled: false,
-	selectedOption: {
-		mode: "sandbox",
-		icon: "icon-[solar--shield-linear]",
-		label: "Sandbox",
-		title: "Sandbox mode",
-		disabled: false,
-		selected: true,
-	},
-	options: [],
-	onOpenChange: vi.fn(),
-	onSelect: vi.fn(),
-};
-
 function renderWithFooter(value: ModelSelectorFooterValue | null) {
 	return render(
 		<ModelSelectorFooterProvider value={value}>
@@ -100,17 +84,19 @@ describe("ModelSelector 底栏与快捷键", () => {
 		await waitFor(() => expect(screen.queryByPlaceholderText("Search models")).toBeNull());
 	});
 
-	it("底栏左侧显示当前快捷键，右侧是沙箱权限选择并带着文字", async () => {
-		renderWithFooter({ active: true, executionMode });
+	it("搜索栏右侧显示当前快捷键提示，且不再渲染底栏", async () => {
+		renderWithFooter({ active: true });
 		fireShortcut();
-		await screen.findByPlaceholderText("Search models");
+		const search = await screen.findByPlaceholderText("Search models");
 
 		expect(screen.getByText("P")).toBeTruthy();
-		expect(screen.getByRole("button", { name: /Sandbox/ }).textContent).toContain("Sandbox");
+		// 快捷键提示位于搜索栏同一行内，而非独立底栏。
+		const searchRow = search.closest("div")?.parentElement;
+		expect(searchRow?.textContent).toContain("P");
 	});
 
 	it("输入栏不可见（active=false）时不响应快捷键", async () => {
-		renderWithFooter({ active: false, executionMode });
+		renderWithFooter({ active: false });
 		fireShortcut();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(screen.queryByPlaceholderText("Search models")).toBeNull();

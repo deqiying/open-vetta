@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OPEN_MODEL_SELECTOR_EVENT } from "@/shared/shortcuts";
 import { type ModelSelectorScope, useModelSelectorModel } from "../hooks/useModelSelectorModel";
-import { ExecutionModeSelector } from "./ExecutionModeSelector";
 import { useModelSelectorFooter } from "./model-selector-footer";
 
 export function ModelSelector({
@@ -47,19 +46,12 @@ export function ModelSelector({
 			{...model.viewProps}
 			open={open}
 			onOpenChange={handleOpenChange}
-			footerStart={<ModelSelectorShortcutHint />}
-			footerEnd={
-				footer.executionMode ? (
-					<ExecutionModeSelector
-						model={{ ...footer.executionMode, showLabel: true, contentAlign: "end", className: "ml-0" }}
-					/>
-				) : undefined
-			}
+			searchShortcut={<ModelSelectorShortcutHint />}
 		/>
 	);
 }
 
-/** 底栏左侧：打开/收起这个菜单的快捷键，随设置页的自定义实时变化。 */
+/** 搜索栏右侧：打开/收起这个菜单的快捷键，随设置页的自定义实时变化。 */
 function ModelSelectorShortcutHint(): JSX.Element {
 	const { t } = useTranslation("common");
 	const shortcut = useShortcutBinding("open-model-selector");

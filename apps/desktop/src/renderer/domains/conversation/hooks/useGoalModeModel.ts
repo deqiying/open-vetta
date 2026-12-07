@@ -20,6 +20,7 @@ export interface GoalModeModel {
 	/** 当前是否允许创建新目标。未结束的目标存在时只能先管理该目标。 */
 	readonly canCompose: boolean;
 	readonly busy: boolean;
+	readonly setComposing: (next: boolean) => void;
 	readonly onToggleCompose: () => void;
 	/** 读取主输入框的即时快照并提交；成功时才消费该份草稿。 */
 	readonly submitDraft: (overrideText?: string) => Promise<boolean>;
@@ -131,14 +132,25 @@ export function useGoalModeModel(startNewSessionGoal?: StartNewSessionGoal): Goa
 		() => (state ? run(() => window.vetta.session.clearGoal(runtimeId!, state.goalId)) : Promise.resolve(false)),
 		[run, runtimeId, state],
 	);
+	const setComposing = useCallback(
+		(next: boolean) => {
+			if (!next) {
+				setComposeDraft(false);
+				return;
+			}
+			if (!canCompose || busyRef.current) return;
+			setComposeDraft(true);
+		},
+		[canCompose],
+	);
 	const onToggleCompose = useCallback(() => {
 		if (!canCompose || busyRef.current) return;
 		setComposeDraft((previous) => !previous);
 	}, [canCompose]);
 
 	return useMemo(
-		() => ({ state, composing, canCompose, busy, onToggleCompose, submitDraft, pause, resume, clear }),
-		[state, composing, canCompose, busy, onToggleCompose, submitDraft, pause, resume, clear],
+		() => ({ state, composing, canCompose, busy, setComposing, onToggleCompose, submitDraft, pause, resume, clear }),
+		[state, composing, canCompose, busy, setComposing, onToggleCompose, submitDraft, pause, resume, clear],
 	);
 }
 

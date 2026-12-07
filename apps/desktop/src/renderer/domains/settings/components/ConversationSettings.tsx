@@ -1,5 +1,7 @@
+import { modKey } from "@shared/lib/platform";
 import {
 	chatDisplayPreferencesAtom,
+	type ChatSendKey,
 	type ProcessDisplayMode,
 } from "@shared/store/atoms";
 import { SettingRow, SettingSection } from "@vetta-org/theme-ui/settings";
@@ -21,6 +23,14 @@ export function ConversationSettings(): JSX.Element {
 			{ key: "flat", label: t("conversationDisplay.processModes.flat") },
 			{ key: "key_tools", label: t("conversationDisplay.processModes.keyTools") },
 			{ key: "collapsed", label: t("conversationDisplay.processModes.collapsed") },
+		],
+		[t],
+	);
+
+	const sendKeyItems = useMemo<SegmentedControlItem<ChatSendKey>[]>(
+		() => [
+			{ key: "enter", label: t("conversationDisplay.sendKeys.enter") },
+			{ key: "mod+enter", label: t("conversationDisplay.sendKeys.modEnter", { mod: modKey }) },
 		],
 		[t],
 	);
@@ -99,12 +109,38 @@ export function ConversationSettings(): JSX.Element {
 			<SettingRow
 				title={t("conversationDisplay.smoothStreaming")}
 				description={t("conversationDisplay.smoothStreamingDesc")}
-				border={false}
 			>
 				<Switch
 					aria-label={t("conversationDisplay.smoothStreaming")}
 					checked={preferences.smoothStreaming}
 					onCheckedChange={(checked) => updatePreferences({ smoothStreaming: checked })}
+				/>
+			</SettingRow>
+
+			<SettingRow
+				title={t("conversationDisplay.showContextPercent")}
+				description={t("conversationDisplay.showContextPercentDesc")}
+			>
+				<Switch
+					aria-label={t("conversationDisplay.showContextPercent")}
+					checked={preferences.showContextPercent}
+					onCheckedChange={(checked) => updatePreferences({ showContextPercent: checked })}
+				/>
+			</SettingRow>
+
+			<SettingRow
+				title={t("conversationDisplay.sendKey")}
+				description={
+					preferences.sendKey === "mod+enter"
+						? t("conversationDisplay.sendKeyDescModEnter", { mod: modKey })
+						: t("conversationDisplay.sendKeyDescEnter")
+				}
+				border={false}
+			>
+				<SegmentedControl
+					items={sendKeyItems}
+					value={preferences.sendKey}
+					onChange={(sendKey) => updatePreferences({ sendKey })}
 				/>
 			</SettingRow>
 		</SettingSection>

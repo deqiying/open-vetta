@@ -64,15 +64,31 @@ describe("ContextRingView tooltip", () => {
 		await act(async () => root.unmount());
 		container.remove();
 	});
+
+	it("传入 label 时在圆环旁显示百分比，未传 label 时只渲染纯圆环图标", async () => {
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+
+		await act(async () => root.render(view()));
+		expect(container.textContent).toBe("");
+
+		await act(async () => root.render(view("22%")));
+		expect(container.textContent).toBe("22%");
+
+		await act(async () => root.unmount());
+		container.remove();
+	});
 });
 
-function view(): ReactElement {
+function view(label?: string | null): ReactElement {
 	return createElement(ContextRingView, {
 		percent: 22.4,
 		offset: 10,
 		color: "currentColor",
 		isCompacting: false,
 		tooltip: TOOLTIP,
+		...(label !== undefined ? { label } : {}),
 	});
 }
 

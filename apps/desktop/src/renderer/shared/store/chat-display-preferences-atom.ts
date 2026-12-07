@@ -3,6 +3,9 @@ import { atom } from "jotai";
 export const PROCESS_DISPLAY_MODES = ["flat", "key_tools", "collapsed"] as const;
 export type ProcessDisplayMode = (typeof PROCESS_DISPLAY_MODES)[number];
 
+export const CHAT_SEND_KEYS = ["enter", "mod+enter"] as const;
+export type ChatSendKey = (typeof CHAT_SEND_KEYS)[number];
+
 export interface ChatDisplayPreferences {
 	/** 是否显示模型思考过程（Thinking block）。 */
 	readonly showThinking: boolean;
@@ -16,6 +19,10 @@ export interface ChatDisplayPreferences {
 	readonly autoCollapseLongCommandOutput: boolean;
 	/** 平滑流式释放正文；系统开启减少动态效果时自动降级。 */
 	readonly smoothStreaming: boolean;
+	/** 是否在输入栏上下文圆环旁显示占用百分比。 */
+	readonly showContextPercent: boolean;
+	/** 输入栏发送消息的快捷键：Enter 或 Ctrl/⌘ + Enter。 */
+	readonly sendKey: ChatSendKey;
 }
 
 export const CHAT_DISPLAY_PREFERENCES_STORAGE_KEY = "vetta-chat-display-preferences";
@@ -27,10 +34,16 @@ export const DEFAULT_CHAT_DISPLAY_PREFERENCES: ChatDisplayPreferences = {
 	autoCollapseCompletedGroups: true,
 	autoCollapseLongCommandOutput: true,
 	smoothStreaming: true,
+	showContextPercent: true,
+	sendKey: "enter",
 };
 
 export function isProcessDisplayMode(value: unknown): value is ProcessDisplayMode {
 	return typeof value === "string" && PROCESS_DISPLAY_MODES.some((mode) => mode === value);
+}
+
+export function isChatSendKey(value: unknown): value is ChatSendKey {
+	return typeof value === "string" && CHAT_SEND_KEYS.some((key) => key === value);
 }
 
 function readBoolean(record: Record<string, unknown>, key: keyof ChatDisplayPreferences, fallback: boolean): boolean {
@@ -62,6 +75,12 @@ export function normalizeChatDisplayPreferences(value: unknown): ChatDisplayPref
 			DEFAULT_CHAT_DISPLAY_PREFERENCES.autoCollapseLongCommandOutput,
 		),
 		smoothStreaming: readBoolean(record, "smoothStreaming", DEFAULT_CHAT_DISPLAY_PREFERENCES.smoothStreaming),
+		showContextPercent: readBoolean(
+			record,
+			"showContextPercent",
+			DEFAULT_CHAT_DISPLAY_PREFERENCES.showContextPercent,
+		),
+		sendKey: isChatSendKey(record.sendKey) ? record.sendKey : DEFAULT_CHAT_DISPLAY_PREFERENCES.sendKey,
 	};
 }
 

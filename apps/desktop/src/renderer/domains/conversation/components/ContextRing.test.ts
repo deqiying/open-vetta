@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { chatDisplayPreferencesAtom, DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@shared/store/atoms";
 import { FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
+import { getDefaultStore } from "jotai";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +23,7 @@ vi.mock("../hooks/useContextRingModel", () => ({
 		contextRingCapture.includeDetails.push(includeDetails);
 		return {
 			percent: 25,
+			percentLabel: "25%",
 			offset: 10,
 			color: "currentColor",
 			isCompacting: false,
@@ -34,8 +37,9 @@ vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock("@vetta-org/theme-ui/chat", () => ({
-	ContextRingView: () => createElement("span", { "data-testid": "context-ring-view" }),
+vi.mock("@vetta-org/theme-ui/chat/ContextRingView", () => ({
+	ContextRingView: ({ label }: { label?: string | null }) =>
+		createElement("span", { "data-testid": "context-ring-view" }, label ?? ""),
 }));
 
 vi.mock("@shared/components/ui/button", () => ({
@@ -59,6 +63,19 @@ describe("ContextRing", () => {
 		contextRingCapture.includeDetails = [];
 		contextRingCapture.onOpenChange = null;
 		contextRingCapture.details = null;
+		getDefaultStore().set(chatDisplayPreferencesAtom, DEFAULT_CHAT_DISPLAY_PREFERENCES);
+	});
+
+	it("shows percentage next to the ring by default and hides it when showContextPercent is off", async () => {
+		const { container, unmount } = render();
+		expect(container.querySelector('[data-testid="context-ring-view"]')?.textContent).toBe("25%");
+
+		await act(async () => {
+			getDefaultStore().set(chatDisplayPreferencesAtom, { showContextPercent: false });
+		});
+		expect(container.querySelector('[data-testid="context-ring-view"]')?.textContent).toBe("");
+
+		await unmount();
 	});
 
 	it("builds and renders details only after the user opens the popover", async () => {
@@ -96,6 +113,7 @@ describe("ContextRing", () => {
 		contextRingCapture.details = details();
 		const { container, unmount } = render({
 			percent: 25,
+			percentLabel: "25%",
 			offset: 10,
 			color: "currentColor",
 			isCompacting: false,
@@ -124,6 +142,7 @@ describe("ContextRing", () => {
 		contextRingCapture.details = details();
 		const { container, unmount } = render({
 			percent: 25,
+			percentLabel: "25%",
 			offset: 10,
 			color: "currentColor",
 			isCompacting: false,
@@ -149,6 +168,7 @@ describe("ContextRing", () => {
 		contextRingCapture.details = details();
 		const { container, unmount } = render({
 			percent: 25,
+			percentLabel: "25%",
 			offset: 10,
 			color: "currentColor",
 			isCompacting: false,
@@ -171,6 +191,7 @@ describe("ContextRing", () => {
 function render(
 	model: ContextRingModel | null = {
 		percent: 25,
+		percentLabel: "25%",
 		offset: 10,
 		color: "currentColor",
 		isCompacting: false,

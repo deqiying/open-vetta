@@ -14,7 +14,7 @@ import { ConversationSettings } from "./ConversationSettings";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
-		t: (key: string) => {
+		t: (key: string, options?: { mod?: string }) => {
 			const table: Record<string, string> = {
 				"conversationDisplay.sectionTitle": "显示",
 				"conversationDisplay.sectionDescription": "只影响呈现方式，不改变模型的行为。",
@@ -33,6 +33,13 @@ vi.mock("react-i18next", () => ({
 				"conversationDisplay.autoCollapseLongCommandOutputDesc": "长输出默认折叠预览。",
 				"conversationDisplay.smoothStreaming": "平滑流式显示",
 				"conversationDisplay.smoothStreamingDesc": "平滑释放流式文本。",
+				"conversationDisplay.showContextPercent": "显示上下文百分比",
+				"conversationDisplay.showContextPercentDesc": "在上下文图标旁显示百分比。",
+				"conversationDisplay.sendKey": "发送消息快捷键",
+				"conversationDisplay.sendKeyDescEnter": "按 Enter 发送。",
+				"conversationDisplay.sendKeyDescModEnter": `按 ${options?.mod ?? "Ctrl"} + Enter 发送。`,
+				"conversationDisplay.sendKeys.enter": "Enter",
+				"conversationDisplay.sendKeys.modEnter": `${options?.mod ?? "Ctrl"} + Enter`,
 			};
 			return table[key] ?? key;
 		},
@@ -70,9 +77,14 @@ describe("ConversationSettings 对话显示偏好页", () => {
 		expect(store.get(chatDisplayPreferencesAtom).showThinking).toBe(false);
 		expect(screen.queryByRole("switch", { name: "已完成思考自动收起" })).toBeNull();
 
-		// 关闭「自动折叠长命令输出」与「平滑流式显示」
+		// 关闭「自动折叠长命令输出」「平滑流式显示」「显示上下文百分比」，并切换发送快捷键
 		await userEvent.click(screen.getByRole("switch", { name: "自动折叠长命令输出" }));
 		await userEvent.click(screen.getByRole("switch", { name: "平滑流式显示" }));
+		await userEvent.click(screen.getByRole("switch", { name: "显示上下文百分比" }));
+		await userEvent.click(screen.getByRole("button", { name: /\+ Enter$/i }));
+
+		expect(store.get(chatDisplayPreferencesAtom).showContextPercent).toBe(false);
+		expect(store.get(chatDisplayPreferencesAtom).sendKey).toBe("mod+enter");
 
 		const saved = JSON.parse(localStorage.getItem(CHAT_DISPLAY_PREFERENCES_STORAGE_KEY) ?? "{}") as Record<
 			string,
@@ -83,6 +95,8 @@ describe("ConversationSettings 对话显示偏好页", () => {
 			processDisplayMode: "flat",
 			autoCollapseLongCommandOutput: false,
 			smoothStreaming: false,
+			showContextPercent: false,
+			sendKey: "mod+enter",
 		});
 	});
 });

@@ -1362,7 +1362,16 @@
     "autoCollapseLongCommandOutput": "自动折叠长命令输出",
     "autoCollapseLongCommandOutputDesc": "长命令或超过 6 行的命令输出默认折叠预览，避免刷屏。",
     "smoothStreaming": "平滑流式显示",
-    "smoothStreamingDesc": "将流式文本平滑释放。系统开启「减少动态效果」时自动禁用。"
+    "smoothStreamingDesc": "将流式文本平滑释放。系统开启「减少动态效果」时自动禁用。",
+    "showContextPercent": "显示上下文百分比",
+    "showContextPercentDesc": "在输入框上下文图标旁直接显示当前占用百分比。",
+    "sendKey": "发送消息快捷键",
+    "sendKeyDescEnter": "按 Enter 发送消息，Shift + Enter 换行。",
+    "sendKeyDescModEnter": "按 {{mod}} + Enter 发送消息，Enter 换行。",
+    "sendKeys": {
+      "enter": "Enter",
+      "modEnter": "{{mod}} + Enter"
+    }
   },
   "tabContext": "Agent配置",
   "tabModels": "模型配置",

@@ -91,6 +91,20 @@ export function InputBarExecutionModeAction({ visible, model }: { readonly visib
 	);
 }
 
+export function InputBarConversationModeAction({
+	visible,
+	model,
+}: {
+	readonly visible: boolean;
+	readonly model: ExecutionModeSelectorViewProps;
+}): JSX.Element {
+	return (
+		<div className={visible ? "min-w-0 shrink" : "hidden"}>
+			<ExecutionModeSelector model={model} />
+		</div>
+	);
+}
+
 export interface InputBarActiveActionsProps {
 	readonly items: readonly ActiveActionCapsule[];
 	readonly removeHint: string;

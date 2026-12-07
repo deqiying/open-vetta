@@ -1362,7 +1362,16 @@
     "autoCollapseLongCommandOutput": "Auto-collapse long command output",
     "autoCollapseLongCommandOutputDesc": "Preview long shell commands and outputs over 6 lines collapsed by default.",
     "smoothStreaming": "Smooth streaming",
-    "smoothStreamingDesc": "Release streamed text progressively. Automatically disabled when Reduce Motion is enabled."
+    "smoothStreamingDesc": "Release streamed text progressively. Automatically disabled when Reduce Motion is enabled.",
+    "showContextPercent": "Show context percentage",
+    "showContextPercentDesc": "Display the current context usage percentage next to the ring icon in the input bar.",
+    "sendKey": "Send message shortcut",
+    "sendKeyDescEnter": "Press Enter to send, and Shift + Enter for a new line.",
+    "sendKeyDescModEnter": "Press {{mod}} + Enter to send, and Enter for a new line.",
+    "sendKeys": {
+      "enter": "Enter",
+      "modEnter": "{{mod}} + Enter"
+    }
   },
   "tabContext": "Agent",
   "tabModels": "Models",

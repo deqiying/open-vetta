@@ -556,6 +556,21 @@
 		"newTextEmpty": "空替换文本",
 		"oldTextEmpty": "空匹配文本"
 	},
+	"conversationModeSelector": {
+		"agent": {
+			"label": "智能体",
+			"title": "智能体模式：常规对话与任务执行"
+		},
+		"plan": {
+			"label": "计划模式",
+			"title": "先制定方案并等待确认，再动手修改"
+		},
+		"goal": {
+			"label": "目标模式",
+			"title": "将下一条消息作为阶段目标自主推进",
+			"unavailable": "当前会话已有进行中的目标，请先完成或清除后再创建新目标"
+		}
+	},
 	"executionModeSelector": {
 		"fullAccess": {
 			"label": "完全访问",
@@ -1307,6 +1322,10 @@
 			"cancel": "取消下载",
 			"retry": "重试",
 			"remove": "移除"
+		},
+		"showInInputBar": {
+			"title": "在输入栏显示麦克风图标",
+			"description": "未下载离线语音模型时默认隐藏；下载完成后会自动显示，也可以随时手动切换。"
 		},
 		"progressLabel": "离线语音模型下载进度"
 	},

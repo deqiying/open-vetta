@@ -1,8 +1,10 @@
-import { ContextRingView } from "@vetta-org/theme-ui/chat/ContextRingView";
-import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
 import { Button } from "@shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@shared/components/ui/popover";
+import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
+import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
+import { ContextRingView } from "@vetta-org/theme-ui/chat/ContextRingView";
 import { cn, FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
+import { useAtomValue } from "jotai";
 import {
 	createContext,
 	useCallback,
@@ -101,13 +103,19 @@ export function ContextRingRoot({ model, children }: ContextRingRootProps): JSX.
 
 export function ContextRingTrigger({ className }: { readonly className?: string }): JSX.Element {
 	const context = useContextRingContext("Trigger");
+	const { showContextPercent } = useAtomValue(chatDisplayPreferencesAtom);
+	const percentLabel = showContextPercent ? context.model.percentLabel : null;
 	return (
 		<PopoverTrigger asChild>
 			<Button
 				type="button"
 				variant="ghost"
 				size="icon"
-				className={`h-7 w-7 shrink-0 rounded-full p-0${className ? ` ${className}` : ""}`}
+				className={cn(
+					"h-7 shrink-0 rounded-full",
+					percentLabel ? "w-auto px-1.5" : "w-7 p-0",
+					className,
+				)}
 				aria-label={context.model.tooltip}
 			>
 				<ContextRingView
@@ -116,6 +124,7 @@ export function ContextRingTrigger({ className }: { readonly className?: string 
 					color={context.model.color}
 					isCompacting={context.model.isCompacting}
 					tooltip={context.model.tooltip}
+					label={percentLabel}
 				/>
 			</Button>
 		</PopoverTrigger>

@@ -556,6 +556,21 @@
 		"newTextEmpty": "Empty replacement text",
 		"oldTextEmpty": "Empty match text"
 	},
+	"conversationModeSelector": {
+		"agent": {
+			"label": "Agent",
+			"title": "Agent mode: standard conversation and task execution"
+		},
+		"plan": {
+			"label": "Plan mode",
+			"title": "Draft a plan for approval before making edits"
+		},
+		"goal": {
+			"label": "Goal mode",
+			"title": "Start an autonomous goal from the next message",
+			"unavailable": "An active goal is already running in this session; finish or clear it before starting another"
+		}
+	},
 	"executionModeSelector": {
 		"fullAccess": {
 			"label": "Full access",
@@ -1307,6 +1322,10 @@
 			"cancel": "Cancel download",
 			"retry": "Retry",
 			"remove": "Remove"
+		},
+		"showInInputBar": {
+			"title": "Show microphone icon in input bar",
+			"description": "Hidden by default until the offline speech model is downloaded. Automatically appears once installed, or toggle it manually anytime."
 		},
 		"progressLabel": "Offline speech model download progress"
 	},
