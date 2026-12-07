@@ -21,14 +21,14 @@ interface ModelSelectorTriggerProps extends Omit<ComponentPropsWithoutRef<"butto
 const VARIANT_CLASS: Record<ModelSelectorTriggerVariant, string> = {
 	// The input bar is a CSS container: truncate the name before wrapping its toolbar.
 	inline:
-		"max-w-[5.5rem] gap-1 rounded-full border border-transparent px-1.5 py-0.5 text-[11px] text-foreground data-[state=open]:bg-accent/60 data-[state=open]:text-foreground @[22rem]:max-w-[9rem] @[28rem]:max-w-[13rem]",
+		"h-7 max-w-[6rem] gap-1.5 rounded-full border border-transparent px-2 text-[12px] font-medium text-foreground hover:bg-accent/60 data-[state=open]:bg-accent/60 data-[state=open]:text-foreground @[22rem]:max-w-[9.5rem] @[28rem]:max-w-[14rem]",
 	// 表单里的选择框与设置页下拉同源（SELECT_TRIGGER_CLASS）：无边框 + 底色。
 	field: `h-8 max-w-full gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${SELECT_TRIGGER_CLASS}`,
 };
 
 const REASONING_CLASS: Record<ModelSelectorTriggerVariant, string> = {
 	inline:
-		"hidden shrink-0 rounded bg-muted/70 px-1 text-[9px] leading-[14px] text-muted-foreground @[28rem]:inline",
+		"hidden h-[18px] shrink-0 items-center justify-center rounded-full border border-border/70 bg-accent/80 px-1.5 text-[11px] font-medium leading-none text-foreground @[28rem]:inline-flex",
 	field: "shrink-0 text-muted-foreground",
 };
 
@@ -38,11 +38,12 @@ export const ModelSelectorTrigger = forwardRef<HTMLButtonElement, ModelSelectorT
 		{ label, icon, reasoningLabel, variant = "inline", className, title, ...props },
 		ref,
 	) {
+		const resolvedTitle = title ?? (reasoningLabel ? `${label} · ${reasoningLabel}` : label);
 		return (
 			<button
 				ref={ref}
 				type="button"
-				title={title ?? label}
+				title={resolvedTitle}
 				className={cn(
 					"flex min-w-0 items-center transition-colors focus:outline-none focus-visible:outline-none",
 					VARIANT_CLASS[variant],
@@ -50,12 +51,19 @@ export const ModelSelectorTrigger = forwardRef<HTMLButtonElement, ModelSelectorT
 				)}
 				{...props}
 			>
-				<ProviderIcon symbol={icon} className={variant === "field" ? "h-3.5 w-3.5 shrink-0" : "h-3 w-3 shrink-0"} />
+				<ProviderIcon symbol={icon} className="h-3.5 w-3.5 shrink-0" />
 				<span className="min-w-0 flex-1 truncate text-left">{label}</span>
-				{reasoningLabel ? <span className={REASONING_CLASS[variant]}>{reasoningLabel}</span> : null}
+				{reasoningLabel ? (
+					<span data-slot="model-selector-reasoning-badge" className={REASONING_CLASS[variant]}>
+						{reasoningLabel}
+					</span>
+				) : null}
 				<span
 					aria-hidden="true"
-					className={cn("icon-[solar--alt-arrow-down-linear] shrink-0", variant === "field" ? "h-3 w-3" : "h-2.5 w-2.5")}
+					className={cn(
+						"icon-[solar--alt-arrow-down-linear] h-3 w-3 shrink-0",
+						variant === "inline" ? "text-muted-foreground" : undefined,
+					)}
 				/>
 			</button>
 		);

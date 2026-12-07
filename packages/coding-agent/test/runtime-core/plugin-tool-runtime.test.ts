@@ -79,6 +79,32 @@ describe("CodingAgentPluginToolRuntime", () => {
 		expect(surface.availableTools.has("other")).toBe(false);
 	});
 
+	it("projects idle active tool names using the same scope, collision, and policy precedence as compose()", () => {
+		const config: AgentPluginRuntimeConfig = {
+			toolContributions: [
+				pluginTool("image-gen", "generate_image", { scope_use: ["project", "conversation"] }),
+				pluginTool("plugin-a", "hidden", { scope_use: ["batch"] }),
+				pluginTool("plugin-a", "mcp_same", { scope_use: ["batch"] }),
+			],
+			toolPolicyContributions: [{ pluginId: "plugin-a", allow: ["hidden"], deny: ["denied"] }],
+		};
+		const runtime = new CodingAgentPluginToolRuntime({
+			readAgentPlugins: () => config,
+			invokeTool: async () => ({ value: "ok", effects: [] }),
+			runOrchestrator: createOrchestrator(() => config),
+			resolveActivation: () => ({ mode: "scope", scenario: "project" }),
+			shouldPreserveBaseTool: (name) => name === "mcp_same",
+		});
+
+		const projected = runtime.projectActiveToolNames({
+			baseToolNames: ["read", "mcp_same", "denied"],
+			availableToolNames: new Set(["read", "mcp_same", "denied"]),
+			activation: { mode: "scope", scenario: "project", capabilities: new Set() },
+		});
+
+		expect(projected).toEqual(["read", "mcp_same", "generate_image", "hidden"]);
+	});
+
 	it("keeps Turn-bound plugin tools stable while a new config is published", () => {
 		let config: AgentPluginRuntimeConfig = { toolContributions: [pluginTool("plugin", "before")] };
 		const runtime = new CodingAgentPluginToolRuntime({

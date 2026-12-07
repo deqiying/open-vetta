@@ -111,6 +111,11 @@ export class CodingAgentPluginRunOrchestrator implements ContinuationPolicy {
 		return this.activeTurn ? [...this.activeTurn.lastActiveToolNames] : undefined;
 	}
 
+	/** 空闲态插件配置更新后清掉上一已完成 Turn 残留的工具名快照，避免遮蔽最新插件工具。 */
+	invalidateIdleActiveToolNames(): void {
+		this.activeTurn = undefined;
+	}
+
 	bindForTurn(context: RuntimeSnapshotAcquireContext): CodingAgentPluginRunOrchestrator {
 		context.signal.throwIfAborted();
 		this.admittedAgentPlugins.set(context.operationId, this.options.readAgentPlugins());

@@ -211,6 +211,18 @@ async function initializeSession<TOwnershipBinding>(
 			selectAgentPlugins(plugins, agentConfiguration.readAdmitted().plugins),
 		);
 		let attachedTurnCapabilityAssembly: CodingAgentTurnCapabilitySessionAssembly | undefined;
+		let readCurrentActiveToolNames: (() => readonly string[]) | undefined;
+		let lastReportedActiveToolNames: string | undefined;
+		const reportActiveToolNames = async (activeToolNames: readonly string[]): Promise<void> => {
+			const fingerprint = [...activeToolNames].sort().join("\0");
+			if (fingerprint === lastReportedActiveToolNames) return;
+			lastReportedActiveToolNames = fingerprint;
+			await resourceContext.reportObservation({
+				type: "active_tools_update",
+				source: "agent",
+				activeToolNames: [...activeToolNames],
+			});
+		};
 		const pluginConfigurationRuntime = new CodingAgentPluginConfigurationRuntime({
 			configurationState,
 			source: pluginRuntime,
@@ -221,6 +233,16 @@ async function initializeSession<TOwnershipBinding>(
 					throw new Error("Coding Agent Plugin configuration runtime is not attached to Turn capabilities");
 				}
 				await attachedTurnCapabilityAssembly.reconfigureAgentPluginSkills(agentPlugins);
+			},
+			onApplied: async (phase) => {
+				if (phase !== "idle-apply") return;
+				attachedTurnCapabilityAssembly?.invalidateIdlePluginActiveToolNames();
+				if (!readCurrentActiveToolNames) return;
+				try {
+					await reportActiveToolNames(readCurrentActiveToolNames());
+				} catch {
+					// Session observation delivery is non-critical and cannot fail idle plugin reconfiguration.
+				}
 			},
 		});
 		const resourceLifecycleAssembly = createCodingAgentSessionResourceLifecycle({
@@ -277,7 +299,6 @@ async function initializeSession<TOwnershipBinding>(
 			rollback: () => resourceLifecycleAssembly.disposeHookSession(),
 		});
 		const createPromptRuntimeSources = profile.createPromptRuntimeSources;
-		let lastReportedActiveToolNames: string | undefined;
 		const turnCapabilityAssembly = await timeline.measure("turn-capabilities", () =>
 			createCodingAgentTurnCapabilitySessionAssembly({
 				agentConfiguration,
@@ -354,16 +375,7 @@ async function initializeSession<TOwnershipBinding>(
 				extensionToolRuntime: options.extensionToolRuntime,
 				initializationTimeline: timeline,
 				imageSettingsSnapshots: options.imageSettingsSnapshots,
-				reportActiveToolNames: async (activeToolNames) => {
-					const fingerprint = [...activeToolNames].sort().join("\0");
-					if (fingerprint === lastReportedActiveToolNames) return;
-					lastReportedActiveToolNames = fingerprint;
-					await resourceContext.reportObservation({
-						type: "active_tools_update",
-						source: "agent",
-						activeToolNames: [...activeToolNames],
-					});
-				},
+				reportActiveToolNames,
 			}),
 		);
 		attachedTurnCapabilityAssembly = turnCapabilityAssembly;
@@ -424,6 +436,7 @@ async function initializeSession<TOwnershipBinding>(
 						turnCapabilityAssembly.previewInitialSystemPrompt(binding.acquirePreviewSnapshot),
 					);
 					const resources = preparedResources.activate(binding);
+					readCurrentActiveToolNames = () => resources.stateSource.read().activeToolNames;
 					rollback.commit();
 					activated = true;
 					timeline.finish("completed");
