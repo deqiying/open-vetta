@@ -24,32 +24,59 @@ const BACKGROUND_HANDOFF_RE =
 
 export function resolveBashOutputState({
 	result,
+	streamingOutput,
 	status,
 	runInBackground = false,
 	backgroundTask,
 }: {
 	readonly result: string | undefined;
+	readonly streamingOutput?: string | undefined;
 	readonly status: ToolStatus;
 	readonly runInBackground?: boolean;
 	readonly backgroundTask?: BgTask;
 }): {
 	readonly displayResult: string | undefined;
+	readonly liveStreamingOutput: string | undefined;
 	readonly showBackgroundStatus: boolean;
 	readonly backgroundTail: string | undefined;
 } {
-	if (status === "pending" || !backgroundTask) {
-		return { displayResult: result, showBackgroundStatus: false, backgroundTail: undefined };
+	if (status === "pending") {
+		const liveStreamingOutput = streamingOutput?.length
+			? streamingOutput
+			: backgroundTask?.tail?.trim()
+				? backgroundTask.tail
+				: undefined;
+		return {
+			displayResult: undefined,
+			liveStreamingOutput,
+			showBackgroundStatus: false,
+			backgroundTail: undefined,
+		};
+	}
+	if (!backgroundTask) {
+		return {
+			displayResult: result,
+			liveStreamingOutput: undefined,
+			showBackgroundStatus: false,
+			backgroundTail: undefined,
+		};
 	}
 	const isHandoff = Boolean(result && BACKGROUND_HANDOFF_RE.test(result));
 	const isActualBackgroundTask = backgroundTask.status === "running" || runInBackground || isHandoff;
 	if (!isActualBackgroundTask) {
 		// 同步等待期内已完成的普通命令，其完整输出已在 `result` 中，不再重复渲染后台任务尾日志与状态条。
-		return { displayResult: result, showBackgroundStatus: false, backgroundTail: undefined };
+		return {
+			displayResult: result,
+			liveStreamingOutput: undefined,
+			showBackgroundStatus: false,
+			backgroundTail: undefined,
+		};
 	}
 	if (backgroundTask.status === "running") {
 		// 真正运行中的后台任务：只保留实时滚底尾日志与运行状态条，避免与给模型的交接文案上下双框堆叠。
 		return {
 			displayResult: undefined,
+			liveStreamingOutput: undefined,
 			showBackgroundStatus: true,
 			backgroundTail: backgroundTask.tail?.trim() ? backgroundTask.tail : undefined,
 		};
@@ -58,6 +85,7 @@ export function resolveBashOutputState({
 	const mergedResult = backgroundTask.tail?.trim() ? backgroundTask.tail : result;
 	return {
 		displayResult: mergedResult,
+		liveStreamingOutput: undefined,
 		showBackgroundStatus: true,
 		backgroundTail: undefined,
 	};
@@ -108,6 +136,7 @@ function BackgroundTaskTail({ task, tail }: { task: BgTask; tail?: string }): JS
 export function BashTerminalCard({
 	command,
 	result,
+	streamingOutput,
 	status,
 	isError,
 	startedAt,
@@ -118,6 +147,7 @@ export function BashTerminalCard({
 }: {
 	command: string;
 	result: string | undefined;
+	streamingOutput?: string | undefined;
 	status: ToolStatus;
 	isError: boolean | undefined;
 	startedAt: number | undefined;
@@ -128,12 +158,14 @@ export function BashTerminalCard({
 }): JSX.Element {
 	const { t } = useTranslation("chat");
 	const { autoCollapseLongCommandOutput } = useAtomValue(chatDisplayPreferencesAtom);
-	const outputState = resolveBashOutputState({ result, status, runInBackground, backgroundTask });
+	const outputState = resolveBashOutputState({ result, streamingOutput, status, runInBackground, backgroundTask });
+	const copyableOutput = outputState.liveStreamingOutput ?? outputState.displayResult;
 
 	return (
 		<BashTerminal.Root
 			command={command}
 			result={outputState.displayResult}
+			streamingOutput={outputState.liveStreamingOutput}
 			status={status}
 			isError={isError}
 			startedAt={startedAt}
@@ -151,6 +183,7 @@ export function BashTerminalCard({
 				meta: "meta",
 				outputTitle: t("bashTerminalCard.outputTitle"),
 				outputErrorBadge: t("bashTerminalCard.outputErrorBadge"),
+				outputLiveBadge: t("bashTerminalCard.outputLiveBadge"),
 				linesCount: (count) => t("bashTerminalCard.linesCount", { count }),
 				expandCommand: (count) => t("bashTerminalCard.expandCommand", { count }),
 				collapseCommand: t("bashTerminalCard.collapseCommand"),
@@ -174,11 +207,11 @@ export function BashTerminalCard({
 				</BashTerminal.Header>
 				<BashTerminal.Command />
 				<BashTerminal.Result>
-					{outputState.displayResult ? (
+					{copyableOutput ? (
 						<BashTerminal.CopyAction>
 							<CopyIconButton
 								showLabel
-								getText={() => outputState.displayResult ?? ""}
+								getText={() => copyableOutput}
 								label={t("bashTerminalCard.copyOutput")}
 							/>
 						</BashTerminal.CopyAction>

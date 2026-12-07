@@ -23,10 +23,12 @@ export type { AssistantFoldData, BlockSegment } from "./messageBlockModel";
 const ToolCallGroup = memo(function ToolCallGroup({
 	blocks,
 	liveThinkingId,
+	liveToolCallId,
 	exportMode = false,
 }: {
 	blocks: GroupBlock[];
 	liveThinkingId?: string | null;
+	liveToolCallId?: string | null;
 	exportMode?: boolean;
 }) {
 	const { t } = useTranslation("chat");
@@ -63,7 +65,11 @@ const ToolCallGroup = memo(function ToolCallGroup({
 					exportMode={exportMode}
 				>
 					{block.type === "tool_call" ? (
-						<ToolCallBlockView block={block} exportMode={exportMode} />
+						<ToolCallBlockView
+							block={block}
+							exportMode={exportMode}
+							defaultExpanded={!exportMode && liveToolCallId === block.toolCallId}
+						/>
 					) : liveThinkingId === block.id ? (
 						<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
 					) : (
@@ -100,6 +106,8 @@ interface SegmentRendererProps {
 	isStreamingTail?: boolean;
 	/** 仍在追加的 thinking block id：就地换成实时滚动卡片。 */
 	liveThinkingId?: string | null;
+	/** 正在调用的最后一个工具 id：默认展开，完成后自动折叠。 */
+	liveToolCallId?: string | null;
 	animateIn?: boolean;
 	exportMode?: boolean;
 }
@@ -121,6 +129,7 @@ function areSegmentRendererPropsEqual(previous: SegmentRendererProps, next: Segm
 	return (
 		previous.isStreamingTail === next.isStreamingTail &&
 		previous.liveThinkingId === next.liveThinkingId &&
+		previous.liveToolCallId === next.liveToolCallId &&
 		previous.animateIn === next.animateIn &&
 		previous.exportMode === next.exportMode &&
 		previous.presentation === next.presentation &&
@@ -135,12 +144,20 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 	onTeamMemberOpen,
 	isStreamingTail = false,
 	liveThinkingId,
+	liveToolCallId,
 	animateIn = false,
 	exportMode = false,
 }: SegmentRendererProps) {
 	let content: JSX.Element | null;
 	if (segment.type === "tool_group") {
-		content = <ToolCallGroup blocks={segment.blocks} liveThinkingId={liveThinkingId} exportMode={exportMode} />;
+		content = (
+			<ToolCallGroup
+				blocks={segment.blocks}
+				liveThinkingId={liveThinkingId}
+				liveToolCallId={liveToolCallId}
+				exportMode={exportMode}
+			/>
+		);
 	} else if (segment.type === "progress_divider") {
 		content = <ProgressDivider block={segment.block} />;
 	} else {
@@ -157,18 +174,25 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 						<ThinkingBlockView text={segment.block.text} exportMode={exportMode} />
 					);
 				break;
-			case "tool_call":
+			case "tool_call": {
+				const defaultExpanded = !exportMode && liveToolCallId === segment.block.toolCallId;
 				content = presentation ? (
 					<ToolCallPresentation
 						block={segment.block}
 						presentation={presentation}
 						exportMode={exportMode}
+						defaultExpanded={defaultExpanded}
 						onTeamMemberOpen={onTeamMemberOpen}
 					/>
 				) : (
-					<ToolCallBlockView block={segment.block} exportMode={exportMode} />
+					<ToolCallBlockView
+						block={segment.block}
+						exportMode={exportMode}
+						defaultExpanded={defaultExpanded}
+					/>
 				);
 				break;
+			}
 			case "error":
 				content = <ErrorBlockView block={segment.block} exportMode={exportMode} />;
 				break;

@@ -104,6 +104,8 @@ export interface ToolCallBlock {
 	args: Record<string, unknown>;
 	status: "pending" | "success" | "error" | "cancelled";
 	result?: string;
+	/** 运行中由 `tool.update` 推送的实时增量输出，仅存在于运行期内存，与终态 `result` 严格隔离。 */
+	streamingOutput?: string;
 	imagePreview?: ToolImagePreview;
 	imagePreviews?: ToolImagePreview[];
 	audioPreviews?: ToolAudioPreview[];

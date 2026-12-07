@@ -51,7 +51,9 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 		Meta: ({ children }: { children: ReactNode }) => <span data-testid="group-meta">{children}</span>,
 		Chevron: () => null,
 		Content: ({ children }: { children: ReactNode }) => <>{children}</>,
-		RowRoot: ({ children }: { children: ReactNode }) => <>{children}</>,
+		RowRoot: ({ children, expanded }: { children: ReactNode; expanded?: boolean }) => (
+			<div data-row-expanded={String(Boolean(expanded))}>{children}</div>
+		),
 		RowFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowStatus: () => null,
@@ -521,6 +523,69 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByText("+3").className).toContain("text-emerald-400");
 		expect(screen.getByText("−1").className).toContain("text-destructive");
 		expect(screen.queryByText("+1")).toBeNull();
+	});
+
+	it("阶段内正在调用的最后一个工具默认展开，完成后自动折叠", () => {
+		const store = createStore();
+		const runningSegment = stage(
+			[
+				tool("read", { toolCallId: "done-1", status: "success", args: { path: "a.ts" } }),
+				tool("bash", {
+					toolCallId: "live-2",
+					status: "pending",
+					args: { command: "bun test" },
+					streamingOutput: "running...",
+				}),
+			],
+			{ closed: false, summary: "执行测试" },
+		);
+
+		const { container, rerender } = render(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={runningSegment}
+					isLiveActivity
+					isStreamingMessage
+					liveToolCallId="live-2"
+				/>
+			</Provider>,
+		);
+
+		// 正在调用的最后一个工具 live-2 的行默认展开，done-1 保持折叠。
+		const rows = Array.from(container.querySelectorAll("[data-row-expanded]"));
+		const doneRow = rows.find((row) => row.textContent?.includes("a.ts"));
+		const liveRow = rows.find((row) => row.textContent?.includes("bun test"));
+		expect(doneRow?.getAttribute("data-row-expanded")).toBe("false");
+		expect(liveRow?.getAttribute("data-row-expanded")).toBe("true");
+
+		// 工具执行完毕后 liveToolCallId 置空，该行自动折叠。
+		const finishedSegment = stage(
+			[
+				tool("read", { toolCallId: "done-1", status: "success", args: { path: "a.ts" } }),
+				tool("bash", {
+					toolCallId: "live-2",
+					status: "success",
+					args: { command: "bun test" },
+					result: "all passed",
+				}),
+			],
+			{ closed: false, summary: "执行测试" },
+		);
+		rerender(
+			<Provider store={store}>
+				<WorkSegmentRenderer
+					segment={finishedSegment}
+					isLiveActivity
+					isStreamingMessage
+					liveToolCallId={null}
+				/>
+			</Provider>,
+		);
+
+		const finishedLiveRow = Array.from(container.querySelectorAll("[data-row-expanded]")).find((row) =>
+			row.textContent?.includes("bun test"),
+		);
+		expect(finishedLiveRow?.getAttribute("data-row-expanded")).toBe("false");
 	});
 });
 

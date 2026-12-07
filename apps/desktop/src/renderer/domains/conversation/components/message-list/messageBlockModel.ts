@@ -34,6 +34,22 @@ export function selectLiveThinkingId(blocks: readonly ContentBlock[], isStreamin
 	return last.id;
 }
 
+/**
+ * 正在调用的最后一个工具：消息流式进行中，倒序找到最后一个 `status === "pending"`
+ * 且非 display-only `progress` 的工具调用。该工具默认展开以便观察实时流式输出，
+ * 完成后或有更新的工具开始调用时自动折叠。
+ */
+export function selectLiveToolCallId(blocks: readonly ContentBlock[], isStreaming: boolean): string | null {
+	if (!isStreaming) return null;
+	for (let index = blocks.length - 1; index >= 0; index--) {
+		const block = blocks[index];
+		if (block.type === "tool_call" && block.toolName !== PROGRESS_TOOL_NAME && block.status === "pending") {
+			return block.toolCallId;
+		}
+	}
+	return null;
+}
+
 function blockKey(block: ContentBlock): string {
 	switch (block.type) {
 		case "tool_call":

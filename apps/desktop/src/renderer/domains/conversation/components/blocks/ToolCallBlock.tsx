@@ -1,6 +1,6 @@
 import type { ToolCallBlock } from "@shared/store/atoms";
 import { ToolCall } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
-import { Component, type ErrorInfo, type ReactNode, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PluginI18nBoundary } from "../../../plugins/runtime/plugin-i18n";
 import {
@@ -29,6 +29,7 @@ import { ToolPathTooltip } from "./tool-views/shared/ToolPathTooltip";
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
 	exportMode?: boolean;
+	defaultExpanded?: boolean;
 	/** Work 模式传 true：工具名走 i18n 语义别名。 */
 	aliased?: boolean;
 }
@@ -103,6 +104,7 @@ function ToolCallContent({
 			<BashTerminalCard
 				command={projection.shellCommand}
 				result={block.result}
+				streamingOutput={block.streamingOutput}
 				status={block.status}
 				isError={block.isError}
 				startedAt={block.startedAt}
@@ -259,11 +261,57 @@ function ToolSpecificContent({
 	if (block.toolName === "kb_filter_by_tags") return <KbFilterByTagsView block={block} />;
 	if (block.toolName === "kb_list_available_tags") return <KbListTagsView block={block} />;
 	if (block.toolName === "kb_write_page") return <KbWritePageView block={block} />;
+	if (block.status === "pending" && block.streamingOutput) {
+		return <StreamingToolOutput text={block.streamingOutput} />;
+	}
 	return projection.hasResult ? (
 		<pre className="max-h-[300px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-[1.5] text-muted-foreground/60">
 			{block.result}
 		</pre>
 	) : null;
+}
+
+function StreamingToolOutput({ text }: { text: string }) {
+	const { t } = useTranslation("chat");
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const pinnedToBottomRef = useRef(true);
+
+	useEffect(() => {
+		const container = scrollRef.current;
+		if (!container || !pinnedToBottomRef.current) return;
+		container.scrollTop = container.scrollHeight;
+	}, [text]);
+
+	return (
+		<div
+			className="min-w-0 overflow-hidden rounded-lg border border-border/40 bg-muted/20"
+			data-tool-streaming-output=""
+		>
+			<div className="flex items-center gap-2 border-b border-border/30 bg-muted/25 px-2.5 py-1">
+				<span className="text-[10.5px] font-medium text-muted-foreground/75">
+					{t("bashTerminalCard.outputTitle")}
+				</span>
+				<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+					<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/80" aria-hidden="true" />
+					{t("bashTerminalCard.outputLiveBadge")}
+				</span>
+			</div>
+			<div
+				ref={scrollRef}
+				onScroll={() => {
+					const container = scrollRef.current;
+					if (!container) return;
+					const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+					pinnedToBottomRef.current = distanceFromBottom <= 24;
+				}}
+				className="max-h-[240px] overflow-auto px-2.5 py-2"
+			>
+				<pre className="m-0 min-w-0 whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.5] text-foreground/75">
+					{text}
+				</pre>
+			</div>
+		</div>
+	);
 }
 
 function ToolErrorResult({ block }: { block: ToolCallBlock }) {
@@ -334,13 +382,14 @@ function EmbeddedToolCallDetails({
 export function ToolCallBlockViewHost({
 	block,
 	exportMode = false,
+	defaultExpanded = false,
 	aliased = false,
 }: ToolCallBlockProps): JSX.Element {
 	const projection = projectToolCallBlock(block, exportMode);
 	const label = useToolCallLabel(block, aliased);
 	const pluginSlot = useToolCallPluginSlot(block.toolName);
 	const backgroundTask = useToolCallBackgroundTask(block.toolCallId, projection.shellCommand);
-	const expansion = useToolCallExpansion(exportMode);
+	const expansion = useToolCallExpansion(exportMode, block.toolCallId, defaultExpanded);
 	const timing = useToolCallTiming(block);
 	const approvedPlan = approvedPlanOf(block, exportMode);
 

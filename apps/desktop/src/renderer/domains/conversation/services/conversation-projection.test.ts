@@ -1,6 +1,6 @@
 import type { AssistantMessage } from "@vetta/ai";
 import { describe, expect, it } from "vitest";
-import { projectConversationAgentMessage } from "./conversation-projection";
+import { projectConversationAgentMessage, reduceConversationToolExecutionEvent } from "./conversation-projection";
 
 describe("projectConversationAgentMessage", () => {
 	it("projects persisted assistant content and execution metadata through the shared block model", () => {
@@ -57,6 +57,74 @@ describe("projectConversationAgentMessage", () => {
 			blocks: expect.arrayContaining([
 				expect.objectContaining({ type: "tool_call", toolCallId: "call-1", status: "error" }),
 			]),
+		});
+	});
+
+	it("updates Team tool streamingOutput on update events and clears it on end", () => {
+		const started = reduceConversationToolExecutionEvent(undefined, {
+			type: "conversation.tool-execution",
+			conversationId: "conv-1",
+			messageId: "msg-1",
+			turnId: "turn-1",
+			author: { kind: "agent", id: "member-1" },
+			sequence: 1,
+			timestamp: 100,
+			event: {
+				type: "start",
+				toolCallId: "call-stream",
+				toolName: "bash",
+				args: { command: "bun test" },
+				startedAt: 100,
+			},
+		});
+		const updated = reduceConversationToolExecutionEvent(started, {
+			type: "conversation.tool-execution",
+			conversationId: "conv-1",
+			messageId: "msg-1",
+			turnId: "turn-1",
+			author: { kind: "agent", id: "member-1" },
+			sequence: 2,
+			timestamp: 120,
+			event: {
+				type: "update",
+				toolCallId: "call-stream",
+				toolName: "bash",
+				partialResult: { content: [{ type: "text", text: "step 1\nstep 2" }] },
+			},
+		});
+		expect(updated.message.blocks[0]).toMatchObject({
+			type: "tool_call",
+			status: "pending",
+			streamingOutput: "step 1\nstep 2",
+		});
+		expect(
+			updated.message.blocks[0]?.type === "tool_call" ? updated.message.blocks[0].result : undefined,
+		).toBeUndefined();
+
+		const ended = reduceConversationToolExecutionEvent(updated, {
+			type: "conversation.tool-execution",
+			conversationId: "conv-1",
+			messageId: "msg-1",
+			turnId: "turn-1",
+			author: { kind: "agent", id: "member-1" },
+			sequence: 3,
+			timestamp: 180,
+			event: {
+				type: "end",
+				toolCallId: "call-stream",
+				toolName: "bash",
+				isError: false,
+				result: { content: [{ type: "text", text: "done" }] },
+				startedAt: 100,
+				durationMs: 80,
+				phases: [],
+			},
+		});
+		expect(ended.message.blocks[0]).toMatchObject({
+			type: "tool_call",
+			status: "success",
+			result: "done",
+			streamingOutput: undefined,
 		});
 	});
 });

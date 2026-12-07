@@ -951,4 +951,99 @@ describe("conversation feed", () => {
 			expect(rejoined.items.at(-1)?.kind).toBe("agent");
 		});
 	});
+
+	describe("tool.update streaming output", () => {
+		const toolStart = (toolCallId: string, toolName: string, command: string, timestamp: number): SessionEvent => ({
+			...base(timestamp),
+			channel: "runtime",
+			source: "tool",
+			type: "tool.start",
+			toolCallId,
+			toolName,
+			args: { command },
+			startedAt: timestamp,
+		});
+
+		const toolUpdate = (toolCallId: string, toolName: string, text: string, timestamp: number): SessionEvent => ({
+			...base(timestamp),
+			channel: "runtime",
+			source: "tool",
+			type: "tool.update",
+			toolCallId,
+			toolName,
+			partialResult: { content: [{ type: "text", text }] },
+		});
+
+		const toolEnd = (toolCallId: string, toolName: string, text: string, timestamp: number): SessionEvent => ({
+			...base(timestamp),
+			channel: "runtime",
+			source: "tool",
+			type: "tool.end",
+			toolCallId,
+			toolName,
+			isError: false,
+			result: { content: [{ type: "text", text }] },
+			startedAt: timestamp - 50,
+			durationMs: 50,
+			phases: [],
+		});
+
+		it("updates streamingOutput while pending without touching result, and clears it on tool.end", () => {
+			const running = reduce(
+				freshFeed(),
+				events(
+					turnStarted("t1", 10),
+					toolStart("c1", "bash", "bun test", 11),
+					toolUpdate("c1", "bash", "running test 1...", 12),
+					toolUpdate("c1", "bash", "running test 1...\npassed 1", 13),
+				),
+			);
+			const runningAgent = running.items.at(-1);
+			expect(runningAgent?.kind).toBe("agent");
+			if (runningAgent?.kind !== "agent") return;
+			expect(runningAgent.blocks[0]).toMatchObject({
+				type: "tool_call",
+				toolCallId: "c1",
+				status: "pending",
+				streamingOutput: "running test 1...\npassed 1",
+			});
+			expect(
+				runningAgent.blocks[0]?.type === "tool_call" ? runningAgent.blocks[0].result : undefined,
+			).toBeUndefined();
+
+			const finished = reduce(running, events(toolEnd("c1", "bash", "all 5 tests passed", 20)));
+			const finishedAgent = finished.items.at(-1);
+			expect(finishedAgent?.kind).toBe("agent");
+			if (finishedAgent?.kind !== "agent") return;
+			expect(finishedAgent.blocks[0]).toMatchObject({
+				type: "tool_call",
+				toolCallId: "c1",
+				status: "success",
+				result: "all 5 tests passed",
+				streamingOutput: undefined,
+			});
+		});
+
+		it("preserves received streamingOutput when the running turn is cancelled before tool.end", () => {
+			const cancelled = reduce(
+				freshFeed(),
+				events(
+					turnStarted("t1", 10),
+					toolStart("c2", "bash", "long-cmd", 11),
+					toolUpdate("c2", "bash", "partial log before cancel", 12),
+					turnEnded("conversation.turn.cancelled", "t1", 15),
+				),
+			);
+			const agent = cancelled.items.at(-1);
+			expect(agent?.kind).toBe("agent");
+			if (agent?.kind !== "agent") return;
+			expect(agent.blocks[0]).toMatchObject({
+				type: "tool_call",
+				toolCallId: "c2",
+				status: "cancelled",
+				result: "partial log before cancel",
+				streamingOutput: undefined,
+			});
+		});
+	});
 });

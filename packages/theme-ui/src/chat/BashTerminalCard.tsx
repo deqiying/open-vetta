@@ -18,6 +18,7 @@ export interface BashTerminalLabels {
 	readonly meta: string;
 	readonly outputTitle?: string;
 	readonly outputErrorBadge?: string;
+	readonly outputLiveBadge?: string;
 	readonly linesCount?: (count: number) => string;
 	readonly expandCommand?: (count: number) => string;
 	readonly collapseCommand?: string;
@@ -37,6 +38,7 @@ const OUTPUT_ERROR_TAIL_LINES = 4;
 interface BashTerminalContextValue {
 	readonly command: string;
 	readonly result?: string;
+	readonly streamingOutput?: string;
 	readonly status: BashTerminalStatus;
 	readonly isError?: boolean;
 	readonly startedAt?: number;
@@ -194,24 +196,72 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 		isError,
 		labels,
 		result,
+		streamingOutput,
 		status,
 	} = useBashTerminalContext("BashTerminal.Result");
+	const isStreaming = status === "pending" && Boolean(streamingOutput);
 	const failed = status === "error" || isError === true;
-	const lines = result ? splitLines(result) : [];
+	const activeOutput = isStreaming ? streamingOutput : status === "pending" ? undefined : result;
+	const lines = activeOutput ? splitLines(activeOutput) : [];
 	const lineCount = lines.length;
 	const isLong = Boolean(
-		result && (lineCount > OUTPUT_COLLAPSE_LINE_LIMIT || result.length > OUTPUT_COLLAPSE_CHAR_LIMIT),
+		!isStreaming &&
+			result &&
+			(lineCount > OUTPUT_COLLAPSE_LINE_LIMIT || result.length > OUTPUT_COLLAPSE_CHAR_LIMIT),
 	);
-	const [expanded, setExpanded] = useState(!autoCollapseLongOutput || !isLong);
+	const [userToggledExpanded, setUserToggledExpanded] = useState<boolean | null>(null);
+	const liveScrollRef = useRef<HTMLDivElement>(null);
+	const pinnedToBottomRef = useRef(true);
 
 	useEffect(() => {
-		if (!autoCollapseLongOutput) setExpanded(true);
+		if (!autoCollapseLongOutput) setUserToggledExpanded(null);
 	}, [autoCollapseLongOutput]);
 
-	if (status === "pending" || !result) return null;
+	useEffect(() => {
+		if (!isStreaming) {
+			pinnedToBottomRef.current = true;
+			return;
+		}
+		const container = liveScrollRef.current;
+		if (!container || !pinnedToBottomRef.current) return;
+		container.scrollTop = container.scrollHeight;
+	}, [isStreaming, streamingOutput]);
+
+	if (!activeOutput) return null;
 
 	const outputTitle = labels.outputTitle ?? "Output";
 	const linesLabel = labels.linesCount ? labels.linesCount(lineCount) : `${lineCount} lines`;
+
+	if (isStreaming) {
+		const liveBadge = labels.outputLiveBadge ?? "Live";
+		return (
+			<div className="border-t border-border/40" data-bash-streaming-output="">
+				<div className="flex items-center gap-2 bg-muted/20 px-3 py-1">
+					<span className="text-[11px] font-medium text-muted-foreground/75">{outputTitle}</span>
+					<span className="text-[11px] tabular-nums text-muted-foreground/50">· {linesLabel}</span>
+					<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+						<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/80" aria-hidden="true" />
+						{liveBadge}
+					</span>
+					{children ? <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div> : null}
+				</div>
+				<div
+					ref={liveScrollRef}
+					onScroll={() => {
+						const container = liveScrollRef.current;
+						if (!container) return;
+						const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+						pinnedToBottomRef.current = distanceFromBottom <= 24;
+					}}
+					className="max-h-[240px] overflow-auto border-t border-border/30 px-3 py-2 font-mono text-[12px] leading-[1.55]"
+				>
+					<pre className="m-0 min-w-0 whitespace-pre-wrap break-words text-foreground/75">{activeOutput}</pre>
+				</div>
+			</div>
+		);
+	}
+
+	const expanded = !autoCollapseLongOutput ? true : (userToggledExpanded ?? !isLong);
 	const expandFullLabel = labels.expandOutput
 		? labels.expandOutput(lineCount)
 		: `Show full output (${lineCount} lines)`;
@@ -219,7 +269,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 	const showFull = !isLong || expanded;
 
 	const previewText = (() => {
-		if (showFull) return result;
+		if (showFull) return activeOutput;
 		if (failed) {
 			const tail = lines.slice(-OUTPUT_ERROR_TAIL_LINES).join("\n");
 			return lineCount > OUTPUT_ERROR_TAIL_LINES ? `…\n${tail}` : tail;
@@ -227,7 +277,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 		if (lineCount > OUTPUT_PREVIEW_LINES) {
 			return `${lines.slice(0, OUTPUT_PREVIEW_LINES).join("\n")}\n…`;
 		}
-		return `${result.slice(0, OUTPUT_COLLAPSE_CHAR_LIMIT)}…`;
+		return `${activeOutput.slice(0, OUTPUT_COLLAPSE_CHAR_LIMIT)}…`;
 	})();
 
 	return (
@@ -249,7 +299,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 							failed ? "text-destructive/85" : "text-foreground/75"
 						}`}
 					>
-						{result}
+						{activeOutput}
 					</pre>
 				</div>
 			) : (
@@ -267,7 +317,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 				<div className="flex justify-center border-t border-border/30 bg-muted/15 px-2 py-0.5">
 					<button
 						type="button"
-						onClick={() => setExpanded((value) => !value)}
+						onClick={() => setUserToggledExpanded(!expanded)}
 						aria-expanded={expanded}
 						className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
 					>

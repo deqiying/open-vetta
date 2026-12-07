@@ -19,7 +19,13 @@ export function settlePendingToolCalls(
 		...message,
 		blocks: message.blocks.map((block) =>
 			block.type === "tool_call" && block.status === "pending"
-				? { ...block, status, currentPhase: undefined }
+				? {
+						...block,
+						status,
+						result: block.result ?? block.streamingOutput,
+						streamingOutput: undefined,
+						currentPhase: undefined,
+					}
 				: block,
 		),
 	};

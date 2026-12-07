@@ -8,6 +8,7 @@ interface ToolCallPresentationProps {
 	readonly block: ToolCallBlock;
 	readonly presentation?: ChatToolCallPresentationViewModel;
 	readonly exportMode?: boolean;
+	readonly defaultExpanded?: boolean;
 	readonly aliased?: boolean;
 	readonly onTeamMemberOpen?: (memberId: string) => void;
 }
@@ -21,12 +22,18 @@ export const ToolCallPresentation = memo(function ToolCallPresentation({
 	block,
 	presentation,
 	exportMode = false,
+	defaultExpanded = false,
 	aliased = false,
 	onTeamMemberOpen,
 }: ToolCallPresentationProps): JSX.Element {
 	return (
 		<div className="min-w-0 w-full">
-			<ToolCallBlockView block={block} exportMode={exportMode} aliased={aliased} />
+			<ToolCallBlockView
+				block={block}
+				exportMode={exportMode}
+				defaultExpanded={defaultExpanded}
+				aliased={aliased}
+			/>
 			{presentation && presentation.activities.length > 0 ? (
 				<div className="mt-2 flex min-w-0 flex-col gap-2">
 					{presentation.activities.map((activity) => (

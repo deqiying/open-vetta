@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createStore, Provider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ vi.mock("react-i18next", () => ({
 				"bashTerminalCard.executing": "正在执行…",
 				"bashTerminalCard.outputTitle": "输出",
 				"bashTerminalCard.outputErrorBadge": "错误",
+				"bashTerminalCard.outputLiveBadge": "实时",
 				"bashTerminalCard.collapseCommand": "收起命令",
 				"bashTerminalCard.collapseOutput": "收起输出",
 				"bashTerminalCard.expand": "展开",
@@ -236,8 +237,155 @@ describe("BashTerminalCard 双复制按钮与防刷屏折叠", () => {
 		});
 		expect(runningState).toEqual({
 			displayResult: undefined,
+			liveStreamingOutput: undefined,
 			showBackgroundStatus: true,
 			backgroundTail: "compiling...",
 		});
+	});
+
+	it("执行中的命令在收到 streamingOutput 后实时展示输出与复制按钮，并在完成后无缝切换为终态折叠视图", async () => {
+		const store = createStore();
+		const { rerender } = render(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput={undefined}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		// 尚无增量输出时，仅显示执行状态条，不出现空输出区。
+		expect(screen.getByText("正在执行…")).toBeTruthy();
+		expect(screen.queryByText("实时")).toBeNull();
+
+		// 收到实时输出后：展示实时输出、行数、实时徽章与复制按钮，并继续保留「正在执行…」。
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput={"compiling...\nrunning suite 1"}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.getByText("实时")).toBeTruthy();
+		expect(screen.getByText(/running suite 1/)).toBeTruthy();
+		expect(screen.getByText("正在执行…")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /展开全部输出/ })).toBeNull();
+
+		await userEvent.click(screen.getByRole("button", { name: "复制输出" }));
+		expect(writeText).toHaveBeenLastCalledWith("compiling...\nrunning suite 1");
+
+		// 命令完成并带长输出：无缝切换为终态单输出区，并自动折叠（底部唯一展开按钮）。
+		const finalLongOutput = Array.from({ length: 12 }, (_, index) => `done-${index + 1}`).join("\n");
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={finalLongOutput}
+					streamingOutput={undefined}
+					status="success"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={850}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		expect(screen.queryByText("实时")).toBeNull();
+		expect(screen.queryByText("正在执行…")).toBeNull();
+		expect(screen.queryByText(/done-12/)).toBeNull();
+		expect(screen.getAllByRole("button", { name: "展开全部输出（共 12 行）" })).toHaveLength(1);
+	});
+
+	it("流式输出默认自动滚底；用户向上滚动后暂停强制滚底，滚回底部后恢复跟随", () => {
+		const store = createStore();
+		const { container, rerender } = render(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput="line 1"
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		const scrollBox = container.querySelector("[data-bash-streaming-output] .overflow-auto") as HTMLDivElement;
+		expect(scrollBox).toBeTruthy();
+		Object.defineProperty(scrollBox, "scrollHeight", { configurable: true, get: () => 500 });
+		Object.defineProperty(scrollBox, "clientHeight", { configurable: true, get: () => 200 });
+
+		// 初始贴底态：新输出到来自动滚到底部 (500)。
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput={"line 1\nline 2"}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+		expect(scrollBox.scrollTop).toBe(500);
+
+		// 用户手动上滚至顶部 (distanceFromBottom = 300 > 24)，新输出到达时不再强行拉底。
+		scrollBox.scrollTop = 0;
+		fireEvent.scroll(scrollBox);
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput={"line 1\nline 2\nline 3"}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+		expect(scrollBox.scrollTop).toBe(0);
+
+		// 用户滚回距底部 <= 24px 区域后恢复自动滚底。
+		scrollBox.scrollTop = 285;
+		fireEvent.scroll(scrollBox);
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run test"
+					result={undefined}
+					streamingOutput={"line 1\nline 2\nline 3\nline 4"}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+		expect(scrollBox.scrollTop).toBe(500);
 	});
 });

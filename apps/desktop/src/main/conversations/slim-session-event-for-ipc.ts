@@ -42,7 +42,38 @@ export function slimAssistantEventForIpc<T extends AssistantMessageEvent>(event:
 	return event;
 }
 
+const MAX_TOOL_UPDATE_TEXT_CHARS = 16_384;
+
+function extractToolUpdateText(partialResult: unknown): string | null {
+	if (typeof partialResult === "string") return partialResult;
+	if (!partialResult || typeof partialResult !== "object") return null;
+	const content = (partialResult as { content?: unknown }).content;
+	if (!Array.isArray(content)) return null;
+	const parts: string[] = [];
+	for (const item of content) {
+		if (item && typeof item === "object" && (item as { type?: unknown }).type === "text") {
+			const text = (item as { text?: unknown }).text;
+			if (typeof text === "string") parts.push(text);
+		}
+	}
+	return parts.join("\n");
+}
+
+function slimToolUpdatePartial(partialResult: unknown): unknown {
+	const text = extractToolUpdateText(partialResult);
+	if (text === null) return partialResult;
+	const truncated =
+		text.length > MAX_TOOL_UPDATE_TEXT_CHARS ? text.slice(text.length - MAX_TOOL_UPDATE_TEXT_CHARS) : text;
+	if (typeof partialResult === "string") return truncated;
+	return { content: [{ type: "text", text: truncated }] };
+}
+
 export function slimSessionEventForIpc(event: SessionEvent): SessionEvent {
-	if (event.channel !== "assistant") return event;
-	return slimAssistantEventForIpc(event);
+	if (event.channel === "assistant") return slimAssistantEventForIpc(event);
+	if (event.type === "tool.update") {
+		const slimPartial = slimToolUpdatePartial(event.partialResult);
+		if (slimPartial === event.partialResult) return event;
+		return { ...event, partialResult: slimPartial };
+	}
+	return event;
 }

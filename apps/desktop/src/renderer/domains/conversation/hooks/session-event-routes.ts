@@ -24,6 +24,7 @@ const RUNTIME_EVENT_ROUTES = {
 	"conversation.message.appended": "conversation-feed",
 	"model.request.started": "conversation-feed",
 	"tool.start": "conversation-feed",
+	"tool.update": "conversation-feed",
 	"tool.phase": "conversation-feed",
 	"tool.end": "conversation-feed",
 	error: "conversation-feed",
@@ -40,8 +41,6 @@ const RUNTIME_EVENT_ROUTES = {
 	"session.lifecycle": "ignored",
 	// The durable path is adopted from session.create and history, not from this notice.
 	"session.path_changed": "ignored",
-	// Partial tool results are not rendered; tool.end carries the complete result.
-	"tool.update": "ignored",
 } as const satisfies Record<RuntimeSessionEventType, SessionEventRoute>;
 
 export function routeSessionEvent(event: SessionEvent): SessionEventRoute {

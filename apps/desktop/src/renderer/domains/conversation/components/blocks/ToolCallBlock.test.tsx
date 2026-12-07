@@ -152,4 +152,59 @@ describe("ToolCallBlockView file path display and absolute path tooltip", () => 
 
 		expect(screen.queryByText("+2")).toBeNull();
 	});
+
+	it("非 bash 工具运行中按 defaultExpanded 默认展开实时流式输出，完成后随 defaultExpanded=false 自动折叠", () => {
+		const store = createStore();
+		const feed = createConversationFeed({
+			key: "session-stream",
+			items: atom([]),
+			workspace: { id: "E:\\workspace", cwd: "E:\\workspace", runtimeIds: [] },
+		});
+		const { rerender } = render(
+			<Provider store={store}>
+				<ConversationFeedContext.Provider value={feed}>
+					<ToolCallBlockView
+						block={{
+							type: "tool_call",
+							toolCallId: "mcp-stream-1",
+							toolName: "mcp_ci_run_build",
+							args: { target: "desktop" },
+							status: "pending",
+							startedAt: 1_700_000_000_000,
+							streamingOutput: "step 1: bundle\nstep 2: sign",
+						}}
+						defaultExpanded
+						aliased
+					/>
+				</ConversationFeedContext.Provider>
+			</Provider>,
+		);
+
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByText(/step 2: sign/)).toBeTruthy();
+
+		// 工具结束后，defaultExpanded 切回 false，卡片自动折叠。
+		rerender(
+			<Provider store={store}>
+				<ConversationFeedContext.Provider value={feed}>
+					<ToolCallBlockView
+						block={{
+							type: "tool_call",
+							toolCallId: "mcp-stream-1",
+							toolName: "mcp_ci_run_build",
+							args: { target: "desktop" },
+							status: "success",
+							startedAt: 1_700_000_000_000,
+							durationMs: 900,
+							result: "build complete",
+						}}
+						defaultExpanded={false}
+						aliased
+					/>
+				</ConversationFeedContext.Provider>
+			</Provider>,
+		);
+
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
+	});
 });
