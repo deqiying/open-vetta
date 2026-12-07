@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it as baseIt, describe, expect } from "vitest";
 import { SshRemoteCommandError } from "./errors.js";
 import type { SshConnection } from "./ssh-connection.js";
-import { buildSshHelperForTests, createLoopbackSshConnection } from "./testing.js";
+import { buildSshHelperForTests, createLoopbackSshConnection, toLoopbackRemotePath } from "./testing.js";
 
 function createRemoteDirectory(): string {
 	return realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-")));
@@ -111,7 +111,7 @@ describe.each(modes)("SshConnection 的文件操作（回环 SSH，$name）", ({
 		// Creating a symlink on Windows requires Developer Mode or elevated rights.
 		let hasSymlink = true;
 		try {
-			symlinkSync(join(dir, "a.txt"), join(dir, "link.txt"));
+			symlinkSync("a.txt", join(dir, "link.txt"));
 		} catch (error) {
 			if (process.platform !== "win32" || !(error instanceof Error && "code" in error && error.code === "EPERM")) {
 				throw error;
@@ -119,8 +119,9 @@ describe.each(modes)("SshConnection 的文件操作（回环 SSH，$name）", ({
 			hasSymlink = false;
 		}
 		const connection = await connect();
+		const remoteDir = toLoopbackRemotePath(dir);
 
-		const entries = await connection.listDirectory(dir);
+		const entries = await connection.listDirectory(remoteDir);
 		const expectedEntries = [
 			["a.txt", "file"],
 			["src", "directory"],
@@ -129,19 +130,19 @@ describe.each(modes)("SshConnection 的文件操作（回环 SSH，$name）", ({
 		expect(entries.map((entry) => [entry.name, entry.kind]).sort()).toEqual(expectedEntries.sort());
 		expect(entries.find((entry) => entry.name === "a.txt")).toMatchObject({ sizeBytes: 5 });
 		if (hasSymlink) {
-			await expect(connection.stat(join(dir, "link.txt"))).resolves.toMatchObject({
+			await expect(connection.stat(`${remoteDir}/link.txt`)).resolves.toMatchObject({
 				name: "link.txt",
 				kind: "symlink",
 			});
 			await expect(
-				connection.stat(join(dir, "link.txt"), undefined, { followSymlinks: true }),
+				connection.stat(`${remoteDir}/link.txt`, undefined, { followSymlinks: true }),
 			).resolves.toMatchObject({
 				kind: "file",
 			});
 		}
-		const resolvedFile = hasSymlink ? join(dir, "link.txt") : join(dir, "a.txt");
-		await expect(connection.realPath(resolvedFile)).resolves.toBe(join(dir, "a.txt"));
-		await expect(connection.realPath(join(dir, "missing"))).resolves.toBe(join(dir, "missing"));
+		const resolvedFile = hasSymlink ? `${remoteDir}/link.txt` : `${remoteDir}/a.txt`;
+		await expect(connection.realPath(resolvedFile)).resolves.toBe(`${remoteDir}/a.txt`);
+		await expect(connection.realPath(`${remoteDir}/missing`)).resolves.toBe(`${remoteDir}/missing`);
 	});
 
 	it("读一个不存在的文件是「远端答复了没有」，不是传输故障", async () => {

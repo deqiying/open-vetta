@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createNodeResourceAccess } from "@vetta/runtime-node/host";
-import { createLoopbackSshConnection } from "@vetta/ssh-transport/testing";
+import { createLoopbackSshConnection, formatLoopbackProjectUri } from "@vetta/ssh-transport/testing";
 import { describe, expect, it } from "vitest";
 import { createProjectResourceAccess } from "./project-resource-access.js";
 
@@ -48,7 +48,7 @@ describe("路径运算认得远程项目的 URI", () => {
 	});
 
 	it("resolve 遇到后面的本机绝对路径时以它为准，与 path.resolve 同义", () => {
-		expect(paths.resolve("ssh://h1/srv/app", "/Users/me/.vetta/skills")).toBe("/Users/me/.vetta/skills");
+		expect(paths.resolve("ssh://h1/srv/app", "/Users/me/.vetta/skills")).toBe(resolve("/Users/me/.vetta/skills"));
 	});
 
 	it("本机路径原样沿用本机语义", () => {
@@ -63,14 +63,14 @@ describe("文件读取按路径归属分发（远端经回环 SSH）", () => {
 		mkdirSync(join(root, ".agents/skills/deploy"), { recursive: true });
 		writeFileSync(join(root, "AGENTS.md"), "# 远端项目规则\n");
 		writeFileSync(join(root, ".agents/skills/deploy/SKILL.md"), "---\nname: deploy\n---\n");
-		symlinkSync(join(root, "AGENTS.md"), join(root, "CLAUDE.md"));
+		symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));
 		return root;
 	}
 
 	it("读到远端项目自己的 AGENTS.md 与技能目录", async () => {
 		const root = createRemoteProject();
 		const { access, requestedHosts } = createAccess();
-		const uri = `ssh://build-01${root}`;
+		const uri = formatLoopbackProjectUri("build-01", root);
 
 		await expect(access.files.readText(`${uri}/AGENTS.md`)).resolves.toBe("# 远端项目规则\n");
 		await expect(access.files.stat(`${uri}/AGENTS.md`)).resolves.toMatchObject({ kind: "file" });
@@ -83,7 +83,7 @@ describe("文件读取按路径归属分发（远端经回环 SSH）", () => {
 	it("符号链接按它指向的内容回答，真实路径仍带着主机归属", async () => {
 		const root = createRemoteProject();
 		const { access } = createAccess();
-		const uri = `ssh://build-01${root}`;
+		const uri = formatLoopbackProjectUri("build-01", root);
 
 		await expect(access.files.stat(`${uri}/CLAUDE.md`)).resolves.toMatchObject({ kind: "file" });
 		await expect(access.files.realPath(`${uri}/CLAUDE.md`)).resolves.toBe(`${uri}/AGENTS.md`);
