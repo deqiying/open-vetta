@@ -49,4 +49,6 @@ bun run typecheck
 bun run dev
 ```
 
+`tsconfig.json` compiles `@vetta/remote-control` and `@vetta/remote-desktop` straight from their `src`, so TypeScript looks up their third-party imports from `packages/*`, where CI installs nothing. Each such runtime dependency (currently `@noble/*`) is therefore mapped back to this app's `node_modules` in `compilerOptions.paths`; add a mapping when either package gains a new one.
+
 `bun run dev` is intentionally an opt-in local Worker process; it is not started by the repository-wide development command. `bun run pair http://127.0.0.1:8787` prints hand-crafted v2 pairing material (URLs, subprotocols and the desktop's expected peer hash) for exercising a local relay without the desktop app.

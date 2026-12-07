@@ -970,6 +970,26 @@ describe("CI unit test coverage", () => {
 		expect(remoteRelayWorkflow).toContain("run: bun run test");
 	});
 
+	it("resolves linked remote package dependencies from the relay's own node_modules", () => {
+		// relay 通过 tsconfig paths 直接编译 remote-* 源码，tsc 会从源码所在目录向上查找依赖；
+		// CI 只在 apps/remote-relay 安装依赖，因此这些包的第三方运行时依赖必须显式映射回 relay 的 node_modules。
+		const relayPaths = JSON.parse(readFileSync(join(repoRoot, "apps/remote-relay/tsconfig.json"), "utf8"))
+			.compilerOptions.paths;
+		const mapsToRelayModules = (name) =>
+			Object.entries(relayPaths).some(([pattern, targets]) => {
+				const matches = pattern.endsWith("/*") ? name.startsWith(pattern.slice(0, -1)) : pattern === name;
+				return matches && targets.every((target) => target.startsWith("./node_modules/"));
+			});
+		const linkedDependencies = ["remote-control", "remote-desktop"].flatMap((pkg) =>
+			Object.keys(
+				JSON.parse(readFileSync(join(repoRoot, "packages", pkg, "package.json"), "utf8")).dependencies ?? {},
+			).filter((name) => !name.startsWith("@vetta/")),
+		);
+
+		expect(linkedDependencies.length).toBeGreaterThan(0);
+		expect(linkedDependencies.filter((name) => !mapsToRelayModules(name))).toEqual([]);
+	});
+
 	it("limits path-filtered app checks to branch pushes", () => {
 		for (const appWorkflow of [imGatewayWorkflow, kotlinWorkflow, appleWorkflow, remoteRelayWorkflow]) {
 			expect(appWorkflow).toMatch(/push:\r?\n {4}branches:\r?\n {6}- "\*\*"\r?\n {4}paths:/);
