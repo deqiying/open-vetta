@@ -40,7 +40,7 @@ export function CompactionStepView({
 	const hasSummary = Boolean(summary?.trim());
 	const open = hasSummary && (expanded || exportMode);
 	return (
-		<div className="min-w-0 w-full" data-compaction-step={status}>
+		<div className="min-w-0 w-full" data-compaction-step={status} data-font-scope="process">
 			<button
 				type="button"
 				disabled={!hasSummary}

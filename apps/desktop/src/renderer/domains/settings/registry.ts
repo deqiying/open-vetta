@@ -243,6 +243,18 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "appearance", id: "appearance-ui-zoom", title: "界面大小", titleKey: "section_appearance-ui-zoom" },
 	{
 		tab: "appearance",
+		id: "appearance-ui-font-size",
+		title: "界面字体大小",
+		titleKey: "section_appearance-ui-font-size",
+	},
+	{
+		tab: "appearance",
+		id: "appearance-process-font-size",
+		title: "执行过程文字大小",
+		titleKey: "section_appearance-process-font-size",
+	},
+	{
+		tab: "appearance",
 		id: "appearance-chat-background",
 		title: "聊天外观",
 		titleKey: "section_appearance-chat-background",

@@ -1,9 +1,10 @@
 import { Button } from "@shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/components/ui/popover";
-import { SELECT_TRIGGER_CLASS } from "@vetta-org/ui";
+import { SELECT_TRIGGER_CLASS, Switch } from "@vetta-org/ui";
 import { StepSlider } from "@shared/components/ui/step-slider";
 import { PixelMarioBlocks } from "@shared/components/mario/PixelMarioBlocks";
 import { cn } from "@shared/lib/utils";
+import { PROCESS_FONT_SIZE_BASE } from "@shared/theme/font-size";
 import {
 	NEW_SESSION_TEXTURE_COMPONENTS,
 	type NewSessionTextureId,
@@ -91,6 +92,160 @@ function UiZoomPopover({ model }: { model: AppearanceSettingsModel }): JSX.Eleme
 					>
 						<span aria-hidden className="icon-[solar--restart-linear] h-3.5 w-3.5" />
 					</Button>
+				</div>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/** 界面字体大小：右侧展示当前基准字号，点开 popover 拖动滑块并实时预览，松手后应用全界面。 */
+function UiFontSizePopover({ model }: { model: AppearanceSettingsModel }): JSX.Element {
+	const { default: defaultSize, size, stepIndex, steps } = model.uiFontSize;
+	const [draftIndex, setDraftIndex] = useState<number>();
+	useEffect(() => setDraftIndex(undefined), [stepIndex]);
+	const shownIndex = draftIndex ?? stepIndex;
+	const previewSize = steps[shownIndex] ?? size;
+	const formatPx = (value: number) => `${value}px`;
+	const commit = (index: number) => {
+		setDraftIndex(undefined);
+		const next = steps[index];
+		if (next !== undefined && next !== size) model.actions.setUiFontSize(next);
+	};
+	return (
+		<Popover>
+			<PopoverTrigger asChild>
+				<button
+					type="button"
+					aria-label={model.labels.sections.uiFontSize}
+					className={cn(
+						"flex h-8 items-center justify-between gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap text-foreground outline-none transition-colors",
+						SELECT_TRIGGER_CLASS,
+					)}
+				>
+					<span className="min-w-0 flex-1 truncate text-left tabular-nums">{formatPx(size)}</span>
+					<span className="icon-[mdi--chevron-down] ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+				</button>
+			</PopoverTrigger>
+			<PopoverContent align="end" className="w-[360px] p-3">
+				<div className="space-y-3">
+					<div className="flex items-center gap-2">
+						<div className="min-w-0 flex-1">
+							<StepSlider
+								labels={steps.map(formatPx)}
+								index={shownIndex}
+								showTicks
+								fullWidth
+								aria-label={model.labels.uiFontSizeSliderLabel}
+								aria-valuetext={formatPx(previewSize)}
+								onIndexChange={setDraftIndex}
+								onIndexCommit={commit}
+								onCancel={() => setDraftIndex(undefined)}
+							/>
+						</div>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							title={model.labels.uiFontSizeReset}
+							aria-label={model.labels.uiFontSizeReset}
+							disabled={size === defaultSize}
+							onClick={model.actions.resetUiFontSize}
+						>
+							<span aria-hidden className="icon-[solar--restart-linear] h-3.5 w-3.5" />
+						</Button>
+					</div>
+					<div
+						className="rounded-lg border border-border/50 bg-muted/25 px-3 py-2 text-[14px] leading-[1.6] text-foreground"
+						style={{ "--vetta-font-scale": String(previewSize / defaultSize) } as CSSProperties}
+					>
+						{model.labels.uiFontSizePreview}
+					</div>
+				</div>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/** 执行过程文字大小：支持跟随界面字号，或单独为思考与工具输出指定字号并实时预览。 */
+function ProcessFontSizePopover({ model }: { model: AppearanceSettingsModel }): JSX.Element {
+	const { followUi, size, stepIndex, steps } = model.processFontSize;
+	const [draftIndex, setDraftIndex] = useState<number>();
+	useEffect(() => setDraftIndex(undefined), [stepIndex, followUi]);
+	const shownIndex = draftIndex ?? stepIndex;
+	const previewSize = steps[shownIndex] ?? PROCESS_FONT_SIZE_BASE;
+	const formatPx = (value: number) => `${value}px`;
+	const triggerLabel = followUi ? model.labels.processFontSizeFollow : formatPx(size === "follow" ? previewSize : size);
+	const commit = (index: number) => {
+		setDraftIndex(undefined);
+		const next = steps[index];
+		if (next !== undefined && (followUi || next !== size)) model.actions.setProcessFontSize(next);
+	};
+	return (
+		<Popover>
+			<PopoverTrigger asChild>
+				<button
+					type="button"
+					aria-label={model.labels.sections.processFontSize}
+					className={cn(
+						"flex h-8 items-center justify-between gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap text-foreground outline-none transition-colors",
+						SELECT_TRIGGER_CLASS,
+					)}
+				>
+					<span className="min-w-0 flex-1 truncate text-left tabular-nums">{triggerLabel}</span>
+					<span className="icon-[mdi--chevron-down] ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+				</button>
+			</PopoverTrigger>
+			<PopoverContent align="end" className="w-[380px] p-3">
+				<div className="space-y-3">
+					<div className="flex items-center justify-between gap-2">
+						<span className="text-[12px] font-medium text-foreground">{model.labels.processFontSizeFollow}</span>
+						<div className="flex items-center gap-2">
+							<Switch
+								aria-label={model.labels.processFontSizeFollow}
+								checked={followUi}
+								onCheckedChange={(checked) => {
+									if (checked) {
+										model.actions.resetProcessFontSize();
+									} else {
+										const next = steps[stepIndex] ?? PROCESS_FONT_SIZE_BASE;
+										model.actions.setProcessFontSize(next);
+									}
+								}}
+							/>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								title={model.labels.processFontSizeReset}
+								aria-label={model.labels.processFontSizeReset}
+								disabled={followUi}
+								onClick={model.actions.resetProcessFontSize}
+							>
+								<span aria-hidden className="icon-[solar--restart-linear] h-3.5 w-3.5" />
+							</Button>
+						</div>
+					</div>
+					<StepSlider
+						labels={steps.map(formatPx)}
+						index={shownIndex}
+						showTicks
+						fullWidth
+						aria-label={model.labels.processFontSizeSliderLabel}
+						aria-valuetext={formatPx(previewSize)}
+						onIndexChange={setDraftIndex}
+						onIndexCommit={commit}
+						onCancel={() => setDraftIndex(undefined)}
+					/>
+					<div
+						data-font-scope="process"
+						className="space-y-1 rounded-lg border border-border/50 bg-muted/25 px-3 py-2"
+						style={{ "--vetta-font-scale": String(previewSize / PROCESS_FONT_SIZE_BASE) } as CSSProperties}
+					>
+						<div className="truncate text-[12px] leading-[1.6] text-muted-foreground/80">
+							{model.labels.processFontSizeThinkingPreview}
+						</div>
+						<div className="truncate font-mono text-[11px] leading-[1.5] text-foreground/75">
+							{model.labels.processFontSizeToolPreview}
+						</div>
+					</div>
 				</div>
 			</PopoverContent>
 		</Popover>
@@ -523,8 +678,24 @@ export function AppearanceSettingsView({ model }: { model: AppearanceSettingsMod
 						</SettingRow>
 					</div>
 					<div id={SETTINGS_SECTION["appearance-ui-zoom"].id} data-setting-section-id={SETTINGS_SECTION["appearance-ui-zoom"].id}>
-						<SettingRow title={model.labels.sections.uiZoom}>
+						<SettingRow title={model.labels.sections.uiZoom} description={model.labels.uiZoomHint}>
 							<UiZoomPopover model={model} />
+						</SettingRow>
+					</div>
+					<div
+						id={SETTINGS_SECTION["appearance-ui-font-size"].id}
+						data-setting-section-id={SETTINGS_SECTION["appearance-ui-font-size"].id}
+					>
+						<SettingRow title={model.labels.sections.uiFontSize} description={model.labels.uiFontSizeHint}>
+							<UiFontSizePopover model={model} />
+						</SettingRow>
+					</div>
+					<div
+						id={SETTINGS_SECTION["appearance-process-font-size"].id}
+						data-setting-section-id={SETTINGS_SECTION["appearance-process-font-size"].id}
+					>
+						<SettingRow title={model.labels.sections.processFontSize} description={model.labels.processFontSizeHint}>
+							<ProcessFontSizePopover model={model} />
 						</SettingRow>
 					</div>
 					<div id={SETTINGS_SECTION["appearance-app-icon"].id} data-setting-section-id={SETTINGS_SECTION["appearance-app-icon"].id}>

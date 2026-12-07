@@ -66,24 +66,6 @@ export interface ThinkingBlockPrimitiveProps extends ComponentPropsWithoutRef<"d
 	readonly asChild?: boolean;
 }
 
-function createPrimitive(displayName: string, baseClassName: string) {
-	const Primitive = forwardRef<HTMLDivElement, ThinkingBlockPrimitiveProps>(function Primitive(
-		{ asChild = false, className, ...props },
-		forwardedRef,
-	) {
-		const Comp = asChild ? Slot.Root : "div";
-		return (
-			<Comp
-				ref={forwardedRef}
-				className={`${baseClassName}${className ? ` ${className}` : ""}`}
-				{...props}
-			/>
-		);
-	});
-	Primitive.displayName = displayName;
-	return Primitive;
-}
-
 interface ThinkingBlockTextPrimitiveProps extends ComponentPropsWithoutRef<"span"> {
 	readonly asChild?: boolean;
 }
@@ -106,7 +88,20 @@ function createTextPrimitive(displayName: string, baseClassName: string) {
 	return Primitive;
 }
 
-export const ThinkingBlockFrame = createPrimitive("ThinkingBlock.Frame", "min-w-0 w-full");
+export const ThinkingBlockFrame = forwardRef<HTMLDivElement, ThinkingBlockPrimitiveProps>(
+	function ThinkingBlockFrame({ asChild = false, className, ...props }, forwardedRef) {
+		const Comp = asChild ? Slot.Root : "div";
+		return (
+			<Comp
+				ref={forwardedRef}
+				data-font-scope="process"
+				className={`min-w-0 w-full${className ? ` ${className}` : ""}`}
+				{...props}
+			/>
+		);
+	},
+);
+ThinkingBlockFrame.displayName = "ThinkingBlock.Frame";
 
 export interface ThinkingBlockTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 	readonly asChild?: boolean;

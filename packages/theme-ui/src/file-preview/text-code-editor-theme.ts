@@ -175,7 +175,7 @@ const textEditorChromeTheme = EditorView.theme({
 		height: "100%",
 		color: "var(--foreground)",
 		backgroundColor: "var(--background)",
-		fontSize: "13px",
+		fontSize: "calc(13px * var(--vetta-font-scale, 1))",
 	},
 	"&.cm-focused": {
 		outline: "none",
@@ -252,7 +252,7 @@ const textEditorChromeTheme = EditorView.theme({
 	".cm-panel": {
 		padding: "6px 8px",
 		fontFamily: "var(--font-sans)",
-		fontSize: "12px",
+		fontSize: "calc(12px * var(--vetta-font-scale, 1))",
 	},
 	".cm-panel.cm-search": {
 		gap: "6px",
@@ -280,7 +280,7 @@ const textEditorChromeTheme = EditorView.theme({
 		borderRadius: "var(--radius-md)",
 		padding: "0 9px",
 		fontFamily: "var(--font-sans)",
-		fontSize: "12px",
+		fontSize: "calc(12px * var(--vetta-font-scale, 1))",
 	},
 	".cm-button:hover": {
 		backgroundColor: "var(--accent)",
@@ -295,7 +295,7 @@ const textEditorChromeTheme = EditorView.theme({
 	},
 	".cm-tooltip-autocomplete > ul": {
 		fontFamily: "var(--font-sans)",
-		fontSize: "12px",
+		fontSize: "calc(12px * var(--vetta-font-scale, 1))",
 	},
 	".cm-tooltip-autocomplete > ul > li": {
 		minHeight: "26px",

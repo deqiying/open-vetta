@@ -1,8 +1,8 @@
 import type { CSSProperties, JSX } from "react";
 import { useCallback, useEffect, useState } from "react";
 
-/** 卡片内滚动窗口高度（px），约 3 行正文。 */
-const VIEWPORT_HEIGHT = 64;
+/** 卡片内滚动窗口高度，按思考字号动态保持约 3 行正文 + 上下内边距。 */
+const VIEWPORT_MAX_HEIGHT = "calc(12px * var(--vetta-font-scale, 1) * 1.6 * 3 + 16px)";
 /** 上下渐隐高度（px）。 */
 const FADE_SIZE = 16;
 /** 每帧向目标位置逼近的比例，越小拖尾越长。 */
@@ -90,12 +90,13 @@ export function LiveThinkingView({ text }: LiveThinkingViewProps): JSX.Element {
 		? `linear-gradient(to bottom, transparent 0, black ${FADE_SIZE}px, black calc(100% - ${FADE_SIZE}px), transparent 100%)`
 		: undefined;
 	const viewportStyle: CSSProperties = {
-		maxHeight: VIEWPORT_HEIGHT,
+		maxHeight: VIEWPORT_MAX_HEIGHT,
 		...(maskImage ? { WebkitMaskImage: maskImage, maskImage } : undefined),
 	};
 
 	return (
 		<div
+			data-font-scope="process"
 			className={`grid overflow-hidden pt-1 transition-[grid-template-rows,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
 				expanded ? "grid-rows-[1fr] translate-y-0 opacity-100" : "grid-rows-[0fr] translate-y-2 opacity-0"
 			}`}
