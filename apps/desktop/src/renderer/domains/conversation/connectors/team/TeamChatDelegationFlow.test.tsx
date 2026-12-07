@@ -240,12 +240,26 @@ function visibleConversationSignature(): readonly { readonly entryId: string | n
 	);
 }
 
+function normalizeElapsedText(node: Node): string {
+	if (node.nodeType === 3) {
+		const value = node.textContent ?? "";
+		// Elapsed badge is rendered in its own text node; normalize per node so adjacent expanded details cannot break matching.
+		return /^\d+(?:\.\d+)?(?:ms|s)$/u.test(value.trim()) ? "<elapsed>" : value;
+	}
+	let text = "";
+	for (const child of Array.from(node.childNodes)) {
+		text += normalizeElapsedText(child);
+	}
+	return text;
+}
+
 function stableConversationSignature(): readonly { readonly entryId: string | null; readonly text: string }[] {
-	return visibleConversationSignature().map((item) => ({
-		...item,
-		// Elapsed time is intentionally live; compare every durable/rendered field around it.
-		text: item.text.replace(/\d+ms\b/gu, "<elapsed>"),
-	}));
+	return Array.from(screen.getByTestId("message-list").querySelectorAll<HTMLElement>("[data-entry-id]")).map(
+		(row) => ({
+			entryId: row.getAttribute("data-entry-id"),
+			text: normalizeElapsedText(row),
+		}),
+	);
 }
 
 describe("Team delegation message-to-UI flow", () => {
