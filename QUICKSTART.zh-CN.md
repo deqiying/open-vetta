@@ -37,6 +37,8 @@ environment.systemPackages = [ inputs.open-vetta.packages.x86_64-linux.vetta ];
 
 需要 **Bun 1.3+** 和 **Node 20+**。支持 macOS、Windows、Linux。
 
+使用 [mise](https://mise.jdx.dev) 的话，在仓库根目录运行 `mise install` 即可装好 `mise.toml` 固定的版本（Bun、Node、Go、JDK，macOS 上还有 XcodeGen）。
+
 ```bash
 git clone https://github.com/openvetta/open-vetta.git
 cd open-vetta

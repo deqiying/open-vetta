@@ -71,6 +71,7 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 	[".github/workflows/mobile-apple.yml", [CLIENT_PROFILE_TEST, QUALITY_GATES_TEST]],
 	[".github/workflows/remote-relay.yml", ["scripts/quality/ci-dependency-install.test.mjs", QUALITY_GATES_TEST]],
 	["scripts/quality/install-ci-dependencies.mjs", ["scripts/quality/ci-dependency-install.test.mjs"]],
+	["mise.toml", ["scripts/quality/mise-toolchain.test.mjs"]],
 	["scripts/quality/resolve-client-check-matrix.mjs", [CLIENT_PROFILE_TEST]],
 	[
 		"scripts/release/client-build-profile.mjs",

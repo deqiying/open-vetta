@@ -37,6 +37,8 @@ For profile updates, update this checkout and run `nix profile upgrade vetta`. F
 
 Requires **Bun 1.3+** and **Node 20+**. macOS, Windows, and Linux are supported.
 
+If you use [mise](https://mise.jdx.dev), run `mise install` in the repository root to get the exact versions pinned in `mise.toml` (Bun, Node, Go, JDK, and XcodeGen on macOS).
+
 ```bash
 git clone https://github.com/openvetta/open-vetta.git
 cd open-vetta
