@@ -122,6 +122,14 @@ export interface ErrorBlockViewProps {
 	onToggleExpanded: () => void;
 	/** 需要用户离开对话去处理时给一个落点（配额、鉴权）。 */
 	action?: { label: string; onClick: () => void };
+	/** 卡片右上角的主操作，如「恢复」。pending 期间禁用并显示 pendingLabel。 */
+	primaryAction?: {
+		label: string;
+		pendingLabel: string;
+		title?: string;
+		pending: boolean;
+		onClick: () => void;
+	};
 	/** 导出态没有交互，原文直接展开。 */
 	exportMode?: boolean;
 }
@@ -139,6 +147,7 @@ export function ErrorBlockView({
 	expanded,
 	onToggleExpanded,
 	action,
+	primaryAction,
 	exportMode = false,
 }: ErrorBlockViewProps): JSX.Element {
 	const generatedId = useId();
@@ -187,6 +196,23 @@ export function ErrorBlockView({
 						/>
 					</div>
 				</div>
+				{primaryAction && !exportMode ? (
+					<button
+						type="button"
+						onClick={primaryAction.onClick}
+						disabled={primaryAction.pending}
+						aria-busy={primaryAction.pending || undefined}
+						title={primaryAction.title}
+						data-error-primary-action=""
+						className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/60 bg-background/60 px-2.5 text-[12px] font-medium text-foreground/80 transition-colors hover:border-border hover:bg-muted/70 hover:text-foreground disabled:pointer-events-none disabled:opacity-60"
+					>
+						<span
+							className={`h-3.5 w-3.5 ${primaryAction.pending ? "icon-[mdi--loading] animate-spin" : "icon-[mdi--play-outline]"}`}
+							aria-hidden
+						/>
+						{primaryAction.pending ? primaryAction.pendingLabel : primaryAction.label}
+					</button>
+				) : null}
 			</div>
 			<CollapsePanel open={open} id={panelId} exportPanel={exportMode}>
 				{diagnostics ? (
