@@ -2,24 +2,24 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { build } from "vite";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(desktop, "package.json"));
+const buildCache = join(desktop, "node_modules");
 const playwrightRequire = createRequire(require.resolve("@playwright/cli/package.json"));
 const { chromium } = playwrightRequire("playwright");
 
 /**
  * 聊天里的网页链接徽标在 label 前放一个站点图标。真浏览器 + 真实 Tailwind 产物：
  * 取到 favicon 与退回通用地球图标这两种状态必须占同一个盒、并与 label 共享垂直中心。
- * jsdom 没有排版，这条只能落在浏览器里跑。
+ * 同时验证文件标签不会撑高正文行距。jsdom 没有真实布局，使用隔离的浏览器测量。
  */
-test("resolved favicon and generic globe fallback share the label's vertical center", { timeout: 60_000 }, async () => {
-	const directory = await mkdtemp(join(tmpdir(), "vetta-markdown-link-icon-"));
+test("Markdown website icons stay centered and inline file links fit the prose line", { timeout: 60_000 }, async () => {
+	const directory = await mkdtemp(join(buildCache, ".vetta-markdown-link-icon-"));
 	let server;
 	let browser;
 	try {
@@ -29,8 +29,8 @@ test("resolved favicon and generic globe fallback share the label's vertical cen
 			logLevel: "error",
 			define: { "process.env.NODE_ENV": '"production"' },
 			plugins: [
-				(await import(require.resolve("@tailwindcss/vite"))).default(),
-				(await import(require.resolve("@vitejs/plugin-react"))).default(),
+				(await import(pathToFileURL(require.resolve("@tailwindcss/vite")).href)).default(),
+				(await import(pathToFileURL(require.resolve("@vitejs/plugin-react")).href)).default(),
 			],
 			resolve: { alias: [{ find: "@renderer", replacement: join(desktop, "src/renderer") }] },
 			build: {
@@ -70,7 +70,11 @@ test("resolved favicon and generic globe fallback share the label's vertical cen
 			new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
 		);
 		await page.goto(`http://127.0.0.1:${server.address().port}`);
-		await page.waitForSelector("#no-icon a");
+		await page.locator("#no-icon a").first().waitFor();
+		await page.waitForFunction(() => {
+			const images = [...document.querySelectorAll("#has-icon img")];
+			return images.length === 2 && images.every((image) => image.naturalWidth > 0);
+		});
 
 		const rows = await page.evaluate(() =>
 			["has-icon", "no-icon"].flatMap((section) =>
@@ -116,11 +120,55 @@ test("resolved favicon and generic globe fallback share the label's vertical cen
 				`${where}: 图标不应溢出徽标`,
 			);
 		}
+		for (const { width, zoom } of [{ width: 520, zoom: 1 }, { width: 190, zoom: 1.25 }]) {
+			await page.locator("#host").evaluate(
+				(host, { width, zoom }) => {
+					host.style.width = `${width}px`;
+					host.style.zoom = String(zoom);
+				},
+				{ width, zoom },
+			);
+			const fileLinks = page.locator("#file-links");
+			const badge = fileLinks.getByRole("button", { name: "updater.e2e.ts" });
+			const { badgeHeight, badgeCenter, textCenter, fontSize, proseFontSize, lineHeight } = await badge.evaluate((button) => {
+				const paragraph = button.closest("p");
+				const text = paragraph.querySelector("strong").getBoundingClientRect();
+				const badge = button.getBoundingClientRect();
+				return {
+					badgeHeight: badge.height,
+					badgeCenter: badge.top + badge.height / 2,
+					textCenter: text.top + text.height / 2,
+					fontSize: Number.parseFloat(getComputedStyle(button).fontSize),
+					proseFontSize: Number.parseFloat(getComputedStyle(paragraph).fontSize),
+					lineHeight: paragraph.getBoundingClientRect().height,
+				};
+			});
+			const where = `width ${width}px, zoom ${zoom}`;
+			const plainLineHeight = await fileLinks.locator("p").first().evaluate((p) => p.getBoundingClientRect().height);
+			assert.ok(badgeHeight / zoom <= proseFontSize + 3, `${where}: badge height ${badgeHeight}px is taller than prose`);
+			assert.ok(Math.abs(lineHeight - plainLineHeight) <= 1, `${where}: file badge expands the line height`);
+			const drift = (badgeCenter - textCenter) / zoom;
+			assert.ok(Math.abs(drift) <= 3, `${where}: file badge center differs from the text by ${drift.toFixed(2)}px`);
+			assert.ok(fontSize < proseFontSize && fontSize >= proseFontSize * 0.8, `${where}: file label should be slightly smaller`);
+		}
+		const longBadge = page.getByRole("button", { name: "quality-gates-and-a-very-long-test-filename.test.mjs" });
+		assert.ok(
+			await longBadge.evaluate((button) => {
+				const row = button.closest("li").getBoundingClientRect();
+				const label = button.lastElementChild;
+				return (
+					button.getBoundingClientRect().right <= row.right + 1 &&
+					label.scrollWidth > label.clientWidth &&
+					getComputedStyle(label).textOverflow === "ellipsis"
+				);
+			}),
+			"long file names truncate without overflowing a narrow list",
+		);
 	} finally {
 		await browser?.close();
 		if (server) await new Promise((resolve) => server.close(resolve));
-		assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
-		assert.ok(basename(directory).startsWith("vetta-markdown-link-icon-"));
+		assert.equal(dirname(directory), buildCache);
+		assert.ok(basename(directory).startsWith(".vetta-markdown-link-icon-"));
 		await rm(directory, { recursive: true, force: true });
 	}
 });

@@ -49,7 +49,9 @@ import { splitStableMarkdownBlocks } from "./stable-blocks";
 
 /** 文件 / 链接 badge 的公共样式：半透明主题色底 + 主题色描边与文字。 */
 const LINK_BADGE_CLASS =
-	"inline-flex max-w-full items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-px align-middle text-[13px] font-medium text-primary no-underline transition-colors hover:bg-primary/20";
+	"inline-flex max-w-full items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 align-middle font-medium text-primary no-underline transition-colors hover:bg-primary/20";
+const FILE_LINK_BADGE_CLASS = `${LINK_BADGE_CLASS} cursor-pointer py-0 text-[0.9em] leading-[1.1]`;
+const URL_LINK_BADGE_CLASS = `${LINK_BADGE_CLASS} py-px text-[13px]`;
 
 const remarkPlugins = [remarkGfm, ...richRemarkPlugins];
 
@@ -290,12 +292,12 @@ export const MarkdownContent = memo(function MarkdownContent({
 					return (
 						<FileLinkBadge
 							path={kind.path}
-							className={cn(LINK_BADGE_CLASS, "cursor-pointer")}
+							className={FILE_LINK_BADGE_CLASS}
 							menuLabels={labelsRef.current.fileLink}
 							onOpen={(path) => onOpenFileRef.current(path)}
 							onReveal={onRevealFileRef.current ? (path) => onRevealFileRef.current?.(path) : undefined}
 						>
-							<span className={cn(getFileIconClassRef.current(fileName), "h-3.5 w-3.5 shrink-0")} />
+							<span className={cn(getFileIconClassRef.current(fileName), "size-[1em] shrink-0")} />
 							<span className="truncate">{label}</span>
 						</FileLinkBadge>
 					);
@@ -304,7 +306,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 					return (
 						<UrlLinkBadge
 							url={kind.url}
-							className={LINK_BADGE_CLASS}
+							className={URL_LINK_BADGE_CLASS}
 							menuLabels={labelsRef.current.urlLink}
 							onOpen={(...args) => onOpenUrlRef.current(...args)}
 						>

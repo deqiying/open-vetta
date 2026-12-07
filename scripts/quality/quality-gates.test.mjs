@@ -571,6 +571,21 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("selects the Chromium layout test for Markdown badge fixture changes", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
+			"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: ["src/renderer/domains/conversation/components/blocks/MarkdownLinkBadge.layout.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
 	it("accepts deleted files when covered by valid explicit regression test mappings", () => {
 		const plan = createImpactTestPlan([
 			"packages/runtime-node/src/coding/shared/anchors.ts",

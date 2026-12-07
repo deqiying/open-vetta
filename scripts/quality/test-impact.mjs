@@ -106,6 +106,14 @@ const goalTests = {
 };
 const PROJECTS_PANEL_TEST = "src/renderer/domains/project/components/sidebar/projects/panel/ProjectsPanel.test.tsx";
 const EXPLICIT_SOURCE_TESTS = new Map([
+	// The Chromium layout fixture is built by Vite in the test subprocess, outside the Vitest dependency graph.
+	...[
+		"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
+		"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
+	].map((source) => [
+		source,
+		desktopTests("src/renderer/domains/conversation/components/blocks/MarkdownLinkBadge.layout.test.ts"),
+	]),
 	// 侧栏项目区与对话区的视图由桌面侧栏面板测试以真实组件渲染并交互。
 	...[
 		"packages/theme-ui/src/project/SidebarProjectDisclosure.tsx",
