@@ -22,7 +22,13 @@ export type { ActionButtonBarItem, ActionButtonBarViewProps } from "./ActionButt
 export { ActionButtonBarView } from "./ActionButtonBarView";
 export type { AgentAvatarSize, AgentAvatarViewProps } from "./AgentAvatarView";
 export { AgentAvatarView } from "./AgentAvatarView";
-export { AnnotationComposer, AnnotationHistoryView, AnnotationTurnView } from "./AnnotationViews";
+export {
+	AnnotationAnswerPlaceholder,
+	AnnotationComposer,
+	AnnotationHistoryView,
+	AnnotationQuoteView,
+	AnnotationTurnView,
+} from "./AnnotationViews";
 export type { AppshotCardViewLabels, AppshotCardViewProps } from "./AppshotCardView";
 export { AppshotCardView } from "./AppshotCardView";
 export type {
@@ -90,7 +96,9 @@ export {
 } from "./ChatHeaderActionsView";
 export type { CompactionStepViewProps } from "./CompactionStepView";
 export { CompactionStepView } from "./CompactionStepView";
-export type { ContextRingViewProps } from "./ContextRingView";
+export type { ComposerActionItem, ComposerActionLink, ComposerActionRowViewProps } from "./ComposerActionRowView";
+export { ComposerActionRowView } from "./ComposerActionRowView";
+export type { ContextRingHint, ContextRingViewProps } from "./ContextRingView";
 export { CIRCUMFERENCE as CONTEXT_RING_CIRCUMFERENCE, ContextRingView } from "./ContextRingView";
 export type { CopyIconButtonLabels, CopyIconButtonProps } from "./CopyIconButton";
 export { CopyIconButton } from "./CopyIconButton";
@@ -136,7 +144,6 @@ export type {
 	HeaderActionZone,
 } from "./HeaderActionBarView";
 export { HeaderActionBarView, headerActionToneBadgeClass, LABELED_TOP_ACTIONS_MAX } from "./HeaderActionBarView";
-export { InlineModelPicker } from "./InlineModelPicker";
 export type { InlineTokenChipProps } from "./InlineTokenChip";
 export { InlineTokenChip } from "./InlineTokenChip";
 export type {
@@ -260,6 +267,7 @@ export type { MessageListFooterPrimitiveProps } from "./MessageListFooterView";
 export {
 	MessageListFooter,
 	MessageListFooterCompacting,
+	MessageListFooterNotice,
 	MessageListFooterPending,
 	MessageListFooterPresence,
 	MessageListFooterRetry,
@@ -310,13 +318,13 @@ export {
 	MessageVisualEventBubble,
 	MessageVisualOutgoingBubble,
 } from "./MessageVisualView";
-export type { ModelConfigurationGroup, ModelConfigurationMember } from "./ModelConfiguration";
-export { ModelConfigurationOverview, ModelConfigurationPopover } from "./ModelConfiguration";
 export type {
 	ModelSelectorFavorites,
 	ModelSelectorLabels,
 	ModelSelectorOptionView,
 	ModelSelectorProviderGroup,
+	ModelSelectorTarget,
+	ModelSelectorTargets,
 	ModelSelectorTriggerVariant,
 	ModelSelectorViewProps,
 } from "./ModelSelectorView";

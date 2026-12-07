@@ -196,6 +196,27 @@ export const UserMessageAction = forwardRef<
 });
 
 /**
+ * 发送失败标记：气泡旁的红色感叹号，和即时通讯工具里发送失败的提示一致。
+ * 可以重发时是按钮，否则禁用，只用 title 说明原因。
+ */
+export const UserMessageDeliveryFailedAction = forwardRef<
+	HTMLButtonElement,
+	Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type">
+>(function UserMessageDeliveryFailedAction({ className, ...props }, forwardedRef) {
+	return (
+		<button
+			ref={forwardedRef}
+			type="button"
+			data-user-message-delivery-failed=""
+			className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent ${className ?? ""}`}
+			{...props}
+		>
+			<span className="icon-[mdi--alert-circle] h-4 w-4" aria-hidden />
+		</button>
+	);
+});
+
+/**
  * 气泡外框。
  *
  * 只有「正在入场 / 入场前挂起」的那一条才需要 motion；其余（历史消息、发送完成
@@ -314,6 +335,7 @@ export const UserMessage = {
 	Frame: UserMessageFrame,
 	Text: UserMessageText,
 	Action: UserMessageAction,
+	DeliveryFailedAction: UserMessageDeliveryFailedAction,
 	ActionBar: UserMessageActionBar,
 	BranchSwitcher: UserMessageBranchSwitcher,
 	SkillBadge: SkillBadgeView,

@@ -19,6 +19,7 @@ const BATCH_TASKS_CHANNELS = {
 	DELETE_SESSION: "vetta:batch-tasks:delete-session",
 	RESUME_TASK: "vetta:batch-tasks:resume-task",
 	RESUME_TASK_WITH_TEXT: "vetta:batch-tasks:resume-task-with-text",
+	RESUME_TASK_AFTER_FAILURE: "vetta:batch-tasks:resume-task-after-failure",
 	EVENT: "vetta:batch-tasks:event",
 } as const;
 
@@ -43,6 +44,8 @@ export function createBatchTasksApi(ipc: IpcRenderer): Pick<DesktopApi, "batchTa
 			resumeTask: (projectId, taskId) => ipc.invoke(BATCH_TASKS_CHANNELS.RESUME_TASK, projectId, taskId),
 			resumeTaskWithText: (projectId, taskId, text) =>
 				ipc.invoke(BATCH_TASKS_CHANNELS.RESUME_TASK_WITH_TEXT, projectId, taskId, text),
+			resumeTaskAfterFailure: (projectId, taskId) =>
+				ipc.invoke(BATCH_TASKS_CHANNELS.RESUME_TASK_AFTER_FAILURE, projectId, taskId),
 			onTaskEvent: (handler) => onIpcEvent(ipc, BATCH_TASKS_CHANNELS.EVENT, handler),
 		},
 	};

@@ -33,6 +33,49 @@ describe("toolCallIconColorClass", () => {
 	});
 });
 
+describe("tool disclosure cards", () => {
+	const loaded = {
+		kind: "loaded" as const,
+		query: "select:render_chart,generate_image",
+		activated: [
+			{ name: "render_chart", summary: "Render a chart" },
+			{ name: "generate_image", summary: "Generate an image" },
+		],
+		alreadyActive: [],
+	};
+
+	it("shows which tools tool_search loaded", () => {
+		const search = { ...block("tool_search", { query: "chart image" }), uiDetails: { toolSearch: loaded } };
+		expect(toolLabel(search)).toEqual({ name: "tool_search", detail: "render_chart, generate_image" });
+	});
+
+	it("falls back to the query while the search is running or matched nothing", () => {
+		expect(toolLabel(block("tool_search", { query: "chart image" }))).toEqual({
+			name: "tool_search",
+			detail: "chart image",
+		});
+		const empty = {
+			...block("tool_search", { query: "zzz" }),
+			uiDetails: { toolSearch: { ...loaded, activated: [] } },
+		};
+		expect(toolLabel(empty).detail).toBe("zzz");
+	});
+
+	it("labels a call to an unloaded tool as a normal step, not a failure", () => {
+		const details = { toolSearch: { kind: "not_loaded" as const, toolName: "generate_image" } };
+		const called = {
+			...block("generate_image", { prompt: "a cat" }),
+			status: "error" as const,
+			isError: true,
+			uiDetails: details,
+		};
+		expect(toolLabel(called).name).toBe("generate_image");
+		expect(toolLabel(called).detail).not.toBe("");
+		expect(toolCallIconColorClass("error", true, details)).toBe("text-muted-foreground/60");
+		expect(toolCallIconColorClass("error", true)).toBe("text-destructive/70");
+	});
+});
+
 describe("toolCallDurationMs", () => {
 	it("shows the live elapsed ticker while pending", () => {
 		expect(toolCallDurationMs("pending", undefined, 0)).toBe(0);
@@ -120,23 +163,17 @@ describe("toolLabel", () => {
 		});
 	});
 
-	it("applies basename + absolute path tooltip to pdf, image, doc, and attachment file tools", () => {
-		expect(toolLabel(block("render_pdf_page", { input: "docs/specs/report.pdf", page: 3 }), true, "/work")).toEqual({
-			name: "渲染 PDF 页",
-			detail: "report.pdf:p3",
-			detailTitle: "/work/docs/specs/report.pdf",
+	it("applies basename + absolute path tooltip to html_to_pdf and attachment file tools", () => {
+		expect(toolLabel(block("html_to_pdf", { input: "docs/specs/report.html" }), true, "/work")).toEqual({
+			name: "转 PDF",
+			detail: "report.html",
+			detailTitle: "/work/docs/specs/report.html",
 		});
 
 		expect(toolLabel(block("im_send_attachment", { path: "/tmp/exports/poster.png" }), true)).toEqual({
 			name: "发送附件",
 			detail: "poster.png",
 			detailTitle: "/tmp/exports/poster.png",
-		});
-
-		expect(toolLabel(block("doc_to_pdf", { path: "reports/q1/summary.docx" }), true, "/work")).toEqual({
-			name: "转 PDF",
-			detail: "summary.docx",
-			detailTitle: "/work/reports/q1/summary.docx",
 		});
 	});
 

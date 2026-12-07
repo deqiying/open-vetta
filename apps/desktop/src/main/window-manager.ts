@@ -3,12 +3,13 @@ import { app, BrowserWindow, nativeTheme } from "electron";
 import { isSpeechInputBuildEnabled } from "../shared/feature-flags.js";
 import { getWindowIconOverride } from "./app-icon/app-icon-service.js";
 import { setAppMonitorWindowVisible } from "./app-monitor/app-monitor-service.js";
+import { configureBuiltinBrowserHost, peekBuiltinBrowserHost } from "./builtin-browser/index.js";
 import { type RendererConsoleLevel, shouldPersistRendererConsoleMessage } from "./logger/renderer-console-policy.js";
 import { getAppLogger } from "./logger.js";
 import { isAppSelfNavigation } from "./main-window-navigation.js";
 import { openExternalUrl } from "./open-external.js";
 import { configureMainWindowMediaPermissions } from "./speech-input/media-permissions.js";
-import { attachUiZoom, getInitialTrafficLightPosition } from "./ui-zoom/ui-zoom-service.js";
+import { attachUiZoom, getInitialTrafficLightPosition, getUiZoomFactor } from "./ui-zoom/ui-zoom-service.js";
 
 const isMac = process.platform === "darwin";
 const appRoot = app.isPackaged ? app.getAppPath() : process.cwd();
@@ -85,8 +86,7 @@ export function createWindow(): BrowserWindow {
 			contextIsolation: true,
 			nodeIntegration: false,
 			preload: preloadPath,
-			// 会话级内置浏览器用 <webview> 标签渲染预览页面。
-			webviewTag: true,
+			webviewTag: false,
 		},
 	});
 	attachUiZoom(mainWindow.webContents);
@@ -94,17 +94,20 @@ export function createWindow(): BrowserWindow {
 		configureMainWindowMediaPermissions(mainWindow.webContents.session, mainWindow.webContents);
 	}
 
-	// 内置浏览器（<webview>）单窗预览：页面内的 window.open/target=_blank 不另开窗口，
-	// 重定向到同一 webview 加载，保持单窗体验。
-	mainWindow.webContents.on("did-attach-webview", (_event, webviewContents) => {
-		webviewContents.setWindowOpenHandler(({ url }) => {
-			if (/^https?:\/\//i.test(url)) {
-				void webviewContents.loadURL(url).catch((error: unknown) => {
-					windowLog.error("webview open in-place failed", { url, error });
-				});
-			}
-			return { action: "deny" };
-		});
+	// 内置浏览器由主进程 BuiltinBrowserHost 拥有（WebContentsView），与渲染进程解耦：
+	// 窗口缩放时重算占位洞边界，渲染进程整页刷新/HMR 时仅摘下展示层、保留存活页面。
+	configureBuiltinBrowserHost({
+		initialTheme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
+		getZoomFactor: getUiZoomFactor,
+		openExternal: openExternalUrl,
+	}).setWindow(mainWindow);
+	mainWindow.on("resize", () => {
+		peekBuiltinBrowserHost()?.reapplyBounds();
+	});
+	mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+		if (isMainFrame && !isInPlace) {
+			peekBuiltinBrowserHost()?.detachPresentation();
+		}
 	});
 	setAppMonitorWindowVisible(mainWindow.isVisible());
 
@@ -124,6 +127,7 @@ export function createWindow(): BrowserWindow {
 	});
 	mainWindow.on("closed", () => {
 		windowLog.info("closed");
+		peekBuiltinBrowserHost()?.setWindow(null);
 		setAppMonitorWindowVisible(false);
 	});
 	mainWindow.webContents.on("did-finish-load", () => {

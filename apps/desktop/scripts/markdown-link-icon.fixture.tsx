@@ -21,6 +21,16 @@ function hostWith(favicon: MarkdownHost["favicon"]): MarkdownHost {
 
 const labels = { copy: "Copy", copied: "Copied" };
 const text = "百度首页链接：[百度](https://www.baidu.com/) 与 [另一个页面](https://www.example.com/)";
+const fileLinks = [
+	"**查看** updater.e2e.ts 后继续。",
+	"**查看** [updater.e2e.ts](/project/updater.e2e.ts) 后继续。",
+	"- [quality-gates-and-a-very-long-test-filename.test.mjs](/project/quality-gates.test.mjs)",
+].join("\n\n");
+const fileProps = {
+	getFileIconClass: () => "icon-[mdi--file-document-outline]",
+	onOpenFile: () => {},
+	onOpenUrl: () => {},
+};
 
 /**
  * Two rows of the same link badges: `has-icon` resolves a site icon, `no-icon` keeps the
@@ -57,6 +67,9 @@ createRoot(root).render(
 				onOpenFile={() => {}}
 				onOpenUrl={() => {}}
 			/>
+		</div>
+		<div id="file-links">
+			<MarkdownContent text={fileLinks} theme="dark" labels={labels} {...fileProps} />
 		</div>
 	</div>,
 );

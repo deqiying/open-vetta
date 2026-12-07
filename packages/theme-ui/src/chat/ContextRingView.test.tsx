@@ -3,7 +3,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContextRingView } from "./ContextRingView";
+import { ContextRingView, type ContextRingViewProps } from "./ContextRingView";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -49,17 +49,55 @@ describe("ContextRingView tooltip", () => {
 		const trigger = container.firstElementChild;
 		if (!(trigger instanceof HTMLElement)) throw new Error("missing ring trigger");
 		await act(async () => {
-			trigger.dispatchEvent(pointerEvent("pointerenter", false));
-			trigger.dispatchEvent(pointerEvent("pointermove", true));
+			trigger.dispatchEvent(pointerEvent("pointerover", true));
 			vi.advanceTimersByTime(300);
 		});
 
-		const tip = document.querySelector('[role="tooltip"]');
+		// 与输入栏其他悬停提示同一种气泡。
+		const tip = document.querySelector('[data-slot="tooltip"]');
 		expect(tip?.textContent).toBe(TOOLTIP);
 		// 关键断言：提示不是触发器的后代。留在原地的话父级的 overflow-clip 会裁掉它，
 		// isolate 又把它关在自己的层里，压不过右边的活动面板。
 		expect(container.contains(tip as Node)).toBe(false);
 		expect(document.body.contains(tip as Node)).toBe(true);
+
+		await act(async () => root.unmount());
+		container.remove();
+	});
+
+	it("悬停卡片列出读数与用量，点底部的入口打开构成并收起卡片", async () => {
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		const opened: string[] = [];
+		await act(async () =>
+			root.render(
+				view({
+					hint: { title: "上下文", value: "22%", detail: "234k / 1.0M tokens", action: "查看构成", percent: 22.4 },
+					onHintAction: () => opened.push("details"),
+				}),
+			),
+		);
+		const trigger = container.firstElementChild;
+		if (!(trigger instanceof HTMLElement)) throw new Error("missing ring trigger");
+		await act(async () => {
+			trigger.dispatchEvent(pointerEvent("pointerover", true));
+			vi.advanceTimersByTime(300);
+		});
+
+		const card = document.querySelector("[data-context-ring-hint]");
+		expect(card?.textContent).toContain("上下文");
+		expect(card?.textContent).toContain("22%");
+		expect(card?.textContent).toContain("234k / 1.0M tokens");
+
+		const action = [...document.querySelectorAll("button")].find((node) => node.textContent === "查看构成");
+		if (!action) throw new Error("missing action");
+		await act(async () => {
+			action.click();
+			vi.advanceTimersByTime(300);
+		});
+		expect(opened).toEqual(["details"]);
+		expect(document.querySelector("[data-context-ring-hint]")).toBeNull();
 
 		await act(async () => root.unmount());
 		container.remove();
@@ -73,7 +111,7 @@ describe("ContextRingView tooltip", () => {
 		await act(async () => root.render(view()));
 		expect(container.textContent).toBe("");
 
-		await act(async () => root.render(view("22%")));
+		await act(async () => root.render(view({ label: "22%" })));
 		expect(container.textContent).toBe("22%");
 
 		await act(async () => root.unmount());
@@ -81,14 +119,14 @@ describe("ContextRingView tooltip", () => {
 	});
 });
 
-function view(label?: string | null): ReactElement {
+function view(extra: Partial<ContextRingViewProps> = {}): ReactElement {
 	return createElement(ContextRingView, {
 		percent: 22.4,
 		offset: 10,
 		color: "currentColor",
 		isCompacting: false,
 		tooltip: TOOLTIP,
-		...(label !== undefined ? { label } : {}),
+		...extra,
 	});
 }
 

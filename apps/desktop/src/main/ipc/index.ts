@@ -1,5 +1,6 @@
 import type { WebContents } from "electron";
 import type { ActionApprovalBroker } from "../app-actions/approval-broker.js";
+import { getBuiltinBrowserHost } from "../builtin-browser/index.js";
 import { getMessageAnnotationService } from "../message-annotations/host.js";
 import { registerNotificationIpc } from "../notifications/index.js";
 import type { PluginActionService } from "../plugins/plugin-action-service.js";
@@ -9,6 +10,7 @@ import { registerAgentTeamsIpc } from "./agent-teams.js";
 import { registerAppMonitorIpc } from "./app-monitor.js";
 import { registerAppshotIpc } from "./appshot.js";
 import { registerBrowserCaptureIpc } from "./browser-capture.js";
+import { registerBuiltinBrowserIpc } from "./builtin-browser.js";
 import { registerClipboardIpc } from "./clipboard.js";
 import { registerConversationTagsIpc } from "./conversation-tags.js";
 import { registerDebugIpc } from "./debug.js";
@@ -49,6 +51,7 @@ import { registerUpdaterIpc } from "./updater.js";
 import { registerWebhookIpc } from "./webhook.js";
 
 interface IpcTeardown {
+	teardownBuiltinBrowser: () => void;
 	teardownBrowserCapture: () => void;
 	teardownMessageAnnotations: () => void;
 	teardownAbilities: () => void;
@@ -104,8 +107,10 @@ export function registerAllIpc(
 		remoteAccessManager: import("../remote-control/desktop-remote-access-manager.js").DesktopRemoteAccessManager;
 	},
 ): IpcTeardown {
+	const builtinBrowserHost = getBuiltinBrowserHost();
 	return {
-		teardownBrowserCapture: registerBrowserCaptureIpc(webContents),
+		teardownBuiltinBrowser: registerBuiltinBrowserIpc(webContents, builtinBrowserHost),
+		teardownBrowserCapture: registerBrowserCaptureIpc(webContents, builtinBrowserHost),
 		teardownMessageAnnotations: registerMessageAnnotationsIpc(webContents, getMessageAnnotationService()),
 		teardownAbilities: registerAbilitiesIpc(),
 		teardownMarkdown: registerMarkdownIpc(webContents),
@@ -154,6 +159,7 @@ export function registerAllIpc(
 }
 
 export function teardownAllIpc(teardown: IpcTeardown): void {
+	teardown.teardownBuiltinBrowser();
 	teardown.teardownBrowserCapture();
 	teardown.teardownMessageAnnotations();
 	teardown.teardownAbilities();

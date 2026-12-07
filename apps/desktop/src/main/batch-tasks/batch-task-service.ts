@@ -8,6 +8,7 @@ import { getAppLogger } from "../logger.js";
 import {
 	abortTask as abortTaskExecutor,
 	emitBatchTaskEvent,
+	enqueueResumeAfterFailure,
 	enqueueResumeTask,
 	enqueueRunTask,
 	getQueuedTaskIds,
@@ -423,6 +424,28 @@ export class BatchTaskService {
 		}
 		const resumeText = text?.trim() ? text : undefined;
 		enqueueResumeTask(project, task, this.getRuntime(), resumeText ?? "继续");
+		return this.result(projectId, [taskId]);
+	}
+
+	/**
+	 * Picks a failed or paused task up in its existing session without a new prompt,
+	 * unlike `retryTask`, which discards the session and its outputs and starts over.
+	 */
+	async resumeTaskAfterFailure(projectId: string, taskId: string): Promise<BatchTaskCommandResult> {
+		const { project, task } = await this.requireTask(projectId, taskId);
+		if (isTaskRunning(taskId) || isTaskQueued(taskId)) {
+			throw new BatchTaskServiceError("BATCH_TASK_ACTIVE", "运行中或排队中的任务不能恢复。", {
+				projectId,
+				taskIds: [taskId],
+			});
+		}
+		if ((task.status !== "failed" && task.status !== "paused") || !task.sessionId) {
+			throw new BatchTaskServiceError("BATCH_TASK_NOT_RESUMABLE", "只有保留了会话的失败或暂停任务可以恢复。", {
+				projectId,
+				taskIds: [taskId],
+			});
+		}
+		enqueueResumeAfterFailure(project, task, this.getRuntime());
 		return this.result(projectId, [taskId]);
 	}
 

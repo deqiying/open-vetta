@@ -432,6 +432,10 @@
         "images": {
           "title": "Image processing",
           "description": "Configure image normalization, safety limits, compression, and model request budgets."
+        },
+        "tools": {
+          "title": "Tool loading",
+          "description": "Choose whether non-core tools are loaded on demand or sent in full with every request."
         }
       },
       "vetta": {
@@ -442,6 +446,10 @@
       }
     },
     "fields": {
+      "loadOnDemand": {
+        "title": "Load tools on demand",
+        "description": "Send only core tools with every request and load the rest through tool search when needed. Saves tokens in long conversations; turn it off for small models that struggle to call tool search."
+      },
       "enabled": {
         "title": "Automatic compaction",
         "description": "Compact long conversations as they approach the model limit. Manual compaction remains available when this is off."
@@ -456,7 +464,7 @@
       },
       "keepRecentTokens": {
         "title": "Recent conversation kept after compaction (tokens)",
-        "description": "Keep about this many tokens of recent conversation verbatim when compacting; older content is summarized."
+        "description": "Keep about this many tokens of recent conversation verbatim when compacting; older content is summarized. 0 keeps only the most recent step."
       },
       "autoResize": {
         "title": "Automatic resize",
@@ -612,6 +620,13 @@
     },
     "transportLoadFailed": "Could not load the model transport setting",
     "transportSaveFailed": "Could not save the model transport setting",
+    "networkTitle": "Network protocol",
+    "networkDescription": "HTTP version used for model requests.",
+    "http3Label": "Use HTTP/3 (QUIC)",
+    "http3Description": "Off by default, so model requests use HTTP/2. Some networks and VPNs handle UDP poorly, and with HTTP/3 on, replies may stop midway (ERR_QUIC_PROTOCOL_ERROR). Applies to the whole app after a restart.",
+    "http3RestartRequired": "Saved. Restart Vetta to apply.",
+    "http3LoadFailed": "Could not load the HTTP/3 setting",
+    "http3SaveFailed": "Could not save the HTTP/3 setting",
     "loading": "Loading…",
     "noProvidersAdded": "No providers configured yet. Add one below.",
     "models": "models",
@@ -1499,6 +1514,7 @@
   },
   "section_models-thinking": "Thinking Mode",
   "section_models-transport": "OpenAI Responses transport",
+  "section_models-network": "Network protocol",
   "section_models-preset-providers": "Preset Providers",
   "section_models-providers": "AI Services",
   "section_models-remote-providers": "Remote Providers",
@@ -1608,6 +1624,7 @@
   "loadFailed": "Failed to load",
   "added": "Added",
   "jsonMustHaveMcpServers": "JSON must contain a mcpServers object",
+  "jsonPasteNoServers": "No connectors found. Paste a full mcpServers config, or a named entry such as \"name\": { ... }.",
   "jsonTypeMustBeStdioOrHttp": "Server \"{{name}}\" type must be \"stdio\", \"http\" or \"sse\"",
   "jsonMissingUrl": "Server \"{{name}}\" is missing the url field",
   "jsonMissingCommand": "Server \"{{name}}\" is missing the command field",
@@ -1634,7 +1651,7 @@
     "customConnector": "Custom connector",
     "customConnectorTitle": "Add custom connector",
     "manualHint": "Enter your own MCP config. Most people only need Recommended.",
-    "jsonHint": "Paste standard MCP JSON. Its connectors will be merged into your existing configuration.",
+    "jsonHint": "Paste MCP JSON. Its connectors will be merged into your existing configuration. Paste a full mcpServers config, or just the \"name\": { ... } entry.",
     "jsonInputLabel": "MCP JSON configuration",
     "useJsonConfig": "JSON configuration",
     "useFormConfig": "Form configuration",

@@ -29,7 +29,6 @@ import { ToolPathTooltip } from "./tool-views/shared/ToolPathTooltip";
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
 	exportMode?: boolean;
-	defaultExpanded?: boolean;
 	/** Work 模式传 true：工具名走 i18n 语义别名。 */
 	aliased?: boolean;
 }
@@ -158,7 +157,7 @@ function ToolCallContent({
 					))}
 				</div>
 			) : null}
-			{block.isError ? (
+			{block.isError && block.uiDetails?.toolSearch?.kind !== "not_loaded" ? (
 				<div className="mt-1 text-[11px] font-medium text-destructive/70">{t("toolCall.error")}</div>
 			) : null}
 		</>
@@ -315,8 +314,12 @@ function StreamingToolOutput({ text }: { text: string }) {
 }
 
 function ToolErrorResult({ block }: { block: ToolCallBlock }) {
+	// A not-loaded stub result is guidance for the model, not a failure the user needs to see in red.
+	const tone = block.uiDetails?.toolSearch?.kind === "not_loaded" ? "text-muted-foreground/60" : "text-destructive/70";
 	return block.isError && block.result ? (
-		<pre className="mt-2 max-h-[300px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-[1.5] text-destructive/70">
+		<pre
+			className={`mt-2 max-h-[300px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-[1.5] ${tone}`}
+		>
 			{block.result}
 		</pre>
 	) : null;
@@ -382,14 +385,13 @@ function EmbeddedToolCallDetails({
 export function ToolCallBlockViewHost({
 	block,
 	exportMode = false,
-	defaultExpanded = false,
 	aliased = false,
 }: ToolCallBlockProps): JSX.Element {
 	const projection = projectToolCallBlock(block, exportMode);
 	const label = useToolCallLabel(block, aliased);
 	const pluginSlot = useToolCallPluginSlot(block.toolName);
 	const backgroundTask = useToolCallBackgroundTask(block.toolCallId, projection.shellCommand);
-	const expansion = useToolCallExpansion(exportMode, block.toolCallId, defaultExpanded);
+	const expansion = useToolCallExpansion(exportMode, block.toolCallId);
 	const timing = useToolCallTiming(block);
 	const approvedPlan = approvedPlanOf(block, exportMode);
 

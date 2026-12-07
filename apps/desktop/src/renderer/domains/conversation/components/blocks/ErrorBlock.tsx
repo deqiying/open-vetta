@@ -1,6 +1,7 @@
 import { openSettingsModal, type ErrorBlock } from "@shared/store/atoms";
 import { ErrorBlockView as ThemeErrorBlockView } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { useTranslation } from "react-i18next";
+import { useFailureRecoveryEntry } from "../../conversation-view/failure-recovery";
 import type { ChatErrorKind } from "../../services/classifyChatError";
 import { useExpansion } from "../message-list/expansionStore";
 
@@ -31,6 +32,7 @@ interface ErrorBlockProps {
 export function ErrorBlockView({ block, exportMode = false }: ErrorBlockProps): JSX.Element {
 	const { t } = useTranslation("chat");
 	const [expanded, toggleExpanded] = useExpansion(`error-detail:${block.id}`);
+	const recovery = useFailureRecoveryEntry("error-block", block.id);
 
 	const kind = block.kind;
 	const action = kind === "auth" ? ACTION_BY_KIND[kind] : undefined;
@@ -72,6 +74,17 @@ export function ErrorBlockView({ block, exportMode = false }: ErrorBlockProps): 
 					? {
 							label: t(action.labelKey),
 							onClick: () => openSettingsModal({ tab: action.tab }),
+						}
+					: undefined
+			}
+			primaryAction={
+				!exportMode && recovery.offered
+					? {
+							label: t("messageList.errorBlock.resume"),
+							pendingLabel: t("messageList.errorBlock.resuming"),
+							title: t("messageList.errorBlock.resumeTitle"),
+							pending: recovery.pending,
+							onClick: recovery.run,
 						}
 					: undefined
 			}

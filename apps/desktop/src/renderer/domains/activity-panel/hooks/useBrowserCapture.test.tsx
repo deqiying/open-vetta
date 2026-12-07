@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createStore, getDefaultStore, Provider } from "jotai";
-import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeInputDraftKeyAtom, browserCapturesAtom, toastsAtom } from "@shared/store/atoms";
-import { BrowserCaptureDraftCards } from "@shared/components/BrowserCaptures";
-import { BrowserCaptureDialog } from "@shared/components/BrowserCaptureDialog";
-import { BrowserSelectionView } from "@vetta-org/theme-ui/activity";
 import type { DesktopApi } from "@preload/api";
-import { useBrowserCapture, type CaptureGuest } from "./useBrowserCapture";
+import { BrowserCaptureDialog } from "@shared/components/BrowserCaptureDialog";
+import { BrowserCaptureDraftCards } from "@shared/components/BrowserCaptures";
+import { activeInputDraftKeyAtom, browserCapturesAtom, toastsAtom } from "@shared/store/atoms";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { BrowserSelectionView } from "@vetta-org/theme-ui/activity";
+import { createStore, getDefaultStore, Provider } from "jotai";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BrowserCaptureTarget } from "../../../../shared/browser-capture";
+import { useBrowserCapture } from "./useBrowserCapture";
 
-const translated = vi.hoisted(() => ({ t: (key: string) => key === "browserCapture.add" ? "Add screenshot" : key === "browserCapture.note" ? "Preview note" : key }));
+const translated = vi.hoisted(() => ({
+	t: (key: string) =>
+		key === "browserCapture.add" ? "Add screenshot" : key === "browserCapture.note" ? "Preview note" : key,
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => translated }));
 
 const inspection = {
@@ -23,26 +27,29 @@ const inspection = {
 	],
 };
 
-let captureTestGuest: CaptureGuest;
+let setHarnessUrl: ((next: string) => void) | undefined;
 
 function Harness() {
-	const guest = useRef(
-		Object.assign(document.createElement("div"), {
-			getWebContentsId: () => 42,
-			getURL: () => inspection.url,
-		}) as CaptureGuest,
-	);
-	const capture = useBrowserCapture(guest, "workspace-1");
-	captureTestGuest = guest.current;
+	const [url, setUrl] = useState(inspection.url);
+	setHarnessUrl = setUrl;
+	const capture = useBrowserCapture({ workspaceId: "workspace-1", tabId: "tab-1", url });
 	return (
 		<>
 			<output aria-label="Capture mode">{capture.mode ?? "idle"}</output>
+			{capture.frozenFrame ? <output aria-label="Frozen frame">{capture.frozenFrame.dataUrl}</output> : null}
 			<button onClick={capture.start}>Select screenshot</button>
 			{capture.mode && capture.inspection ? (
 				<>
-					<BrowserSelectionView mode={capture.mode} viewport={capture.inspection.viewport}
-						rect={capture.rect} disabled={capture.busy} label="Select screenshot"
-						onInspect={capture.inspect} onRegionChange={capture.setRegion} onScroll={capture.scroll} />
+					<BrowserSelectionView
+						mode={capture.mode}
+						viewport={capture.inspection.viewport}
+						rect={capture.rect}
+						disabled={capture.busy}
+						label="Select screenshot"
+						onInspect={capture.inspect}
+						onRegionChange={capture.setRegion}
+						onScroll={capture.scroll}
+					/>
 					<button onClick={() => void capture.inspect(15, 25, true)}>Pick Save</button>
 					<button onClick={capture.expand}>Expand</button>
 					<button onClick={() => capture.setRegion({ x: 20, y: 30, width: 200, height: 100 })}>Draw region</button>
@@ -96,8 +103,25 @@ function setup(
 	const store = createStore();
 	store.set(activeInputDraftKeyAtom, "conversation-a");
 	let imageId = 0;
-	const api: Pick<DesktopApi, "browserCapture"> & { dialog: Pick<DesktopApi["dialog"], "persistImages"> } = {
-		browserCapture: { inspect: async () => inspection, capture: capturePage, scroll: async () => undefined },
+	const api = {
+		browser: {
+			captureSnapshot: vi.fn(async () => ({
+				dataUrl: "data:image/jpeg;base64,aW5pdA==",
+				width: 600,
+				height: 400,
+				url: inspection.url,
+			})),
+		},
+		browserCapture: {
+			inspect: async () => inspection,
+			capture: capturePage,
+			scroll: async () => ({
+				dataUrl: "data:image/jpeg;base64,c2Nyb2xsZWQ=",
+				width: 600,
+				height: 400,
+				url: inspection.url,
+			}),
+		},
 		dialog: { persistImages: async () => [{ path: `C:/capture-${++imageId}.png`, format: "png", sizeBytes: 3 }] },
 	};
 	Object.defineProperty(window, "vetta", { configurable: true, value: api });
@@ -110,115 +134,61 @@ function setup(
 }
 
 describe("browser screenshot workflow", () => {
-	it("captures an element after viewport layout changes instead of cancelling selection", async () => {
-		let resize: ResizeObserverCallback | undefined;
-		let observed: Element | undefined;
-		vi.stubGlobal("ResizeObserver", class {
-			constructor(callback: ResizeObserverCallback) { resize = callback; }
-			observe(target: Element) { observed = target; }
-			unobserve() {}
-			disconnect() {}
-		});
-		const store = setup();
+	it("captures an initial frozen frame on start and updates it when scrolling", async () => {
+		setup();
 		fireEvent.click(screen.getByText("Select screenshot"));
-		fireEvent.click(await screen.findByText("Pick Save"));
-		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
-		act(() => {
-			for (const height of [400, 300]) {
-				resize?.([{ target: observed, contentRect: { width: 600, height } } as ResizeObserverEntry], {} as ResizeObserver);
-			}
-		});
-		fireEvent.click(screen.getByText("Confirm screenshot"));
-		fireEvent.click(await screen.findByText("Add screenshot"));
-		expect(store.get(browserCapturesAtom)).toHaveLength(1);
-		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).not.toContain("browserCapture.changed");
-	});
-	it("does not discard a screenshot when capture feedback resizes the guest", async () => {
-		let resize: ResizeObserverCallback | undefined;
-		let observed: Element | undefined;
-		vi.stubGlobal("ResizeObserver", class {
-			constructor(callback: ResizeObserverCallback) { resize = callback; }
-			observe(target: Element) { observed = target; }
-			unobserve() {}
-			disconnect() {}
-		});
-		const notifySize = (height: number) => {
-			resize?.([{ target: observed, contentRect: { width: 600, height } } as ResizeObserverEntry], {} as ResizeObserver);
-		};
-		let finish: ((value: { data: string; width: number; height: number }) => void) | undefined;
-		const store = setup(() => new Promise((resolve) => { finish = resolve; }));
-		fireEvent.click(screen.getByText("Select screenshot"));
-		fireEvent.click(await screen.findByText("Pick Save"));
-		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
-		act(() => notifySize(400));
-		fireEvent.click(screen.getByText("Confirm screenshot"));
-		act(() => notifySize(399));
-		await act(async () => { finish?.({ data: "cG5n", width: 1200, height: 800 }); });
-		fireEvent.click(await screen.findByText("Add screenshot"));
-		expect(store.get(browserCapturesAtom)).toHaveLength(1);
-		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).not.toContain("browserCapture.changed");
+		await waitFor(() =>
+			expect(screen.getByLabelText("Frozen frame").textContent).toBe("data:image/jpeg;base64,aW5pdA=="),
+		);
+		const surface = await screen.findByRole("application");
+		vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+		fireEvent.wheel(surface, { deltaY: 120, clientX: 50, clientY: 60 });
+		await waitFor(() =>
+			expect(screen.getByLabelText("Frozen frame").textContent).toBe("data:image/jpeg;base64,c2Nyb2xsZWQ="),
+		);
 	});
 
-	it("ignores iframe navigation but cancels selection for main-frame navigation", async () => {
+	it("cancels selection when the active tab navigates to a new URL", async () => {
 		const store = setup();
-		const guest = captureTestGuest;
 		fireEvent.click(screen.getByText("Select screenshot"));
 		fireEvent.click(await screen.findByText("Pick Save"));
 		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
-		act(() => guest?.dispatchEvent(Object.assign(new Event("did-start-navigation"), { isMainFrame: false })));
-		expect(screen.getByLabelText("Capture mode").textContent).toBe("element");
-		act(() => guest?.dispatchEvent(Object.assign(new Event("did-start-navigation"), { isMainFrame: true })));
+		act(() => setHarnessUrl?.("http://localhost:3000/other"));
 		expect(screen.getByLabelText("Capture mode").textContent).toBe("idle");
 		expect(store.get(browserCapturesAtom)).toEqual([]);
 		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).toContain("browserCapture.changed");
 	});
-	it.each([false, true])("captures the original hit chain when the selection center hits another element (expanded: %s)", async (expand) => {
-		const store = setup();
-		window.vetta.browserCapture.inspect = async (_id, point) => ({
-			...inspection,
-			elements: point.x === 15 && point.y === 25 ? inspection.elements : [{
-				rect: { x: 50, y: 30, width: 20, height: 20 },
-				element: { tag: "div", text: "Overlay", locator: "#overlay" },
-			}],
-		});
-		fireEvent.click(screen.getByText("Select screenshot"));
-		fireEvent.click(await screen.findByText("Pick Save"));
-		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
-		if (expand) fireEvent.click(screen.getByText("Expand"));
-		fireEvent.click(screen.getByText("Confirm screenshot"));
-		fireEvent.click(await screen.findByText("Add screenshot"));
-		expect(store.get(browserCapturesAtom)[0]).toMatchObject({
-			mode: "element",
-			element: expand ? inspection.elements[1].element : inspection.elements[0].element,
-			rect: expand ? inspection.elements[1].rect : inspection.elements[0].rect,
-		});
-		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).not.toContain("browserCapture.changed");
-	});
 
-	it("captures the current page after an element moves, retaining the chosen rectangle", async () => {
-		let pageState = "before movement";
-		let capturedState = "";
-		const store = setup(async () => {
-			capturedState = pageState;
-			return { data: "cG5n", width: 1200, height: 800 };
-		});
-		fireEvent.click(screen.getByText("Select screenshot"));
-		fireEvent.click(await screen.findByText("Pick Save"));
-		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
-		window.vetta.browserCapture.inspect = async () => ({
-			...inspection,
-			elements: inspection.elements.map((item) => ({ ...item, rect: { ...item.rect, x: item.rect.x + 20 } })),
-		});
-		pageState = "after movement";
-		fireEvent.click(screen.getByText("Confirm screenshot"));
-		fireEvent.change(await screen.findByLabelText("Preview note"), { target: { value: "Use this area" } });
-		fireEvent.click(screen.getByText("Add screenshot"));
-		expect(capturedState).toBe("after movement");
-		expect(store.get(browserCapturesAtom)[0]).toMatchObject({
-			mode: "element", rect: inspection.elements[0].rect, note: "Use this area",
-		});
-		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).not.toContain("browserCapture.changed");
-	});
+	it.each([false, true])(
+		"captures the original hit chain when the selection center hits another element (expanded: %s)",
+		async (expand) => {
+			const store = setup();
+			window.vetta.browserCapture.inspect = async (_target, point) => ({
+				...inspection,
+				elements:
+					point.x === 15 && point.y === 25
+						? inspection.elements
+						: [
+								{
+									rect: { x: 50, y: 30, width: 20, height: 20 },
+									element: { tag: "div", text: "Overlay", locator: "#overlay" },
+								},
+							],
+			});
+			fireEvent.click(screen.getByText("Select screenshot"));
+			fireEvent.click(await screen.findByText("Pick Save"));
+			await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
+			if (expand) fireEvent.click(screen.getByText("Expand"));
+			fireEvent.click(screen.getByText("Confirm screenshot"));
+			fireEvent.click(await screen.findByText("Add screenshot"));
+			expect(store.get(browserCapturesAtom)[0]).toMatchObject({
+				mode: "element",
+				element: expand ? inspection.elements[1].element : inspection.elements[0].element,
+				rect: expand ? inspection.elements[1].rect : inspection.elements[0].rect,
+			});
+		},
+	);
+
 	it("hovers then drags and annotates a region through one entry without a late hover replacing it", async () => {
 		const store = setup();
 		fireEvent.click(screen.getByText("Select screenshot"));
@@ -228,12 +198,17 @@ describe("browser screenshot workflow", () => {
 		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
 		const inspect = window.vetta.browserCapture.inspect;
 		let finishHover: ((value: typeof inspection) => void) | undefined;
-		window.vetta.browserCapture.inspect = () => new Promise((resolve) => { finishHover = resolve; });
+		window.vetta.browserCapture.inspect = () =>
+			new Promise((resolve) => {
+				finishHover = resolve;
+			});
 		fireEvent.pointerMove(surface, { clientX: 20, clientY: 30 });
 		fireEvent.pointerDown(surface, { button: 0, clientX: 20, clientY: 30 });
 		fireEvent.pointerMove(surface, { clientX: 220, clientY: 130 });
 		fireEvent.pointerUp(surface, { clientX: 220, clientY: 130 });
-		await act(async () => { finishHover?.(inspection); });
+		await act(async () => {
+			finishHover?.(inspection);
+		});
 		expect(screen.getByLabelText("Capture mode").textContent).toBe("region");
 		expect(screen.getByText("200")).toBeTruthy();
 		window.vetta.browserCapture.inspect = inspect;
@@ -241,15 +216,21 @@ describe("browser screenshot workflow", () => {
 		fireEvent.change(await screen.findByLabelText("Preview note"), { target: { value: "Adjust spacing" } });
 		fireEvent.click(screen.getByText("Add screenshot"));
 		expect(store.get(browserCapturesAtom)[0]).toMatchObject({
-			mode: "region", note: "Adjust spacing", rect: { x: 20, y: 30, width: 200, height: 100 },
+			mode: "region",
+			note: "Adjust spacing",
+			rect: { x: 20, y: 30, width: 200, height: 100 },
 		});
 		expect(store.get(browserCapturesAtom)[0].element).toBeUndefined();
 	});
+
 	it("exits selection when an older preload has no screenshot bridge instead of leaving a dead overlay", async () => {
 		const frames: FrameRequestCallback[] = [];
 		const store = setup();
 		Object.defineProperty(window, "vetta", { configurable: true, value: { dialog: window.vetta.dialog } });
-		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+			frames.push(callback);
+			return frames.length;
+		});
 		fireEvent.click(screen.getByText("Select screenshot"));
 		await act(async () => {
 			frames.shift()?.(0);
@@ -260,10 +241,13 @@ describe("browser screenshot workflow", () => {
 		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).toContain("browserCapture.restartRequired");
 		expect(store.get(browserCapturesAtom)).toEqual([]);
 	});
+
 	it("recovers from a synchronous bridge failure and allows selection to be retried", async () => {
 		setup();
 		const inspect = window.vetta.browserCapture.inspect;
-		window.vetta.browserCapture.inspect = () => { throw new Error("Host API access denied"); };
+		window.vetta.browserCapture.inspect = () => {
+			throw new Error("Host API access denied");
+		};
 		fireEvent.click(screen.getByText("Select screenshot"));
 		await waitFor(() => expect(screen.getByLabelText("Capture mode").textContent).toBe("idle"));
 		expect(getDefaultStore().get(toastsAtom).map((toast) => toast.message)).toContain("browserCapture.failed");
@@ -272,6 +256,7 @@ describe("browser screenshot workflow", () => {
 		fireEvent.click(await screen.findByText("Pick Save"));
 		await waitFor(() => expect(screen.getByText("100")).toBeTruthy());
 	});
+
 	it("coalesces rapid pointer movement while an element inspection is in flight", async () => {
 		setup();
 		fireEvent.click(screen.getByText("Select screenshot"));
@@ -280,7 +265,7 @@ describe("browser screenshot workflow", () => {
 		const points: Array<{ x: number; y: number }> = [];
 		let inFlight = 0;
 		let maxInFlight = 0;
-		const inspect = async (_guestId: number, point: { x: number; y: number }) => {
+		const inspect = async (_target: BrowserCaptureTarget, point: { x: number; y: number }) => {
 			points.push(point);
 			inFlight++;
 			maxInFlight = Math.max(maxInFlight, inFlight);
@@ -324,14 +309,13 @@ describe("browser screenshot workflow", () => {
 		await act(async () => {
 			finishes[1]?.({
 				...inspection,
-				elements: [
-					{ ...inspection.elements[0]!, rect: { ...inspection.elements[0]!.rect, width: 100 } },
-				],
+				elements: [{ ...inspection.elements[0]!, rect: { ...inspection.elements[0]!.rect, width: 100 } }],
 			});
 		});
 		expect(screen.getByText("100")).toBeTruthy();
 		vi.useRealTimers();
 	});
+
 	it("selects an element, expands it, annotates it, then independently edits and removes two captures", async () => {
 		const store = setup();
 		fireEvent.click(screen.getByText("Select screenshot"));
@@ -353,18 +337,19 @@ describe("browser screenshot workflow", () => {
 		fireEvent.click(screen.getByText("Confirm screenshot"));
 		fireEvent.click(await screen.findByText("Add screenshot"));
 		expect(screen.queryByRole("textbox")).toBeNull();
-		fireEvent.click(screen.getAllByRole("button", {name: "Demo"})[1]);
-		fireEvent.change(screen.getByRole("textbox"), {target: {value: "Discard this"}});
-		fireEvent.click(screen.getByRole("button", {name:"browserCapture.cancel"}));
-		fireEvent.click(screen.getAllByRole("button", {name: "Demo"})[1]);
+		fireEvent.click(screen.getAllByRole("button", { name: "Demo" })[1]!);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "Discard this" } });
+		fireEvent.click(screen.getByRole("button", { name: "browserCapture.cancel" }));
+		fireEvent.click(screen.getAllByRole("button", { name: "Demo" })[1]!);
 		expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
 		fireEvent.change(screen.getByRole("textbox"), { target: { value: "Change spacing" } });
-		fireEvent.click(screen.getByRole("button", {name:"browserCapture.save"}));
+		fireEvent.click(screen.getByRole("button", { name: "browserCapture.save" }));
 		expect(store.get(browserCapturesAtom).map((item) => item.note)).toEqual(["Move the toolbar", "Change spacing"]);
-		fireEvent.click(screen.getAllByRole("button", { name: "browserCapture.remove" })[0]);
+		fireEvent.click(screen.getAllByRole("button", { name: "browserCapture.remove" })[0]!);
 		expect(store.get(browserCapturesAtom)).toHaveLength(1);
 		expect(store.get(browserCapturesAtom)[0]).toMatchObject({ mode: "region", note: "Change spacing" });
 	});
+
 	it("cancels selection with Escape before attaching anything", async () => {
 		const store = setup();
 		fireEvent.click(screen.getByText("Select screenshot"));
@@ -373,6 +358,7 @@ describe("browser screenshot workflow", () => {
 		expect(screen.queryByText("Draw region")).toBeNull();
 		expect(store.get(browserCapturesAtom)).toEqual([]);
 	});
+
 	it("does not attach a screenshot whose asynchronous capture finishes after a conversation switch", async () => {
 		let finish: ((result: { data: string; width: number; height: number }) => void) | undefined;
 		const store = setup(

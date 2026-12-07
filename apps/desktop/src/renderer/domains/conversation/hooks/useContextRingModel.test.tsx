@@ -68,13 +68,40 @@ describe("useContextRingModel", () => {
 		expect(result.current?.tooltip).toBe("contextRing.tooltip.usage");
 	});
 
-	it("hides percentLabel when compacting or when context usage is unknown", () => {
+	it("builds the hover card: rounded percent with a bar, a decimal while small, and a warning near the limit", () => {
 		const store = createStore();
-		store.set(contextUsageAtom, { percent: null, contextWindow: 100_000 });
 		const wrapper = ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>;
-
+		store.set(contextUsageAtom, { percent: null, contextTokens: 40_400, contextWindow: 100_000 });
 		const { result } = renderHook(() => useDefaultContextRingModel(false), { wrapper });
+
+		expect(result.current?.hint).toMatchObject({
+			title: "contextRing.hint.title",
+			value: "40%",
+			detail: "contextRing.hint.used",
+			action: "contextRing.hint.openDetails",
+			critical: false,
+		});
+		expect(result.current?.hint.percent).toBeCloseTo(40.4);
+
+		act(() => store.set(contextUsageAtom, { percent: null, contextTokens: 3_200, contextWindow: 100_000 }));
+		expect(result.current?.hint.value).toBe("3.2%");
+
+		act(() => store.set(contextUsageAtom, { percent: null, contextTokens: 95_000, contextWindow: 100_000 }));
+		expect(result.current?.hint.critical).toBe(true);
+	});
+
+	it("drops the number and bar when usage is unknown or the context is being compacted", () => {
+		const store = createStore();
+		const wrapper = ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>;
+		store.set(contextUsageAtom, { percent: null, contextWindow: 100_000 });
+		const { result } = renderHook(() => useDefaultContextRingModel(false), { wrapper });
+
 		expect(result.current?.percentLabel).toBeNull();
+		expect(result.current?.hint).toEqual({
+			title: "contextRing.hint.title",
+			detail: "contextRing.hint.unknown",
+			action: "contextRing.hint.openDetails",
+		});
 	});
 
 	it("builds an independent context model for every team member", () => {
@@ -119,9 +146,7 @@ describe("useContextRingModel", () => {
 		expect(result.current).toHaveLength(2);
 		expect(result.current.map((scope) => scope.id)).toEqual(["leader", "reviewer"]);
 		expect(result.current[0]?.model.percent).toBe(20);
-		expect(result.current[0]?.model.percentLabel).toBe("20%");
 		expect(result.current[1]?.model.percent).toBe(50);
-		expect(result.current[1]?.model.percentLabel).toBeNull();
 		expect(result.current[1]?.model.isCompacting).toBe(true);
 	});
 });

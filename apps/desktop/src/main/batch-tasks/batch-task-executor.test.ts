@@ -58,6 +58,7 @@ vi.mock("./notification-templates.js", () => ({
 
 import {
 	type BatchTaskEvent,
+	enqueueResumeAfterFailure,
 	enqueueResumeTask,
 	enqueueRunTask,
 	getBatchTaskExecutorState,
@@ -176,6 +177,48 @@ describe("batch RuntimeHost consumer", () => {
 		});
 	});
 
+	it("resumes a failed task in its own session without sending a prompt", async () => {
+		const projectDir = await temporaryDirectory("desktop-batch-failed-project-");
+		const taskDir = await temporaryDirectory("desktop-batch-failed-task-");
+		const project = batchProject(projectDir);
+		const task = { ...batchTask(taskDir), status: "failed" as const, sessionId: "failed-session" };
+		project.tasks.push(task);
+		mocks.getTaskState.mockResolvedValue({
+			taskId: task.id,
+			status: "failed",
+			error: "503 service unavailable",
+			sessionId: "failed-session",
+			sessionPath: join(projectDir, ".vetta", "sessions", "failed.jsonl"),
+			executionMode: "full-access",
+			lastModified: 1,
+		});
+		// A resume that created a session or sent a prompt would fail the task; only a
+		// retry of the existing session lets its last reply end normally.
+		let lastReply = assistantMessage("503 service unavailable", "error");
+		const runtime = {
+			createSession: async () => {
+				throw new Error("a resume must not create a session");
+			},
+			prompt: async () => {
+				throw new Error("a resume after failure must not send a prompt");
+			},
+			retry: async (sessionId: string) => {
+				if (sessionId === "failed-session") lastReply = assistantMessage("resumed after failure");
+			},
+			getMessages: () => [lastReply],
+			renameSessionById: async () => {},
+		} as unknown as RuntimeHost;
+		const started = waitForBatchEvent((event) => event.type === "task.started" && event.taskId === task.id);
+		const settled = waitForBatchEvent(
+			(event) => (event.type === "task.completed" || event.type === "task.failed") && event.taskId === task.id,
+		);
+
+		enqueueResumeAfterFailure(project, task, runtime);
+		await expect(started).resolves.toMatchObject({ sessionId: "failed-session" });
+		await expect(settled).resolves.toMatchObject({ type: "task.completed" });
+		expect(mocks.saveTaskState.mock.calls.map(([, , state]) => state.status)).toEqual(["running", "completed"]);
+	});
+
 	it("aborts active work and does not drain queued work during shutdown", async () => {
 		const projectDir = await temporaryDirectory("desktop-batch-shutdown-project-");
 		const firstTaskDir = await temporaryDirectory("desktop-batch-shutdown-first-");
@@ -274,7 +317,7 @@ function batchTask(taskDir: string): BatchTask {
 	};
 }
 
-function assistantMessage(text: string): AssistantMessage {
+function assistantMessage(text: string, stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [{ type: "text", text }],
@@ -289,7 +332,7 @@ function assistantMessage(text: string): AssistantMessage {
 			totalTokens: 2,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
-		stopReason: "stop",
+		stopReason,
 		timestamp: 1,
 	};
 }

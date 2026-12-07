@@ -67,9 +67,22 @@ export function buildBrowserCaptureContext(
 	};
 }
 
+export const browserCaptureTargetSchema = z.object({
+	workspaceId: z.string().min(1),
+	tabId: z.string().min(1),
+});
+export type BrowserCaptureTarget = z.infer<typeof browserCaptureTargetSchema>;
+
+export interface BrowserCaptureFrame {
+	dataUrl: string;
+	width: number;
+	height: number;
+	url: string;
+}
+
 export interface BrowserCaptureApi {
 	inspect(
-		guestId: number,
+		target: BrowserCaptureTarget,
 		point: { x: number; y: number },
 	): Promise<{
 		url: string;
@@ -77,6 +90,9 @@ export interface BrowserCaptureApi {
 		viewport: { width: number; height: number };
 		elements: Array<{ rect: CaptureRect; element: CaptureElement }>;
 	}>;
-	capture(guestId: number, expectedUrl: string): Promise<{ data: string; width: number; height: number }>;
-	scroll(guestId: number, delta: { x: number; y: number; point: { x: number; y: number } }): Promise<void>;
+	capture(target: BrowserCaptureTarget, expectedUrl: string): Promise<{ data: string; width: number; height: number }>;
+	scroll(
+		target: BrowserCaptureTarget,
+		delta: { x: number; y: number; point: { x: number; y: number } },
+	): Promise<BrowserCaptureFrame | null>;
 }

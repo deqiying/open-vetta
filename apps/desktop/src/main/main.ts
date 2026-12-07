@@ -19,6 +19,7 @@ import { initializeAppMonitor, shutdownAppMonitor } from "./app-monitor/app-moni
 import { shutdownBatchTaskExecutor } from "./batch-tasks/batch-task-executor.js";
 import { initializeDesktopBatchTaskService } from "./batch-tasks/batch-task-service.js";
 import { shutdownBrowserAutomationService } from "./browser-automation/index.js";
+import { disposeBuiltinBrowserHost, peekBuiltinBrowserHost } from "./builtin-browser/index.js";
 import { parseActionCliCommand, runActionCliCommand } from "./cli/action-command.js";
 import { parseAgentRpcCommand, runAgentRpcCommand } from "./cli/agent-rpc-command.js";
 import { parseHelpCliCommand, runHelpCliCommand } from "./cli/help-command.js";
@@ -54,6 +55,7 @@ import { getLocalRpcServerEndpointFilePath } from "./local-rpc/endpoint-file.js"
 import { type DesktopLocalRpcServerHandle, startDesktopLocalRpcServer } from "./local-rpc/server.js";
 import { getAppLogger } from "./logger.js";
 import { MEDIA_PROTOCOL_PRIVILEGE, registerMediaProtocolHandler } from "./media-protocol.js";
+import { applyModelHttp3Preference } from "./network/model-http3.js";
 import { openExternalUrl } from "./open-external.js";
 import { startPetIdleGuard } from "./pet/pet-idle-guard.js";
 import { initializePetWindow } from "./pet-window.js";
@@ -237,6 +239,10 @@ if (isCliMode) {
 	// NDJSON progress + errors only.
 	process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true";
 }
+
+// 模型请求走 Chromium 网络栈，HTTP/3 偏好只能在 ready 之前以进程级开关生效。
+// agent-rpc 子进程同样发模型请求，走的也是这里。
+applyModelHttp3Preference(app.commandLine);
 
 // app 名字必须在任何 safeStorage 调用之前固定，且开发态与打包版取同一个值：
 // safeStorage 按 app 名字定位主密钥，名字分叉会让两侧各持一把密钥，
@@ -515,8 +521,9 @@ if (!gotSingleLock) {
 		ipcMain.handle("vetta:theme:set", (_event, mode: string) => {
 			nativeTheme.themeSource = mode as "system" | "light" | "dark";
 			const mainWindow = getMainWindow();
+			const isDark = mode === "dark" || (mode === "system" && nativeTheme.shouldUseDarkColors);
+			peekBuiltinBrowserHost()?.setTheme(isDark ? "dark" : "light");
 			if (mainWindow) {
-				const isDark = mode === "dark" || (mode === "system" && nativeTheme.shouldUseDarkColors);
 				mainWindow.setVibrancy(isDark ? "sidebar" : "sidebar");
 			}
 		});
@@ -529,6 +536,7 @@ if (!gotSingleLock) {
 		});
 
 		nativeTheme.on("updated", () => {
+			peekBuiltinBrowserHost()?.setTheme(nativeTheme.shouldUseDarkColors ? "dark" : "light");
 			const mainWindow = getMainWindow();
 			if (mainWindow) {
 				if (!isMac) {
@@ -906,6 +914,7 @@ setQuitCleanup(async () => {
 	// 面板没了，dev server 还占着端口在后台跑。同步、且排在所有 await 之前——后面任何
 	// 一步卡住，都不该连累到「关掉我启动的进程」这件事。
 	disposeAllTerminals();
+	disposeBuiltinBrowserHost();
 
 	const consumerShutdownResults = await Promise.allSettled([
 		shutdownScheduler(),

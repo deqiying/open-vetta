@@ -89,16 +89,21 @@ let shutdownPromise: Promise<void> | undefined;
 // 仅在主进程内存中维护——重启后队列丢失（pending 的任务回到"未执行"或上次
 // 持久化的状态），与 recoverRunningTasks() 把 stale running 标 failed 的行为一致。
 
+/**
+ * How a resumed task continues in its existing session: with a new user prompt,
+ * or by picking up after its failed reply without adding one.
+ */
+export type BatchTaskResume = { readonly kind: "prompt"; readonly text: string } | { readonly kind: "after-failure" };
+
 type PendingJob = {
 	project: BatchProject;
 	task: BatchTask;
 	runtime: RuntimeHost;
 	/**
-	 * When present, this job is a "resume" of a paused task: reuse the existing
-	 * sessionId on the task instead of creating a new session, and send this
-	 * text as the next user prompt. Absent on regular runs.
+	 * When present, this job resumes a paused or failed task: reuse the existing
+	 * sessionId on the task instead of creating a new session. Absent on regular runs.
 	 */
-	resumeText?: string;
+	resume?: BatchTaskResume;
 };
 
 const runningByProject = new Map<string, Set<string>>();
@@ -151,7 +156,7 @@ function enqueueJob(job: PendingJob, options?: { priority?: boolean }): void {
 	const existingIdx = queue.findIndex((j) => j.task.id === job.task.id);
 	if (existingIdx >= 0) {
 		// 同一任务已在队列里。如果新入队是优先（resume）就把它移到队首并替换
-		// payload（取最新的 resumeText/project 副本），否则保持原状跳过。
+		// payload（取最新的 resume/project 副本），否则保持原状跳过。
 		if (options?.priority) {
 			queue.splice(existingIdx, 1);
 			queue.unshift(job);
@@ -171,7 +176,7 @@ function enqueueJob(job: PendingJob, options?: { priority?: boolean }): void {
 			// 多个 paused 同时恢复时按 FIFO 插队首：先恢复的先在前。寻找当前
 			// 队列中第一个非 priority 项的位置，把新 job 插在所有 priority 项之后。
 			let insertAt = 0;
-			while (insertAt < queue.length && queue[insertAt].resumeText !== undefined) {
+			while (insertAt < queue.length && queue[insertAt].resume !== undefined) {
 				insertAt++;
 			}
 			queue.splice(insertAt, 0, job);
@@ -196,7 +201,7 @@ function launchJob(job: PendingJob): void {
 
 async function startJob(job: PendingJob): Promise<void> {
 	try {
-		await runTaskInner(job.project, job.task, job.runtime, job.resumeText);
+		await runTaskInner(job.project, job.task, job.runtime, job.resume);
 	} finally {
 		const running = getRunningSet(job.project.id);
 		running.delete(job.task.id);
@@ -237,7 +242,16 @@ export function enqueueResumeTask(
 	runtime: RuntimeHost,
 	resumeText: string = "继续",
 ): void {
-	enqueueJob({ project, task, runtime, resumeText }, { priority: true });
+	enqueueJob({ project, task, runtime, resume: { kind: "prompt", text: resumeText } }, { priority: true });
+}
+
+/**
+ * Enqueue a resume of a failed or paused task that adds no user prompt: the
+ * session picks up after its failed reply (Runtime retry), through the same
+ * scheduler and head-of-queue priority as a text resume.
+ */
+export function enqueueResumeAfterFailure(project: BatchProject, task: BatchTask, runtime: RuntimeHost): void {
+	enqueueJob({ project, task, runtime, resume: { kind: "after-failure" } }, { priority: true });
 }
 
 /**
@@ -442,10 +456,10 @@ async function runTaskInner(
 	project: BatchProject,
 	task: BatchTask,
 	runtime: RuntimeHost,
-	resumeText?: string,
+	resume?: BatchTaskResume,
 ): Promise<void> {
 	const abortController = new AbortController();
-	const isResume = resumeText !== undefined;
+	const isResume = resume !== undefined;
 	log.info(
 		`runTask${isResume ? " (resume)" : ""}: project=${project.id}(${project.name}), task=${task.id}(${task.name}), cwd=${task.cwd}`,
 	);
@@ -563,22 +577,27 @@ async function runTaskInner(
 		// 严格校验，对本地 provider 容易误报"模型不可用"：updateSettings 内部用
 		// getAvailable() 过滤，而本地 provider 的 hasAuth 在某些时序下不为 true，
 		// 模型会被静默忽略；prompt 路径已加 find() 回退，可以兜住这种情况。
-		const promptText = isResume ? (resumeText as string) : project.prompt;
-		log.info(
-			`Sending prompt for session ${sessionId}, model=${project.modelKey ?? "(session default)"}, resume=${isResume}`,
-		);
-		await runtime.prompt(sessionId, {
-			text: promptText,
-			...(!isResume && project.skill
-				? {
-						promptRef: {
-							kind: "skill" as const,
-							name: project.skill.name,
-						},
-					}
-				: {}),
-			...(project.modelKey ? { modelKey: project.modelKey } : {}),
-		});
+		if (resume?.kind === "after-failure") {
+			log.info(`Resuming session ${sessionId} after its failed reply`);
+			await runtime.retry(sessionId);
+		} else {
+			const promptText = resume ? resume.text : project.prompt;
+			log.info(
+				`Sending prompt for session ${sessionId}, model=${project.modelKey ?? "(session default)"}, resume=${isResume}`,
+			);
+			await runtime.prompt(sessionId, {
+				text: promptText,
+				...(!isResume && project.skill
+					? {
+							promptRef: {
+								kind: "skill" as const,
+								name: project.skill.name,
+							},
+						}
+					: {}),
+				...(project.modelKey ? { modelKey: project.modelKey } : {}),
+			});
+		}
 		log.info(`prompt returned, finalizing task ${task.id}`);
 
 		await finalizeTask(project.id, task.id, runtime);

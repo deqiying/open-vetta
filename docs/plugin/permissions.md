@@ -42,7 +42,9 @@ ctx.permissions.require("fs.read");  // 缺则抛 Plugin permission denied: fs.r
 | `ui.slot.input-action` | `registerInputAction` / `setPromptAttachment` | [ui-slots](./ui-slots.md#输入栏动作-registerinputaction) |
 | `ui.slot.new-session-context` | `ctx.ui.registerNewSessionContext()` | [ui-slots](./ui-slots.md#新会话上下文区-registernewsessioncontext) |
 | `ui.slot.header-action` | `ctx.ui.registerHeaderAction()` | [ui-slots](./ui-slots.md#会话页顶栏动作-registerheaderaction) |
-| `conversation.draft.read` | 新会话上下文区的 `context.draft`（未授予恒为空串） | 同上 |
+| `ui.slot.composer-action` | `ctx.ui.registerComposerAction()` | [ui-slots](./ui-slots.md#输入框按钮-registercomposeraction) |
+| `conversation.draft.read` | 新会话上下文区的 `context.draft`；输入框按钮的 `draft.read()`（未授予恒为空串） | 同上 |
+| `conversation.draft.write` | 输入框按钮的 `draft.replace()`（未授予时忽略） | [ui-slots](./ui-slots.md#输入框按钮-registercomposeraction) |
 | `ui.slot.message` | `ctx.ui.registerCardRenderer()` | [message-cards](./message-cards.md) |
 | `ui.slot.tool-call` | `ctx.ui.registerToolCallSlot()` | [ui-slots](./ui-slots.md#工具行内渲染-registertoolcallslot) |
 | `ui.slot.turn-card` | `ctx.ui.registerTurnCard()` | [ui-slots](./ui-slots.md#本轮-turn-卡-registerturncard) |
@@ -52,7 +54,7 @@ ctx.permissions.require("fs.read");  // 缺则抛 Plugin permission denied: fs.r
 | `ui.file-explorer.context-menu` | `ctx.fileExplorer.registerContextMenuAction()` | [file-explorer](./file-explorer.md#右键菜单) |
 | `ui.file-explorer.toolbar` | `ctx.fileExplorer.registerToolbarAction()` | [file-explorer](./file-explorer.md#工具栏动作) |
 | `workspace.read` | 文件列表查询、定位、刷新与事件 | [file-explorer](./file-explorer.md#工作区选择与定位) |
-| `agent.session.read` | `ctx.conversation.on()` + 对话 hook | [conversation-and-agent](./conversation-and-agent.md#对话读状态) |
+| `agent.session.read` | `ctx.conversation.on()` / `getMessages()` + 对话 hook | [conversation-and-agent](./conversation-and-agent.md#对话读状态) |
 | `agent.session.metrics` | `ctx.conversation.getGenerationMetrics()` / `onGenerationMetrics()` + `useGenerationMetrics`（只读速度与用量，看不到对话内容；已有 `agent.session.read` 则无需再声明） | [conversation-and-agent](./conversation-and-agent.md#生成指标) |
 | `agent.session.write` | `sendPrompt` / `insertText` / `abort` | [conversation-and-agent](./conversation-and-agent.md#对话驾驶) |
 | `agent.command.run` | `ctx.command.run` + 清单 `commands` | [conversation-and-agent](./conversation-and-agent.md#命令执行-command) |

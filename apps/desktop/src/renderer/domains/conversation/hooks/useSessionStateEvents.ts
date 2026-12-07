@@ -10,6 +10,7 @@ import {
 	isCompactingAtom,
 	isReloadingMcpAtom,
 	lastTurnUsageAtom,
+	modelImageInputNoticeBySessionAtom,
 	planModeStateBySessionAtom,
 	retryProgressAtom,
 	subagentsBySessionAtom,
@@ -67,6 +68,7 @@ function withSessionEntry<T>(previous: ReadonlyMap<string, T[]>, runtimeId: stri
  */
 export function useSessionStateEvents({ activeSessionRef, syncDurableHistory }: SessionStateEventsOptions) {
 	const setRetryProgress = useSetAtom(retryProgressAtom);
+	const setModelImageInputNotices = useSetAtom(modelImageInputNoticeBySessionAtom);
 	const setLastTurnUsage = useSetAtom(lastTurnUsageAtom);
 	const setContextUsage = useSetAtom(contextUsageAtom);
 	const setCompactionEligibility = useSetAtom(contextCompactionEligibilityAtom);
@@ -179,6 +181,12 @@ export function useSessionStateEvents({ activeSessionRef, syncDurableHistory }: 
 				case "retry.end":
 					setRetryProgress(null);
 					return;
+				case "session.notice":
+					setModelImageInputNotices((previous) => ({
+						...previous,
+						[runtimeId]: { provider: event.provider, modelId: event.modelId },
+					}));
+					return;
 				// Emitted per persisted assistant message.
 				case "usage.update": {
 					const startedAt = activeAssistantStartedAt(getDefaultStore().get(conversationFeedAtom).items);
@@ -248,6 +256,7 @@ export function useSessionStateEvents({ activeSessionRef, syncDurableHistory }: 
 			setContextUsage,
 			setIsCompacting,
 			setLastTurnUsage,
+			setModelImageInputNotices,
 			setRetryProgress,
 			syncDurableHistory,
 		],

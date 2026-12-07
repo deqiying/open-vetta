@@ -12,7 +12,7 @@ import chalk from "chalk";
 /** Render the Node CLI help text. Product option names come from Coding Agent; terminal presentation stays here. */
 export function printAgentHelp(): void {
 	const defaultCommandTool = resolveNodeCommandToolName(resolveNodeShell().executable);
-	const defaultTools = `read,${defaultCommandTool},edit,write,grep,glob,dir_tree,doc_to_pdf,extract_text_from_pdf,extract_text_from_img,render_pdf_page,current_time`;
+	const defaultTools = `read,${defaultCommandTool},edit,write,grep,glob,dir_tree,current_time`;
 
 	console.log(`${chalk.bold(APP_NAME)} - AI coding assistant with ${defaultTools} tools
 
@@ -42,6 +42,7 @@ ${chalk.bold("Options:")}
   --no-session                   Don't save session (ephemeral)
   --models <patterns>            Comma-separated model patterns for Ctrl+P cycling
   --no-tools                     Disable all built-in tools
+  --all-tools                    Send every tool in full; by default non-core tools load on demand via tool_search
   --tools <tools>                Comma-separated tools (default: ${defaultTools})
                                  Available: ${CODING_AGENT_BUILT_IN_TOOL_NAMES.join(", ")}
   --thinking <level>             Set thinking level: off, minimal, low, medium, high, xhigh
@@ -112,7 +113,7 @@ ${chalk.bold("Environment Variables:")}
 
 ${chalk.bold(`Available Tools (default: ${defaultTools}):`)}
   read, bash, shell, edit, write, grep, glob, find, ls, dir_tree,
-  doc_to_pdf, extract_text_from_pdf, extract_text_from_img,
-  render_pdf_page, current_time, progress, tool_search
+  current_time, progress, tool_search
+  Non-core tools load on demand via tool_search; --all-tools sends every tool in full.
 `);
 }

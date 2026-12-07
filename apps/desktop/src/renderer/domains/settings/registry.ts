@@ -277,6 +277,7 @@ export const SETTINGS_SECTIONS = [
 	{ tab: "models", id: "models-default", title: "默认模型", titleKey: "section_models-default" },
 	{ tab: "models", id: "models-providers", title: "AI 服务", titleKey: "section_models-providers" },
 	{ tab: "models", id: "models-transport", title: "OpenAI Responses 传输方式", titleKey: "section_models-transport" },
+	{ tab: "models", id: "models-network", title: "网络协议", titleKey: "section_models-network" },
 	{ tab: "mcp", id: "mcp-builtin-list", title: "推荐 MCP", titleKey: "section_mcp-builtin-list" },
 	{ tab: "mcp", id: "mcp-builtin-available", title: "可添加的推荐 MCP", titleKey: "section_mcp-builtin-available" },
 	{ tab: "mcp", id: "mcp-server-list", title: "自定义 MCP", titleKey: "section_mcp-server-list" },

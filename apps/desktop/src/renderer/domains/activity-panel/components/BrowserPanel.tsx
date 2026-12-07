@@ -1,24 +1,44 @@
+import { BrowserCaptureDialog } from "@shared/components/BrowserCaptureDialog";
+import { activeInputDraftKeyAtom } from "@shared/store/atoms";
 import { BrowserSelectionView } from "@vetta-org/theme-ui/activity";
 import { BrowserPanelView } from "@vetta-org/theme-ui/activity/BrowserPanelView";
 import { ButtonGroup, ButtonGroupItem } from "@vetta-org/ui/button-group";
-import { BrowserCaptureDialog } from "@shared/components/BrowserCaptureDialog";
-import { activeInputDraftKeyAtom } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBrowserCapture } from "../hooks/useBrowserCapture";
 import { useBrowserPanelModel } from "../hooks/useBrowserPanelModel";
 
 /**
- * 工作空间级内置浏览器：单 webview 的临时预览窗。
- * - 按 workspaceId 隔离：切工作空间时 webview 重挂载并加载该工作空间存的 URL。
- * - 跨活动 tab 保活由 ActivityPanel 负责（常驻挂载 + CSS 隐藏，不条件卸载）。
+ * 宿主托管内置浏览器连接层：
+ * - 页面和 WebContentsView 由 Electron Main `BuiltinBrowserHost` 按 `(workspaceId, tabId)` 拥有；
+ * - 本组件仅渲染工具栏、内嵌多标签栏、占位洞及选区截图浮层，切换面板/工作空间零重载。
  */
 export function BrowserPanel(): JSX.Element {
-	const model = useBrowserPanelModel();
-	const capture = useBrowserCapture(model.webviewRef, model.workspaceId);
+	const [captureActive, setCaptureActive] = useState(false);
+	const [captureFrame, setCaptureFrame] = useState<{ dataUrl: string; width: number; height: number } | null>(null);
+
+	const model = useBrowserPanelModel({
+		captureActive,
+		captureFrozenFrame: captureFrame,
+	});
+	const capture = useBrowserCapture({
+		workspaceId: model.workspaceId,
+		tabId: model.activeTabId,
+		url: model.currentUrl,
+	});
+
+	// 同步 capture 选区状态与冻结帧给 model（驱动原生 WebContentsView 及时 park 与展示冻结帧底图）。
+	const nextCaptureActive = capture.mode !== null || capture.preview !== null;
+	if (nextCaptureActive !== captureActive) {
+		setCaptureActive(nextCaptureActive);
+	}
+	if (capture.frozenFrame !== captureFrame) {
+		setCaptureFrame(capture.frozenFrame);
+	}
+
 	const { t } = useTranslation("chat");
 	const draftKey = useAtomValue(activeInputDraftKeyAtom);
-	// 选择模式的操作浮在网页上方，退出即消失，网页区域高度不随之变化。
 	const selectionToolbar = capture.mode ? (
 		<ButtonGroup aria-label={t("browserCapture.hint")}>
 			{capture.mode === "element" && (
@@ -50,13 +70,15 @@ export function BrowserPanel(): JSX.Element {
 			<ButtonGroupItem label={t("browserCapture.cancel")} onClick={capture.cancel} />
 		</ButtonGroup>
 	) : null;
+
 	return (
 		<>
 			<BrowserPanelView
 				{...model}
 				captureAction={{
 					label: t("browserCapture.select"),
-					disabled: !draftKey || !model.hasPage || model.loading || model.failed || !!capture.mode,
+					disabled:
+						!draftKey || !model.activeTabId || !model.hasPage || model.loading || model.failed || !!capture.mode,
 					onClick: capture.start,
 				}}
 			>

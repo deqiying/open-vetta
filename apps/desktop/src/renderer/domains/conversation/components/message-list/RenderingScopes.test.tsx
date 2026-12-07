@@ -87,6 +87,33 @@ describe("feed rendering boundaries", () => {
 		expect(block.text).toBe("**Original**");
 	});
 
+	it("keeps one titled thinking header from streaming to finished and remembers the user's toggle", () => {
+		const live = { type: "thinking" as const, id: "thinking-a", text: "Checking the parser" };
+		const finished = { ...live, text: "Checking the parser\n\nDone" };
+		function Feed({ block, liveId, show = true }: { block: typeof live; liveId: string | null; show?: boolean }) {
+			return (
+				<MessageExpansionScope scope="feed">
+					{show ? <SegmentRenderer segment={{ type: "single", block }} liveThinkingId={liveId} /> : null}
+				</MessageExpansionScope>
+			);
+		}
+
+		const view = render(<Feed block={live} liveId="thinking-a" />);
+		const header = screen.getByRole("button");
+		expect(header.getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByText("Checking the parser")).toBeTruthy();
+
+		view.rerender(<Feed block={finished} liveId={null} />);
+		expect(screen.getByRole("button")).toBe(header);
+		expect(header.getAttribute("aria-expanded")).toBe("false");
+
+		fireEvent.click(header);
+		view.rerender(<Feed block={finished} liveId={null} show={false} />);
+		view.rerender(<Feed block={finished} liveId={null} />);
+		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByText("Done")).toBeTruthy();
+	});
+
 	it("shows prediction only on a finished tail reply of a predicting conversation", () => {
 		const input = {
 			message: createConversationAgentMessage({ id: "assistant", text: "Done", blocks: [] }),

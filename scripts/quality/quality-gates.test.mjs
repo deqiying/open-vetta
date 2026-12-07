@@ -554,7 +554,6 @@ describe("affected package selection", () => {
 	it("uses explicit host component tests for shared model selector UI", () => {
 		const plan = createImpactTestPlan([
 			"apps/desktop/src/renderer/domains/conversation/connectors/team/TeamModelSelector.tsx",
-			"packages/theme-ui/src/chat/ModelConfiguration.tsx",
 			"packages/theme-ui/src/chat/ModelSelectorTrigger.tsx",
 			"packages/theme-ui/src/chat/ModelSelectorView.tsx",
 		]);
@@ -566,6 +565,21 @@ describe("affected package selection", () => {
 					"src/renderer/domains/conversation/components/ModelSelectorView.test.tsx",
 					"src/renderer/domains/conversation/connectors/team/TeamModelSelector.test.tsx",
 				],
+				relatedSources: [],
+			},
+		]);
+	});
+
+	it("selects the Chromium layout test for Markdown badge fixture changes", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
+			"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: ["src/renderer/domains/conversation/components/blocks/MarkdownLinkBadge.layout.test.ts"],
 				relatedSources: [],
 			},
 		]);
@@ -1123,11 +1137,18 @@ describe("Turborepo build orchestration", () => {
 		expect(docsBuild.env).toEqual(["DOCS_SITE_URL", "NODE_ENV"]);
 		expect(docsBuild.dependsOn).toContain("^build");
 		expect(docsBuild.outputs).toContain(".next/**");
-		const pluginWorkbenchBuild = turboConfig.tasks["@vetta/plugin-plugin-workbench#build"];
-		expect(pluginWorkbenchBuild.inputs).toContain("$TURBO_ROOT$/docs/plugin/**");
-		expect(pluginWorkbenchBuild.dependsOn).toContain("^build");
-		expect(pluginWorkbenchBuild.outputs).toContain("release/**");
-		expect(pluginWorkbenchBuild.env).toEqual(expect.arrayContaining(turboConfig.tasks.build.env));
+	});
+
+	it("rebuilds the plugin SDK when the bundled manual under docs/plugin changes", () => {
+		expect(turboConfig.tasks["@vetta-org/plugin-sdk#build"].inputs).toContain("$TURBO_ROOT$/docs/plugin/**");
+		const configuration = readTurboConfiguration();
+		configuration.turboConfig = {
+			...configuration.turboConfig,
+			tasks: { ...configuration.turboConfig.tasks, "@vetta-org/plugin-sdk#build": { inputs: ["$TURBO_DEFAULT$"] } },
+		};
+		expect(findTurboConfigurationProblems(configuration)).toContain(
+			"turbo plugin-sdk build.inputs 缺少 $TURBO_ROOT$/docs/plugin/**（SDK 构建会打包根 docs/plugin）",
+		);
 	});
 
 	it("keeps Desktop build and remote cache outside the initial cache boundary", () => {

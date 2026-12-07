@@ -1,8 +1,13 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 
-/** 卡片内滚动窗口高度，按思考字号动态保持约 3 行正文 + 上下内边距。 */
-const VIEWPORT_MAX_HEIGHT = "calc(12px * var(--vetta-font-scale, 1) * 1.6 * 3 + 16px)";
+/** 默认可见行数；对话流里的思考块会传入更大的值。 */
+const DEFAULT_VISIBLE_LINES = 3;
+
+/** 卡片内滚动窗口高度，按思考字号动态保持 `lines` 行正文 + 上下内边距。 */
+function viewportMaxHeight(lines: number): string {
+	return `calc(12px * var(--vetta-font-scale, 1) * 1.6 * ${lines} + 16px)`;
+}
 /** 上下渐隐高度（px）。 */
 const FADE_SIZE = 16;
 /** 每帧向目标位置逼近的比例，越小拖尾越长。 */
@@ -67,6 +72,8 @@ export interface LiveThinkingViewProps {
 	readonly text: string;
 	/** 可选自定义渲染内容（如 Markdown 视图）；不传时以纯文本展示 `text`。 */
 	readonly children?: ReactNode;
+	/** 滚动窗口可见的正文行数，默认 3 行。 */
+	readonly visibleLines?: number;
 }
 
 /**
@@ -77,7 +84,11 @@ export interface LiveThinkingViewProps {
  * 入场用 CSS `grid-template-rows` 过渡，避免 motion 的 `height: auto` 每帧写内联高度、
  * 再触发消息列表 ResizeObserver。
  */
-export function LiveThinkingView({ text, children }: LiveThinkingViewProps): JSX.Element {
+export function LiveThinkingView({
+	text,
+	children,
+	visibleLines = DEFAULT_VISIBLE_LINES,
+}: LiveThinkingViewProps): JSX.Element {
 	const [el, setEl] = useState<HTMLDivElement | null>(null);
 	const [expanded, setExpanded] = useState(false);
 	const setRef = useCallback((node: HTMLDivElement | null) => setEl(node), []);
@@ -93,7 +104,7 @@ export function LiveThinkingView({ text, children }: LiveThinkingViewProps): JSX
 		? `linear-gradient(to bottom, transparent 0, black ${FADE_SIZE}px, black calc(100% - ${FADE_SIZE}px), transparent 100%)`
 		: undefined;
 	const viewportStyle: CSSProperties = {
-		maxHeight: VIEWPORT_MAX_HEIGHT,
+		maxHeight: viewportMaxHeight(visibleLines),
 		...(maskImage ? { WebkitMaskImage: maskImage, maskImage } : undefined),
 	};
 

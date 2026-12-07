@@ -35,7 +35,13 @@ export type {
 	ConversationRowDecoratorProps,
 } from "./extensions";
 export { useConversationExtension, useConversationExtensionValue } from "./extensions";
-export type { ConversationCapabilities, ConversationFeed, ConversationFeedInput, UserMessageCommands } from "./feed";
+export type {
+	ConversationCapabilities,
+	ConversationFeed,
+	ConversationFeedInput,
+	FailureRecoveryCapability,
+	UserMessageCommands,
+} from "./feed";
 export { createConversationFeed, useConversationCapability, useConversationFeed } from "./feed";
 export type { ConversationMessageRow } from "./message-scope";
 export { useMessage, useMessageRow } from "./message-scope";

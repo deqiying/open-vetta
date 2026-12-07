@@ -149,7 +149,23 @@ describe("Subagent Runtime composition contract", () => {
 					return new RecordedAssistantStream(assistantMessage([{ type: "text", text: "workflow completed" }]));
 				}
 				rootCall += 1;
+				// dispatch_workflows loads on demand, so the root loads it before dispatching.
 				if (rootCall === 1) {
+					return new RecordedAssistantStream(
+						assistantMessage(
+							[
+								{
+									type: "toolCall",
+									id: "load-1",
+									name: "tool_search",
+									arguments: { query: "select:dispatch_workflows" },
+								},
+							],
+							"toolUse",
+						),
+					);
+				}
+				if (rootCall === 2) {
 					return new RecordedAssistantStream(
 						assistantMessage(
 							[
@@ -174,7 +190,7 @@ describe("Subagent Runtime composition contract", () => {
 					);
 				}
 				return new RecordedAssistantStream(
-					assistantMessage([{ type: "text", text: rootCall === 2 ? "dispatched" : "handled" }]),
+					assistantMessage([{ type: "text", text: rootCall === 3 ? "dispatched" : "handled" }]),
 				);
 			},
 		});
@@ -183,7 +199,7 @@ describe("Subagent Runtime composition contract", () => {
 
 		await session.prompt({ text: "Implement this feature in parallel." });
 		await waitUntil(
-			() => rootCall >= 3 && childInputs.length >= 1,
+			() => rootCall >= 4 && childInputs.length >= 1,
 			() => {
 				return JSON.stringify({
 					rootCall,

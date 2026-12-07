@@ -162,6 +162,7 @@ const CHANNELS = {
 	SESSIONS_CHANGED: "vetta:session:sessions-changed",
 	PROMPT: "vetta:session:prompt",
 	CONTINUE: "vetta:session:continue",
+	RESUME_AFTER_FAILURE: "vetta:session:resume-after-failure",
 	ABORT: "vetta:session:abort",
 	QUEUE_STATE: "vetta:session:queue-state",
 	QUEUE_CONTEXT_COMPACTION: "vetta:session:queue-context-compaction",
@@ -1028,6 +1029,13 @@ export function registerSessionIpc(webContents: WebContents): () => void {
 	ipcMain.handle(CHANNELS.CONTINUE, async (_event, sessionId: unknown) => {
 		assertNonEmptyString(sessionId, "sessionId");
 		await runtime.continue(sessionId);
+	});
+
+	// Runtime retry leaves the failed reply out of the model context, so the Turn picks up
+	// after the last valid step instead of replaying the error.
+	ipcMain.handle(CHANNELS.RESUME_AFTER_FAILURE, async (_event, sessionId: unknown) => {
+		assertNonEmptyString(sessionId, "sessionId");
+		await runtime.retry(sessionId);
 	});
 
 	ipcMain.handle(CHANNELS.ABORT, async (_event, sessionId: unknown) => {

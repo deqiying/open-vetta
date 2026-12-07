@@ -174,6 +174,11 @@ export interface DesktopSessionApi {
 		traceContext?: DesktopSessionTraceContext,
 	): Promise<RuntimeTurnPromptOutcome>;
 	continue(sessionId: string): Promise<void>;
+	/**
+	 * Picks up after the last failed reply: a new Turn starts from the last valid step
+	 * without replaying the failed reply. Resolves when that Turn settles.
+	 */
+	resumeAfterFailure(sessionId: string): Promise<void>;
 	abort(sessionId: string): Promise<void>;
 	/** kernel 输入队列快照（ADR-0060）。 */
 	getQueueState(sessionId: string): Promise<RuntimeSessionQueueStateView>;

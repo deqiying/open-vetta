@@ -1,6 +1,7 @@
 import type { Transport } from "@vetta/ai";
 import type { GitToolStatus, RuntimeStatus, RuntimesStatus, RuntimeType } from "../../main/runtimes/types.js";
 import type { UserMessageClipboardPasteResult, UserMessageClipboardWriteRequest } from "../../shared/clipboard.js";
+import type { ModelHttp3Settings } from "../../shared/model-http3.js";
 
 export interface DesktopShellApi {
 	showInFolder(fullPath: string): Promise<void>;
@@ -42,6 +43,9 @@ export interface DesktopWindowApi {
 export interface DesktopSettingsApi {
 	getModelTransport(): Promise<Transport>;
 	setModelTransport(transport: Transport): Promise<Transport>;
+	/** 模型请求是否允许 HTTP/3；重启后生效。 */
+	getModelHttp3(): Promise<ModelHttp3Settings>;
+	setModelHttp3(enabled: boolean): Promise<ModelHttp3Settings>;
 }
 
 export interface DesktopTrayApi {

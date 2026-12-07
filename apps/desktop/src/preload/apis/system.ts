@@ -242,6 +242,8 @@ export function createSystemApi(
 		settings: {
 			getModelTransport: () => ipc.invoke("vetta:settings:get-model-transport"),
 			setModelTransport: (transport) => ipc.invoke("vetta:settings:set-model-transport", transport),
+			getModelHttp3: () => ipc.invoke("vetta:settings:get-model-http3"),
+			setModelHttp3: (enabled) => ipc.invoke("vetta:settings:set-model-http3", enabled),
 		},
 		shell: {
 			showInFolder: (fullPath) => ipc.invoke("vetta:shell:show-in-folder", fullPath),

@@ -6,6 +6,7 @@
 		"saved": "View {{count}} Q&A notes",
 		"close": "Close note",
 		"contextHint": "Uses the text conversation up to this message. This separate discussion does not affect the main conversation. Q&A is saved automatically.",
+		"historyHint": "All Q&A notes saved in this conversation. Open one to keep asking.",
 		"source": "Back to source message",
 		"sourceUnavailable": "The source message is not in the current branch. Saved notes are still available.",
 		"question": "Your question",
@@ -434,18 +435,25 @@
 		}
 	},
 	"browser": {
-		"addressPlaceholder": "Enter a URL and press Enter",
+		"addressPlaceholder": "Enter a URL or local file path and press Enter",
 		"back": "Back",
+		"closeTab": "Close tab",
 		"empty": "Click a link in the conversation, or type a URL above",
 		"failed": "Failed to load page",
 		"forward": "Forward",
 		"loading": "Loading…",
+		"localFileNotAllowed": "Only existing local files can be opened",
+		"mute": "Mute tab",
+		"newTab": "New tab",
 		"noSession": "No active session",
 		"openExternal": "Open in system browser",
 		"reload": "Reload",
 		"retry": "Retry",
 		"stop": "Stop",
-		"tab": "Browser"
+		"stopped": "Loading stopped",
+		"tab": "Browser",
+		"unmute": "Unmute tab",
+		"untitledTab": "New tab"
 	},
 	"capability": {
 		"network": "Network",
@@ -492,13 +500,23 @@
 		}
 	},
 	"contextRing": {
+		"hint": {
+			"title": "Context",
+			"used": "{{tokens}} / {{window}} tokens",
+			"unknown": "{{window}} window, usage unknown",
+			"compacting": "Compacting context…",
+			"openDetails": "See what's in it"
+		},
 		"tooltip": {
 			"compacting": "Compacting context...",
 			"unknown": "Context window {{window}} (usage unknown)",
 			"usage": "Context {{tokens}} tokens used ({{percent}}%, {{window}} window)"
 		},
 		"details": {
-			"title": "Context composition (latest call)",
+			"stageTitle": "Context composition",
+			"description": "What the latest call sent to the model, grouped by source. Open a group to see each item in it.",
+			"model": "Model",
+			"close": "Close",
 			"actual": "Actual input",
 			"section": "Section",
 			"category": "Category",
@@ -667,7 +685,8 @@
 		"toolbar": {
 			"addImage": "Add image",
 			"attachFile": "Attach file reference",
-			"skills": "Skills"
+			"skills": "Skills",
+			"moreActions": "More"
 		},
 		"speech": {
 			"actions": {
@@ -796,6 +815,8 @@
 		},
 		"tokenUsage": {
 			"trigger": "View token usage",
+			"description": "Tokens sent to and received from the model. Cached tokens cost less and come back faster.",
+			"close": "Close",
 			"sessionTitle": "Session tokens",
 			"messageTitle": "Current message tokens",
 			"scopeLabel": "Token usage scope",
@@ -856,6 +877,8 @@
 		},
 		"retryIndicator": "Reconnecting ({{attempt}}/{{maxAttempts}})",
 		"retryReason": "Last request failed: {{reason}}",
+		"modelImageInputUnsupported": "{{model}} does not actually accept image input, so Vetta switched to text recognition and kept going. Turn off \"Vision\" for this model in Model settings.",
+		"dismissNotice": "Dismiss",
 		"streamingPhrases": [
 			"Vetta is replying…",
 			"Please hold on…",
@@ -868,6 +891,9 @@
 		"errorBlock": {
 			"showDetail": "Show details",
 			"hideDetail": "Hide details",
+			"resume": "Resume",
+			"resuming": "Resuming…",
+			"resumeTitle": "Continue from where it stopped",
 			"retriedNote": "Retried {{count}} time(s) automatically",
 			"repeatedNote": "Happened {{count}} times",
 			"diagnostic": {
@@ -928,6 +954,13 @@
 		},
 		"editButton": "Edit",
 		"forkButton": "Fork to new session",
+		"deliveryFailed": {
+			"label": "Not delivered: the request failed. Click to send again",
+			"resending": "Sending again…",
+			"confirmTitle": "Send this message again?",
+			"confirmBody": "The request for this message failed before any reply. Vetta will request a reply to it again; the message itself is not duplicated.",
+			"confirm": "Send again"
+		},
 		"forkOrigin": {
 			"label": "Forked from original session",
 			"labelWithPreview": "Forked from message"
@@ -1213,17 +1246,15 @@
 		"unknown": "Unknown"
 	},
 	"toolLabel": {
+		"notLoaded": "Loaded, call again",
 		"alias": {
 			"ask_user_question": "Ask",
 			"bash": "Run command",
 			"current_time": "Current time",
 			"dir_tree": "Directory tree",
 			"dispatch_workflows": "Dispatch workflows",
-			"doc_to_pdf": "To PDF",
 			"easy_use_vettaApp": "Use app",
 			"edit": "Edit",
-			"extract_text_from_img": "Extract text (image)",
-			"extract_text_from_pdf": "Extract text (PDF)",
 			"find": "Find files",
 			"followup_task": "Follow-up task",
 			"glob": "Match files",
@@ -1236,14 +1267,13 @@
 			"ls": "List",
 			"memory": "Memory",
 			"read": "Read",
-			"render_pdf_page": "Render PDF page",
 			"send_message": "Send message",
 			"shell": "Run command",
 			"spawn_agent": "Spawn agent",
 			"task_output": "Task output",
 			"task_stop": "Stop task",
 			"todo": "Todo",
-			"tool_search": "Tool search",
+			"tool_search": "Load tools",
 			"tree": "Directory tree",
 			"wait_agent": "Wait agent",
 			"write": "Write"

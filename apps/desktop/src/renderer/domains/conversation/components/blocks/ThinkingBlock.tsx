@@ -1,12 +1,20 @@
 import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
-import { LiveThinkingView } from "@vetta-org/theme-ui/chat/LiveThinkingView";
 import { ThinkingBlock } from "@vetta-org/theme-ui/chat/ThinkingBlockView";
 import { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "@vetta-org/theme-ui/markdown";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import { useExpansion } from "../message-list/expansionStore";
+
+/** 思考进行中的滚动窗口可见行数。 */
+const LIVE_VISIBLE_LINES = 6;
 
 interface ThinkingBlockProps {
+	/** 稳定的 block id：展开态按它外置存储，跨流式结束与列表重挂保持。 */
+	readonly blockId: string;
 	readonly text: string;
+	/** 思考仍在追加：标题栏照常显示，正文换成滚底窗口，默认展开。 */
+	readonly live?: boolean;
+	/** 思考结束后的默认展开态；用户点过之后以用户的选择为准。 */
 	readonly defaultExpanded?: boolean;
 	readonly exportMode?: boolean;
 	readonly title?: string;
@@ -29,68 +37,58 @@ export const ThinkingMarkdown = memo(function ThinkingMarkdown({
 	);
 });
 
-export function LiveThinkingBlock({ text }: { readonly text: string }): JSX.Element {
-	return (
-		<LiveThinkingView text={text}>
-			<ThinkingMarkdown text={text} live />
-		</LiveThinkingView>
-	);
-}
-
-export function ThinkingBlockView({
+/**
+ * 思考块：进行中与结束后是同一个组件，标题栏（图标 + 标题 + 箭头）始终在，
+ * 思考结束时只换正文、不卸载重挂。展开态的默认值随 `live` 变化：进行中展开，
+ * 结束后按 `defaultExpanded`；用户手动切过就一直按用户的来。
+ */
+function ThinkingBlockRecipe({
+	blockId,
 	text,
+	live = false,
 	defaultExpanded = false,
 	exportMode = false,
 	title,
-}: ThinkingBlockProps): JSX.Element {
+	showLineCount,
+}: ThinkingBlockProps & { readonly showLineCount: boolean }): JSX.Element {
 	const { t } = useTranslation("chat");
 	const resolvedTitle = title ?? t("thinkingBlock.title");
+	const [expanded, toggle] = useExpansion(`thinking:${blockId}`, live || defaultExpanded);
 	return (
-		<ThinkingBlock.Root defaultExpanded={defaultExpanded} exportMode={exportMode}>
+		<ThinkingBlock.Root expanded={expanded} onExpandedChange={toggle} exportMode={exportMode}>
 			<ThinkingBlock.Frame>
 				<ThinkingBlock.Trigger
 					data-export-label-collapsed={resolvedTitle}
 					data-export-label-expanded={resolvedTitle}
 				>
-					<ThinkingBlock.Icon />
+					<ThinkingBlock.Icon active={live} />
 					<ThinkingBlock.Title>{resolvedTitle}</ThinkingBlock.Title>
-					<ThinkingBlock.LineCount>
-						{t("thinkingBlock.lineCount", { count: text.split("\n").length })}
-					</ThinkingBlock.LineCount>
+					{showLineCount && !live ? (
+						<ThinkingBlock.LineCount>
+							{t("thinkingBlock.lineCount", { count: text.split("\n").length })}
+						</ThinkingBlock.LineCount>
+					) : null}
 					<ThinkingBlock.Chevron />
 				</ThinkingBlock.Trigger>
-				<ThinkingBlock.Content>
-					<ThinkingMarkdown text={text} />
-				</ThinkingBlock.Content>
+				{live ? (
+					<ThinkingBlock.LiveContent text={text} visibleLines={LIVE_VISIBLE_LINES}>
+						<ThinkingMarkdown text={text} live />
+					</ThinkingBlock.LiveContent>
+				) : (
+					<ThinkingBlock.Content>
+						<ThinkingMarkdown text={text} />
+					</ThinkingBlock.Content>
+				)}
 			</ThinkingBlock.Frame>
 		</ThinkingBlock.Root>
 	);
+}
+
+export function ThinkingBlockView(props: ThinkingBlockProps): JSX.Element {
+	return <ThinkingBlockRecipe {...props} showLineCount />;
 }
 
 /** Work narration keeps the same behavior and layout but omits the technical line count. */
-export function ConciseThinkingBlockView({
-	text,
-	defaultExpanded = false,
-	exportMode = false,
-	title,
-}: ThinkingBlockProps): JSX.Element {
-	const { t } = useTranslation("chat");
-	const resolvedTitle = title ?? t("thinkingBlock.title");
-	return (
-		<ThinkingBlock.Root defaultExpanded={defaultExpanded} exportMode={exportMode}>
-			<ThinkingBlock.Frame>
-				<ThinkingBlock.Trigger
-					data-export-label-collapsed={resolvedTitle}
-					data-export-label-expanded={resolvedTitle}
-				>
-					<ThinkingBlock.Icon />
-					<ThinkingBlock.Title>{resolvedTitle}</ThinkingBlock.Title>
-					<ThinkingBlock.Chevron />
-				</ThinkingBlock.Trigger>
-				<ThinkingBlock.Content>
-					<ThinkingMarkdown text={text} />
-				</ThinkingBlock.Content>
-			</ThinkingBlock.Frame>
-		</ThinkingBlock.Root>
-	);
+export function ConciseThinkingBlockView(props: ThinkingBlockProps): JSX.Element {
+	return <ThinkingBlockRecipe {...props} showLineCount={false} />;
 }
