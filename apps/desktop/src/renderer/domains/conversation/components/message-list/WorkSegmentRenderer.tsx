@@ -16,7 +16,7 @@ import { useToolCallLabel } from "../../hooks/useToolCallBlockCapabilities";
 import { CompactionBlockView } from "../blocks/CompactionBlock";
 import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
-import { ConciseThinkingBlockView, LiveThinkingBlock } from "../blocks/ThinkingBlock";
+import { ConciseThinkingBlockView } from "../blocks/ThinkingBlock";
 import { EmbeddedToolCallBlockView, ToolCallBlockView } from "../blocks/ToolCallBlock";
 import { formatDurationCompact } from "../blocks/tool-views/shared/format";
 import {
@@ -276,18 +276,16 @@ const StageGroup = memo(function StageGroup({
 							<StageRow key={block.toolCallId} block={block} exportMode={exportMode} />
 						) : (
 							<ContentRenderer key={block.id} block={block} exportMode={exportMode}>
-								{liveThinkingId === block.id ? (
-									// 进行中的思考就地展示实时滚动卡片，不脱离所属阶段组。
-									<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
-								) : (
-									<ConciseThinkingBlockView
-										key={`thinking-${block.id}`}
-										text={block.text}
-										defaultExpanded={!preferences.autoCollapseThinking}
-										exportMode={exportMode}
-										title={t("messageList.progressGroup.thinkingLabel")}
-									/>
-								)}
+								{/* 进行中的思考就地带标题展示滚底窗口，不脱离所属阶段组。 */}
+								<ConciseThinkingBlockView
+									key={`thinking-${block.id}`}
+									blockId={block.id}
+									text={block.text}
+									live={liveThinkingId === block.id}
+									defaultExpanded={!preferences.autoCollapseThinking}
+									exportMode={exportMode}
+									title={t("messageList.progressGroup.thinkingLabel")}
+								/>
 							</ContentRenderer>
 						),
 					)}
@@ -432,17 +430,16 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				);
 				break;
 			case "thinking":
-				content =
-					liveThinkingId === segment.block.id ? (
-						<LiveThinkingBlock text={segment.block.text} />
-					) : (
-						<ConciseThinkingBlockView
-							text={segment.block.text}
-							defaultExpanded={!preferences.autoCollapseThinking}
-							exportMode={exportMode}
-							title={t("messageList.progressGroup.thinkingLabel")}
-						/>
-					);
+				content = (
+					<ConciseThinkingBlockView
+						blockId={segment.block.id}
+						text={segment.block.text}
+						live={liveThinkingId === segment.block.id}
+						defaultExpanded={!preferences.autoCollapseThinking}
+						exportMode={exportMode}
+						title={t("messageList.progressGroup.thinkingLabel")}
+					/>
+				);
 				break;
 			case "tool_call":
 				content = presentation ? (

@@ -14,13 +14,13 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { LiveThinkingView } from "@vetta-org/theme-ui/chat";
-import { ConciseThinkingBlockView, LiveThinkingBlock, ThinkingBlockView } from "./ThinkingBlock";
+import { ConciseThinkingBlockView, ThinkingBlockView } from "./ThinkingBlock";
 
 afterEach(cleanup);
 
 describe("ThinkingBlockView", () => {
 	it("历史思考是折叠条，正文默认不展开", () => {
-		render(<ThinkingBlockView text={"第一行\n第二行"} />);
+		render(<ThinkingBlockView blockId="thinking-1" text={"第一行\n第二行"} />);
 
 		const toggle = screen.getByRole("button");
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -33,6 +33,7 @@ describe("ThinkingBlockView", () => {
 		const user = userEvent.setup();
 		const { container } = render(
 			<ThinkingBlockView
+				blockId="thinking-1"
 				text={"**Checking parser release history**\n\n- Inspect `events.ts`\n- Verify adapter"}
 			/>,
 		);
@@ -57,6 +58,7 @@ describe("ConciseThinkingBlockView", () => {
 		const user = userEvent.setup();
 		const { container } = render(
 			<ConciseThinkingBlockView
+				blockId="thinking-1"
 				title="思考"
 				text={"**Inspecting installed type definitions**\n\n检查 `responses.d.ts`"}
 			/>,
@@ -70,27 +72,93 @@ describe("ConciseThinkingBlockView", () => {
 	});
 
 	it("思考过程展开状态随设置 defaultExpanded 变化实时同步", () => {
-		const { rerender } = render(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded={false} />);
+		const { rerender } = render(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" defaultExpanded={false} />);
 		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
 
-		rerender(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded />);
+		rerender(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" defaultExpanded />);
 		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
 
-		rerender(<ConciseThinkingBlockView title="思考" text="思考内容" defaultExpanded={false} />);
+		rerender(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" defaultExpanded={false} />);
 		expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
 	});
 });
 
-describe("LiveThinkingBlock", () => {
-	it("流式思考卡片将 Markdown 加粗、行内代码与代码块正确渲染", () => {
+describe("思考进行中", () => {
+	const liveText = "**Checking parser release history**\n\n```ts\nconst x = 1;\n```";
+
+	it("思考中就显示带图标的「思考」标题栏，默认展开 6 行高的滚底窗口并按 Markdown 渲染", () => {
 		const { container } = render(
-			<LiveThinkingBlock text={"**Checking parser release history**\n\n```ts\nconst x = 1;\n```"} />,
+			<ConciseThinkingBlockView blockId="thinking-1" title="思考" text={liveText} live defaultExpanded={false} />,
 		);
 
+		const toggle = screen.getByRole("button", { name: "思考" });
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		expect(toggle.querySelector(".thinking-icon-breathe")).not.toBeNull();
 		expect(container.querySelector("strong")?.textContent).toBe("Checking parser release history");
 		expect(container.querySelector("pre code")?.textContent).toBe("const x = 1;");
 		expect(container.textContent).not.toContain("**Checking parser release history**");
-		expect(container.querySelector("[data-font-scope='process']")).not.toBeNull();
+		expect(container.querySelector("strong")?.closest("[data-font-scope='process']")).not.toBeNull();
+		const viewport = container.querySelector<HTMLElement>("[style*='max-height']");
+		expect(viewport?.style.maxHeight).toContain("* 6 + 16px");
+	});
+
+	it("Coding 模式思考中不显示跳动的行数，结束后再显示", () => {
+		const { rerender } = render(<ThinkingBlockView blockId="thinking-1" text={"第一行\n第二行"} live />);
+		expect(screen.getByText("思考过程")).toBeTruthy();
+		expect(screen.queryByText("2 行")).toBeNull();
+
+		rerender(<ThinkingBlockView blockId="thinking-1" text={"第一行\n第二行"} />);
+		expect(screen.getByText("2 行")).toBeTruthy();
+	});
+
+	it("思考结束后原位收起成同一个标题栏，再点开看到完整正文", async () => {
+		const user = userEvent.setup();
+		const { container, rerender } = render(
+			<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="第一段思考" live defaultExpanded={false} />,
+		);
+		const toggle = screen.getByRole("button", { name: "思考" });
+
+		rerender(
+			<ConciseThinkingBlockView
+				blockId="thinking-1"
+				title="思考"
+				text={"第一段思考\n\n**结论**"}
+				defaultExpanded={false}
+			/>,
+		);
+
+		expect(screen.getByRole("button", { name: "思考" })).toBe(toggle);
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+		expect(toggle.querySelector(".thinking-icon-breathe")).toBeNull();
+		expect(container.querySelector("[style*='max-height']")).toBeNull();
+
+		await user.click(toggle);
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		expect(container.querySelector("strong")?.textContent).toBe("结论");
+	});
+
+	it("关闭「思考完成后自动收起」时，思考结束后保持展开", () => {
+		const { rerender } = render(
+			<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" live defaultExpanded />,
+		);
+		rerender(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" defaultExpanded />);
+
+		expect(screen.getByRole("button", { name: "思考" }).getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByText("思考内容")).toBeTruthy();
+	});
+
+	it("思考中手动收起后，思考结束也不会自己再展开", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(
+			<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" live defaultExpanded />,
+		);
+		const toggle = screen.getByRole("button", { name: "思考" });
+
+		await user.click(toggle);
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+		rerender(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="思考内容" defaultExpanded />);
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
 	});
 });
 

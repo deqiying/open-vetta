@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { AssistantMessage, todoLabelSheenClassName } from "@vetta-org/theme-ui/chat";
+import { ThinkingBlock } from "@vetta-org/theme-ui/chat/ThinkingBlockView";
 import { ActivityStatusDot } from "@vetta-org/theme-ui/shared";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,6 +31,16 @@ describe("in-progress indicators are matched by the live-animation registry", ()
 		for (const consumer of consumers) expect(consumer.getAttribute("style")).toBeNull();
 
 		const idle = render(<ActivityStatusDot pulse={false} tone="emerald" />);
+		expect(idle.container.querySelector(LIVE_SELECTOR)).toBeNull();
+	});
+
+	it("thinking icon breathes only while thinking is in progress", () => {
+		const live = render(<ThinkingBlock.Icon active />);
+		const icon = live.container.querySelector(LIVE_SELECTOR);
+		expect(icon?.className).toContain("thinking-icon-breathe");
+		expect(icon?.getAttribute("style")).toBeNull();
+
+		const idle = render(<ThinkingBlock.Icon />);
 		expect(idle.container.querySelector(LIVE_SELECTOR)).toBeNull();
 	});
 

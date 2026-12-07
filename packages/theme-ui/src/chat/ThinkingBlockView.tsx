@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import { CollapsePanel } from "../shared/CollapsePanel";
+import { LiveThinkingView } from "./LiveThinkingView";
 
 interface ThinkingBlockContextValue {
 	readonly expanded: boolean;
@@ -132,8 +133,23 @@ export const ThinkingBlockTrigger = forwardRef<HTMLButtonElement, ThinkingBlockT
 	},
 );
 
-export function ThinkingBlockIcon(): JSX.Element {
-	return <span className="icon-[solar--lightbulb-bolt-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />;
+/** 宿主按这个类名挂「进行中」呼吸动画；CSS 只写静止态。 */
+export const THINKING_ICON_LIVE_CLASS = "thinking-icon-breathe";
+
+export interface ThinkingBlockIconProps {
+	/** 思考仍在进行：图标轻微呼吸。 */
+	readonly active?: boolean;
+}
+
+export function ThinkingBlockIcon({ active = false }: ThinkingBlockIconProps): JSX.Element {
+	return (
+		<span
+			aria-hidden="true"
+			className={`icon-[solar--lightbulb-bolt-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/50${
+				active ? ` ${THINKING_ICON_LIVE_CLASS}` : ""
+			}`}
+		/>
+	);
 }
 
 export const ThinkingBlockTitle = createTextPrimitive(
@@ -177,6 +193,31 @@ export function ThinkingBlockContent({ children }: { readonly children: ReactNod
 	);
 }
 
+export interface ThinkingBlockLiveContentProps {
+	/** 正在追加的思考正文（滚底追随的变更信号）。 */
+	readonly text: string;
+	/** 滚动窗口可见的正文行数。 */
+	readonly visibleLines?: number;
+	readonly children?: ReactNode;
+}
+
+/**
+ * 思考进行中的正文：挂在标题栏下、与 `Content` 同一缩进位置，受 Root 的展开态控制；
+ * 展开时是随流式内容滚底的固定高度窗口，而不是完整正文。
+ */
+export function ThinkingBlockLiveContent({ text, visibleLines, children }: ThinkingBlockLiveContentProps): JSX.Element {
+	const { expanded } = useThinkingBlockContext("ThinkingBlock.LiveContent");
+	return (
+		<CollapsePanel open={expanded}>
+			<div className="ml-2 border-l border-border/40 pl-3 pb-2">
+				<LiveThinkingView text={text} visibleLines={visibleLines}>
+					{children}
+				</LiveThinkingView>
+			</div>
+		</CollapsePanel>
+	);
+}
+
 export const ThinkingBlock = {
 	Root: ThinkingBlockRoot,
 	Frame: ThinkingBlockFrame,
@@ -186,4 +227,5 @@ export const ThinkingBlock = {
 	LineCount: ThinkingBlockLineCount,
 	Chevron: ThinkingBlockChevron,
 	Content: ThinkingBlockContent,
+	LiveContent: ThinkingBlockLiveContent,
 } as const;

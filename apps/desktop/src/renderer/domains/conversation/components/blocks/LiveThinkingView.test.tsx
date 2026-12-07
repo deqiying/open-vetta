@@ -89,6 +89,13 @@ describe("LiveThinkingView", () => {
 
 		expect(root?.getAttribute("data-font-scope")).toBe("process");
 		expect(viewport.style.maxHeight).toContain("var(--vetta-font-scale, 1)");
+		expect(viewport.style.maxHeight).toContain("* 3 + 16px");
+	});
+
+	it("visibleLines 控制滚动窗口可见的正文行数", () => {
+		const { container } = render(<LiveThinkingView text="thinking..." visibleLines={6} />);
+
+		expect(viewportOf(container).style.maxHeight).toContain("* 6 + 16px");
 	});
 
 	it("传入自定义 children 时去除外层 whitespace-pre-wrap 并保持滚底追踪", () => {

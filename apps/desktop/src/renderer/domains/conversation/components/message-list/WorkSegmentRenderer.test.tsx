@@ -77,8 +77,12 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 vi.mock("../blocks/ErrorBlock", () => ({ ErrorBlockView: () => null }));
 vi.mock("../blocks/TextBlock", () => ({ TextBlockView: () => null }));
 vi.mock("../blocks/ThinkingBlock", () => ({
-	ConciseThinkingBlockView: ({ title }: { title?: string }) => <span data-testid="thinking-title">{title}</span>,
-	LiveThinkingBlock: ({ text }: { text: string }) => <span data-testid="live-thinking">{text}</span>,
+	ConciseThinkingBlockView: ({ title, text, live }: { title?: string; text: string; live?: boolean }) => (
+		<span data-testid="thinking-block" data-live={String(Boolean(live))}>
+			<span data-testid="thinking-title">{title}</span>
+			<span data-testid="thinking-text">{text}</span>
+		</span>
+	),
 }));
 vi.mock("../blocks/ToolCallBlock", () => ({
 	ToolCallBlockView: () => <span data-testid="tool-details" data-embedded="no" />,
@@ -235,7 +239,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByTestId("tool-details").getAttribute("data-embedded")).toBe("yes");
 	});
 
-	it("进行中的 thinking 在原位换成实时卡片", () => {
+	it("进行中的 thinking 在原位展示实时正文，并且已带「思考」标题", () => {
 		render(
 			<Provider store={createStore()}>
 				<WorkSegmentRenderer
@@ -246,8 +250,9 @@ describe("WorkSegmentRenderer live activity", () => {
 			</Provider>,
 		);
 
-		expect(screen.queryByTestId("thinking-title")).toBeNull();
-		expect(screen.getByTestId("live-thinking").textContent).toBe("核对是否需要调整公共协议");
+		expect(screen.getByTestId("thinking-block").getAttribute("data-live")).toBe("true");
+		expect(screen.getByTestId("thinking-text").textContent).toBe("核对是否需要调整公共协议");
+		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
 	});
 
 	it("阶段组内进行中的 thinking 也留在组内，不提升到组外", () => {
@@ -261,8 +266,9 @@ describe("WorkSegmentRenderer live activity", () => {
 			</Provider>,
 		);
 
-		expect(screen.getByTestId("live-thinking").textContent).toBe("正在核对公共协议");
-		expect(screen.queryByTestId("thinking-title")).toBeNull();
+		expect(screen.getByTestId("thinking-block").getAttribute("data-live")).toBe("true");
+		expect(screen.getByTestId("thinking-text").textContent).toBe("正在核对公共协议");
+		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
 	});
 
 	it("流式结束后的历史 thinking 折叠条只说「思考」", () => {
@@ -273,6 +279,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		);
 
 		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
+		expect(screen.getByTestId("thinking-block").getAttribute("data-live")).toBe("false");
 	});
 
 	it("阶段组内的历史 thinking 折叠条只说「思考」", () => {

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { CompactionBlockView } from "../blocks/CompactionBlock";
 import { ErrorBlockView } from "../blocks/ErrorBlock";
 import { TextBlockView } from "../blocks/TextBlock";
-import { LiveThinkingBlock, ThinkingBlockView } from "../blocks/ThinkingBlock";
+import { ThinkingBlockView } from "../blocks/ThinkingBlock";
 import { ToolCallBlockView } from "../blocks/ToolCallBlock";
 import type { BlockSegment } from "./messageBlockModel";
 import type { ChatToolCallPresentationViewModel } from "@shared/store/atoms";
@@ -64,10 +64,14 @@ const ToolCallGroup = memo(function ToolCallGroup({
 				>
 					{block.type === "tool_call" ? (
 						<ToolCallBlockView block={block} exportMode={exportMode} />
-					) : liveThinkingId === block.id ? (
-						<LiveThinkingBlock key={`thinking-${block.id}`} text={block.text} />
 					) : (
-						<ThinkingBlockView key={`thinking-${block.id}`} text={block.text} exportMode={exportMode} />
+						<ThinkingBlockView
+							key={`thinking-${block.id}`}
+							blockId={block.id}
+							text={block.text}
+							live={liveThinkingId === block.id}
+							exportMode={exportMode}
+						/>
 					)}
 				</ContentRenderer>
 			))}
@@ -149,13 +153,15 @@ export const SegmentRenderer = memo(function SegmentRenderer({
 				content = <TextBlockView text={segment.block.text} isStreamingTail={isStreamingTail} />;
 				break;
 			case "thinking":
-				// 正在追加的那条就地展示实时滚动卡片，结束后回到折叠条。
-				content =
-					liveThinkingId === segment.block.id ? (
-						<LiveThinkingBlock text={segment.block.text} />
-					) : (
-						<ThinkingBlockView text={segment.block.text} exportMode={exportMode} />
-					);
+				// 正在追加的那条带标题栏就地展示滚底窗口，结束后原位换回完整正文。
+				content = (
+					<ThinkingBlockView
+						blockId={segment.block.id}
+						text={segment.block.text}
+						live={liveThinkingId === segment.block.id}
+						exportMode={exportMode}
+					/>
+				);
 				break;
 			case "tool_call":
 				content = presentation ? (
