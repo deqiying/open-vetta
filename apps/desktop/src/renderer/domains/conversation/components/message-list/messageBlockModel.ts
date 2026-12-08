@@ -1,4 +1,10 @@
-import type { ContentBlock, TextBlock, ThinkingBlock, ToolCallBlock } from "@shared/store/atoms";
+import type {
+	ChatAgentMessageViewModel,
+	ContentBlock,
+	TextBlock,
+	ThinkingBlock,
+	ToolCallBlock,
+} from "@shared/store/atoms";
 
 /** Work 模式的阶段声明工具（display-only，见 docs/adr/0047）。 */
 export const PROGRESS_TOOL_NAME = "progress";
@@ -21,6 +27,23 @@ export interface AssistantFoldData {
 	/** 答案区中的文本，供复制按钮与 conclusionText 使用。 */
 	outputBlocks: TextBlock[];
 	hiddenCount: number;
+}
+
+/** Whether a reply is still receiving content, before any on-screen reveal is considered. */
+export function isAssistantMessageStreaming({
+	message,
+	isStreaming,
+	isTailMessage,
+}: {
+	readonly message: Pick<ChatAgentMessageViewModel, "phase">;
+	readonly isStreaming: boolean;
+	readonly isTailMessage: boolean;
+}): boolean {
+	return (
+		message.phase === "pending" ||
+		message.phase === "streaming" ||
+		(isTailMessage && isStreaming && message.phase !== "failed" && message.phase !== "aborted")
+	);
 }
 
 /**

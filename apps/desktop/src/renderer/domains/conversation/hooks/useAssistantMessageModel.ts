@@ -7,6 +7,7 @@ import {
 	findLastProcessBlockIndex,
 	getAssistantFoldData,
 	groupBlocks,
+	isAssistantMessageStreaming,
 	selectLiveThinkingId,
 } from "../components/message-list/messageBlockModel";
 import { summarizeProcessBlocks } from "../components/message-list/processSummaryModel";
@@ -22,6 +23,11 @@ interface AssistantMessageModelInput {
 	message: ChatAgentMessageViewModel;
 	/** The Runtime is predicting the next prompt; shown on the tail reply once it has finished. */
 	predicting?: boolean;
+	/**
+	 * Content that already arrived is still being revealed on screen. The reply keeps its
+	 * in-progress presentation (no fold, no footer, live thinking) until the reveal catches up.
+	 */
+	revealing?: boolean;
 }
 
 export function useAssistantMessageModel({
@@ -31,6 +37,7 @@ export function useAssistantMessageModel({
 	isTailMessage,
 	message,
 	predicting = false,
+	revealing = false,
 }: AssistantMessageModelInput): AssistantMessageModel {
 	const toolCallSlots = useAtomValue(pluginToolCallSlotsAtom);
 	const displayPreferences = useAtomValue(chatDisplayPreferencesAtom);
@@ -54,10 +61,7 @@ export function useAssistantMessageModel({
 		}
 		return ids;
 	}, [message.blocks, presentationToolCallIds]);
-	const isCurrentlyStreaming =
-		message.phase === "pending" ||
-		message.phase === "streaming" ||
-		(isTailMessage && isStreaming && message.phase !== "failed" && message.phase !== "aborted");
+	const isCurrentlyStreaming = revealing || isAssistantMessageStreaming({ message, isStreaming, isTailMessage });
 	const foldData = useMemo(
 		() => getAssistantFoldData(message.blocks, customToolNames),
 		[message.blocks, customToolNames],

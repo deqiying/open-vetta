@@ -228,6 +228,8 @@ describe("AgentMessage parts", () => {
 
 	it("执行过程结束并自动折叠时，尾段正文保持原位挂载不重挂，避免平滑流式状态被清零", () => {
 		const store = createStore();
+		// 放字节奏有单独的测试（agent-message.reveal.test），这里只看完成态切换时的挂载身份。
+		store.set(chatDisplayPreferencesAtom, { smoothStreaming: false });
 		const blocks = [
 			{
 				type: "tool_call" as const,
