@@ -70,6 +70,9 @@ export function resolvePackagedNativeDependencies(platformFamilies, { speechInpu
 	};
 }
 
+/** 运行时用不到、只给调试器用的符号文件（node-pty Windows 包里的 conpty*.pdb 约 10 MB）。 */
+export const DEBUG_SYMBOL_FILE_PATTERN = /\.pdb$/i;
+
 /**
  * koffi 的预编译目录名
  * `musl_<arch>`，两者都要保留。
@@ -96,6 +99,7 @@ export function createStagedDependencyFilter(dependencyName, platformTags) {
 	const prebuildDir = definition?.prebuildDir;
 	const keptPrebuilds = resolvePrebuildDirNames(platformTags);
 	return (relativePath) => {
+		if (DEBUG_SYMBOL_FILE_PATTERN.test(relativePath)) return false;
 		if (!prebuildDir || !relativePath.startsWith(`${prebuildDir}/`)) return true;
 		const prebuildName = relativePath.slice(prebuildDir.length + 1).split("/")[0];
 		return keptPrebuilds.has(prebuildName);

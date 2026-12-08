@@ -89,6 +89,15 @@ test("stages only the target platform's koffi prebuild", () => {
 	assert.ok(!arm64("build/koffi/win32_x64/koffi.node"));
 });
 
+test("drops debug symbols from every staged dependency", () => {
+	const pty = createStagedDependencyFilter("@lydell/node-pty-win32-x64", ["win32-x64"]);
+	assert.ok(!pty("conpty.pdb"));
+	assert.ok(!pty("conpty_console_list.PDB"));
+	assert.ok(pty("conpty.node"));
+	assert.ok(pty("conpty/conpty.dll"));
+	assert.ok(!createStagedDependencyFilter("koffi", ["win32-x64"])("build/koffi/win32_x64/koffi.pdb"));
+});
+
 test("keeps the musl fallback next to a Linux prebuild", () => {
 	assert.deepEqual([...resolvePrebuildDirNames(["linux-x64"])], ["linux_x64", "musl_x64"]);
 	assert.deepEqual([...resolvePrebuildDirNames(["darwin-arm64", "darwin-x64"])], ["darwin_arm64", "darwin_x64"]);

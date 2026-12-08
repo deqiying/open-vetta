@@ -11,6 +11,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+	DEBUG_SYMBOL_FILE_PATTERN,
 	listPrebuildDirectories,
 	resolvePrebuildDirNames,
 	SPEECH_INPUT_NATIVE_DEPENDENCIES,
@@ -91,6 +92,34 @@ function containsNativeCode(directory) {
 	return false;
 }
 
+function findFilesOnDisk(directory, pattern, prefix, found) {
+	if (!existsSync(directory)) return found;
+	for (const entry of readdirSync(directory, { withFileTypes: true })) {
+		const relativePath = `${prefix}${entry.name}`;
+		if (entry.isDirectory()) findFilesOnDisk(join(directory, entry.name), pattern, `${relativePath}/`, found);
+		else if (pattern.test(entry.name)) found.push(relativePath);
+	}
+	return found;
+}
+
+function findFilesInAsarHeader(node, pattern, prefix, found) {
+	for (const [name, child] of Object.entries(node?.files ?? {})) {
+		const relativePath = `${prefix}${name}`;
+		if (child?.files) findFilesInAsarHeader(child, pattern, `${relativePath}/`, found);
+		else if (pattern.test(name)) found.push(relativePath);
+	}
+	return found;
+}
+
+/** 调试符号不应进入安装包：asar 内与 app.asar.unpacked 都检查。 */
+function findDebugSymbols(resourcesDir, header) {
+	const files = new Set([
+		...findFilesInAsarHeader(header, DEBUG_SYMBOL_FILE_PATTERN, "", []),
+		...findFilesOnDisk(join(resourcesDir, "app.asar.unpacked"), DEBUG_SYMBOL_FILE_PATTERN, "", []),
+	]);
+	return [...files].sort().map((file) => `package must not contain debug symbols: ${file}`);
+}
+
 /** 带多平台预编译目录的依赖只能保留本次产物平台的那一份。 */
 function findForeignPrebuilds(resourcesDir, platformTag) {
 	const kept = resolvePrebuildDirNames([platformTag]);
@@ -140,6 +169,7 @@ export function findPackagedResourceViolations({ resourcesDir, speechNativeExpec
 			violations.push(`package without Windows x64 speech input must not contain ${modulePath}`);
 		}
 	}
+	violations.push(...findDebugSymbols(resourcesDir, header));
 	if (platformTag) violations.push(...findForeignPrebuilds(resourcesDir, platformTag));
 	return violations;
 }

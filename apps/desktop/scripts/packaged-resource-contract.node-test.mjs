@@ -161,6 +161,23 @@ test("afterPack rejects a Windows package that still carries every koffi prebuil
 	);
 });
 
+test("rejects debug symbols inside app.asar or app.asar.unpacked", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	const pty = join(resourcesDir, "app.asar.unpacked", "node_modules", "@lydell", "node-pty-win32-x64");
+	mkdirSync(pty, { recursive: true });
+	writeFileSync(join(pty, "conpty.node"), "native");
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false }), []);
+
+	writeFileSync(join(pty, "conpty.pdb"), "symbols");
+	writeAsar(join(resourcesDir, "app.asar"), {
+		files: { main: { files: { "index.pdb": { size: 1, offset: "0" } } } },
+	});
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false }), [
+		"package must not contain debug symbols: main/index.pdb",
+		"package must not contain debug symbols: node_modules/@lydell/node-pty-win32-x64/conpty.pdb",
+	]);
+});
+
 test("reports a missing app.asar instead of passing an empty layout", (t) => {
 	const { resourcesDir } = packagedApp(t, { asar: false });
 	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false }), [
