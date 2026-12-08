@@ -1,5 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,58 @@ import { createNodeSshProcessRunner } from "./node-process-runner.js";
 import type { SshProcessRunner } from "./process-runner.js";
 import { formatSshProjectUri } from "./project-uri.js";
 import { SshConnection, type SshConnectionOptions } from "./ssh-connection.js";
+
+const trackedTempDirs = new Set<string>();
+const activeLoopbackChildren = new Set<ChildProcess>();
+let exitCleanupRegistered = false;
+
+function ensureExitCleanupRegistered(): void {
+	if (exitCleanupRegistered) return;
+	exitCleanupRegistered = true;
+	process.once("exit", () => {
+		for (const child of activeLoopbackChildren) {
+			terminateLoopbackChild(child);
+		}
+		activeLoopbackChildren.clear();
+		cleanupLoopbackTempDirs();
+	});
+}
+
+function terminateLoopbackChild(child: ChildProcess): void {
+	if (child.exitCode !== null || child.killed) return;
+	if (process.platform === "win32" && child.pid) {
+		try {
+			spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+		} catch {
+			// Best-effort cleanup on process exit.
+		}
+	}
+	try {
+		child.kill();
+	} catch {
+		// Best-effort cleanup on process exit.
+	}
+}
+
+/** 创建回环测试临时目录并登记到进程退出清理表（尽力清理，不阻断测试退出）。 */
+export function createLoopbackTempDir(prefix: string): string {
+	ensureExitCleanupRegistered();
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+	trackedTempDirs.add(dir);
+	return dir;
+}
+
+/** 主动清理已登记的回环测试临时目录（正常测试退出时也会自动触发）。 */
+export function cleanupLoopbackTempDirs(): void {
+	for (const dir of [...trackedTempDirs]) {
+		try {
+			rmSync(dir, { recursive: true, force: true });
+			trackedTempDirs.delete(dir);
+		} catch {
+			// Windows 上若个别句柄尚未释放则保留，避免影响测试退出码。
+		}
+	}
+}
 
 /**
  * 还原 {@link wrapForLoginShell} 包过的命令串，拿回真正交给 `/bin/sh` 的那条命令行。
@@ -37,12 +89,55 @@ export function formatLoopbackProjectUri(hostId: string, localPath: string): str
 	return formatSshProjectUri(hostId, toLoopbackRemotePath(localPath));
 }
 
+export function resolveWindowsLoopbackShellPath(options: {
+	readonly gitPaths: readonly string[];
+	readonly env?: NodeJS.ProcessEnv;
+	readonly fileExists?: (path: string) => boolean;
+}): string | undefined {
+	const fileExists = options.fileExists ?? existsSync;
+	const env = options.env ?? process.env;
+	const candidates: string[] = [];
+
+	for (const gitPath of options.gitPaths) {
+		const dir = dirname(gitPath);
+		candidates.push(
+			resolve(dir, "../bin/sh.exe"),
+			resolve(dir, "../usr/bin/sh.exe"),
+			resolve(dir, "../../bin/sh.exe"),
+			resolve(dir, "../../usr/bin/sh.exe"),
+		);
+	}
+
+	const roots = [
+		env.ProgramFiles,
+		env["ProgramFiles(x86)"],
+		env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "Programs") : undefined,
+	].filter((value): value is string => Boolean(value));
+	for (const root of roots) {
+		candidates.push(join(root, "Git", "bin", "sh.exe"), join(root, "Git", "usr", "bin", "sh.exe"));
+	}
+	if (env.SCOOP) {
+		candidates.push(join(env.SCOOP, "apps", "git", "current", "bin", "sh.exe"));
+	}
+	if (env.USERPROFILE) {
+		candidates.push(join(env.USERPROFILE, "scoop", "apps", "git", "current", "bin", "sh.exe"));
+	}
+
+	const seen = new Set<string>();
+	for (const candidate of candidates) {
+		const key = candidate.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		if (fileExists(candidate)) return candidate;
+	}
+	return undefined;
+}
+
 function windowsLoopbackShell(): string {
 	const result = spawnSync("where.exe", ["git.exe"], { encoding: "utf8" });
-	for (const git of result.stdout.split(/\r?\n/).filter(Boolean)) {
-		const shell = resolve(dirname(git), "../bin/sh.exe");
-		if (existsSync(shell)) return shell;
-	}
+	const gitPaths = (result.stdout ?? "").split(/\r?\n/).filter(Boolean);
+	const resolved = resolveWindowsLoopbackShellPath({ gitPaths });
+	if (resolved) return resolved;
 	throw new Error("Git for Windows sh.exe is required for loopback SSH tests");
 }
 
@@ -89,6 +184,8 @@ function createWindowsLoopbackRunner(home: string): SshProcessRunner {
 						stdio: ["pipe", "pipe", "pipe"],
 					},
 				);
+				ensureExitCleanupRegistered();
+				activeLoopbackChildren.add(child);
 				const stdout: Buffer[] = [];
 				const stderr: Buffer[] = [];
 				let aborted = false;
@@ -115,8 +212,12 @@ function createWindowsLoopbackRunner(home: string): SshProcessRunner {
 					invocation.onStderr?.(chunk);
 					stderr.push(chunk);
 				});
-				child.once("error", rejectRun);
+				child.once("error", (error) => {
+					activeLoopbackChildren.delete(child);
+					rejectRun(error);
+				});
 				child.once("close", (exitCode) => {
+					activeLoopbackChildren.delete(child);
 					if (timer) clearTimeout(timer);
 					invocation.signal?.removeEventListener("abort", onAbort);
 					resolveRun({
@@ -152,7 +253,7 @@ export function createLoopbackSshConnection(
 	} = {},
 ): SshConnection {
 	const { loginShell = "/bin/sh", ...connectionOptions } = options;
-	const directory = mkdtempSync(join(tmpdir(), "vetta-loopback-ssh-"));
+	const directory = createLoopbackTempDir("vetta-loopback-ssh-");
 	// 「远端」有自己的家目录：helper 会往 ~/.cache 里装东西，不能装进开发者真实的家目录。
 	const home = join(directory, "home");
 	mkdirSync(home);
@@ -193,18 +294,56 @@ export function createLoopbackSshConnection(
 
 let builtHelper: string | undefined | null = null;
 
+export interface SshHelperBuildResult {
+	readonly status: number | null;
+	readonly error?: NodeJS.ErrnoException;
+	readonly stderr?: string | Buffer;
+}
+
 /**
- * 编译一份本机平台的远端 helper 供端到端测试使用；没有 Go 工具链时返回 undefined，
- * 调用方据此跳过。同一进程内只编一次。
+ * 区分「本机确实未安装 Go」与「Go 存在但 helper 编译失败 / Linux CI 缺少 Go」：
+ * 编译失败绝不静默退化为 undefined，避免整组 helper 端到端测试被无声跳过。
+ */
+export function resolveSshHelperBuildOutcome(
+	result: SshHelperBuildResult,
+	outputPath: string,
+	options: { readonly isCi?: boolean; readonly platform?: NodeJS.Platform } = {},
+): string | undefined {
+	if (result.status === 0) return outputPath;
+	const isCi = options.isCi ?? Boolean(process.env.CI);
+	const platform = options.platform ?? process.platform;
+	if (result.error?.code === "ENOENT") {
+		if (isCi && platform === "linux") {
+			throw new Error("Go toolchain (`go`) is required on Linux CI to run ssh-helper loopback tests.");
+		}
+		return undefined;
+	}
+	const detail =
+		(typeof result.stderr === "string" ? result.stderr : result.stderr?.toString("utf8"))?.trim() ||
+		result.error?.message ||
+		`exit code ${result.status ?? "unknown"}`;
+	throw new Error(`Failed to build vetta-ssh-helper for tests: ${detail}`);
+}
+
+/**
+ * 编译一份本机平台的远端 helper 供端到端测试使用；Windows 宿主直接返回 undefined（远端 helper
+ * 仅面向 Linux/macOS POSIX 宿主，使用 `Setsid` / `syscall.Kill`），本机未装 Go 时也返回 undefined。
+ * Linux CI 缺 Go 或 POSIX 下 Go 编译出错时直接抛出，不静默跳过。同一进程内只编一次。
  */
 export function buildSshHelperForTests(): string | undefined {
 	if (builtHelper !== null) return builtHelper;
+	if (process.platform === "win32") {
+		builtHelper = undefined;
+		return builtHelper;
+	}
 	const source = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/ssh-helper");
-	const output = join(mkdtempSync(join(tmpdir(), "vetta-helper-build-")), "vetta-ssh-helper");
+	const buildDir = createLoopbackTempDir("vetta-helper-build-");
+	const output = join(buildDir, "vetta-ssh-helper");
 	const result = spawnSync("go", ["build", "-o", output, "./cmd/vetta-ssh-helper"], {
 		cwd: source,
 		env: { ...process.env, CGO_ENABLED: "0" },
+		encoding: "utf8",
 	});
-	builtHelper = result.status === 0 ? output : undefined;
+	builtHelper = resolveSshHelperBuildOutcome(result, output);
 	return builtHelper;
 }

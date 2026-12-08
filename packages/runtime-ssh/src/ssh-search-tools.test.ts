@@ -1,13 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RuntimeToolResult } from "@vetta/runtime-core/kernel";
-import { createLoopbackSshConnection, toLoopbackRemotePath } from "@vetta/ssh-transport/testing";
+import { createLoopbackSshConnection, createLoopbackTempDir, toLoopbackRemotePath } from "@vetta/ssh-transport/testing";
 import { describe, expect, it } from "vitest";
 import { createSshCodingToolEnvironment } from "./ssh-tool-environment.js";
 
 function createProject(): string {
-	const root = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-project-")));
+	const root = createLoopbackTempDir("vetta-remote-project-");
 	mkdirSync(join(root, "src/it's here"), { recursive: true });
 	writeFileSync(join(root, "src/server.ts"), "const port = 3000;\nexport const cost = '$HOME';\n");
 	writeFileSync(join(root, "src/it's here/notes.md"), "port forwarding\n");

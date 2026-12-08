@@ -947,6 +947,8 @@ describe("CI unit test coverage", () => {
 		expect(workflow).toContain("os: [ubuntu-latest, windows-latest]");
 		expect(workflow).toContain("fetch-depth: 0");
 		expect(workflow).toContain("command -v rg >/dev/null || { sudo apt-get update");
+		expect(workflow).toContain("command -v fd >/dev/null || command -v fdfind >/dev/null");
+		expect(workflow).toContain("fd-find");
 		expect(workflow).toContain("Get-Command rg -ErrorAction SilentlyContinue");
 		expect(workflow).toContain("bun run test:changed --base");
 	});
