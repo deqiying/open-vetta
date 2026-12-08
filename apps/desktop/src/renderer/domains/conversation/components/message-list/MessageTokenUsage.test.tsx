@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
 import type { Usage } from "@vetta/ai";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -184,17 +185,37 @@ describe("MessageTokenUsage", () => {
 		expect(within(panel).getAllByText("--")).toHaveLength(2);
 	});
 
-	it("opens on a stage named by the scope title and closes with the round button", async () => {
+	it("opens as a frosted floating popover named by the scope title and closes on toggle or outside scroll", async () => {
 		const user = userEvent.setup();
 		render(<MessageTokenUsage usages={[usage({ input: 40, output: 10 })]} />);
 
 		const trigger = screen.getByRole("button", { name: "查看 Token 用量" });
 		await user.click(trigger);
-		expect(await screen.findByRole("dialog", { name: "会话 Token" })).toBeTruthy();
+		const panel = await screen.findByRole("dialog", { name: "会话 Token" });
+		expect(panel.getAttribute("data-slot")).toBe("popover-content");
+		expect(document.querySelector('[data-slot="dialog-stage"]')).toBeNull();
+		expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
+		for (const token of FROSTED_SURFACE_CLASS.split(/\s+/)) {
+			expect(panel.className).toContain(token);
+		}
 
-		await user.click(screen.getByRole("button", { name: "关闭" }));
+		await user.click(within(panel).getByRole("button", { name: "更多参数" }));
+		expect(within(panel).getByText("读取观测覆盖率")).toBeTruthy();
+
+		// 浮层内部滚动不会关闭，外部列表滚动会关闭。
+		fireEvent.scroll(panel);
+		expect(screen.queryByRole("dialog")).not.toBeNull();
+
+		fireEvent.scroll(document.body);
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-		expect(document.activeElement).toBe(trigger);
+
+		// 重新打开后默认折叠「更多参数」，再次点击触发按钮可收起。
+		await user.click(trigger);
+		const reopened = await screen.findByRole("dialog", { name: "会话 Token" });
+		expect(within(reopened).queryByText("读取观测覆盖率")).toBeNull();
+
+		await user.click(trigger);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
 	it("renders nothing when a historical message has no usage", () => {
