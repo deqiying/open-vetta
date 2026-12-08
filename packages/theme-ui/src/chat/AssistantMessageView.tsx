@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { PROCESS_ICON_TONE, PROCESS_TEXT_SIZE, PROCESS_TEXT_TONE } from "./process-typography";
 
 /**
  * 逐字符入场改为纯 CSS：原来每个字符一个 motion.span，流式全程 JS 每帧写内联
@@ -71,8 +72,8 @@ export function ProcessSummaryMetrics({
 		<span
 			className={`${
 				isCompact
-					? "flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground/60"
-					: "flex min-w-0 items-center gap-2.5 overflow-hidden text-[12px] tabular-nums text-muted-foreground/75"
+					? `flex shrink-0 items-center gap-2 tabular-nums ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`
+					: `flex min-w-0 items-center gap-2.5 overflow-hidden text-[12px] tabular-nums ${PROCESS_TEXT_TONE.secondary}`
 			}${className ? ` ${className}` : ""}`}
 		>
 			{metrics.map((metric) => (
@@ -85,7 +86,7 @@ export function ProcessSummaryMetrics({
 					<span
 						aria-hidden="true"
 						className={`${metric.icon} shrink-0 ${
-							isCompact ? "h-3 w-3 text-muted-foreground/55" : "h-3.5 w-3.5 text-muted-foreground/65"
+							isCompact ? `h-3 w-3 ${PROCESS_ICON_TONE}` : `h-3.5 w-3.5 ${PROCESS_ICON_TONE}`
 						}`}
 					/>
 					{metric.value ? <span>{metric.value}</span> : null}
@@ -206,7 +207,7 @@ export function AssistantMessageFold({
 				{hasMetrics ? (
 					<ProcessSummaryMetrics metrics={metrics!} />
 				) : hasSummary ? (
-					<span className="min-w-0 truncate text-[12px] tabular-nums text-muted-foreground/75">
+					<span className={`min-w-0 truncate text-[12px] tabular-nums ${PROCESS_TEXT_TONE.secondary}`}>
 						{summaryParts!.map((part, index) => (
 							<span key={`${index}-${part}`}>
 								<span className="mx-1.5 text-muted-foreground/35">·</span>
@@ -241,7 +242,7 @@ export function StreamingIndicator({ phrases }: { phrases: string[] }): JSX.Elem
 		return () => window.clearTimeout(timer);
 	}, [index, list.length, chars.length]);
 	return (
-		<span className="inline-flex text-[11px] font-medium text-muted-foreground/55" aria-label={text}>
+		<span className={`inline-flex text-[11px] font-medium ${PROCESS_TEXT_TONE.secondary}`} aria-label={text}>
 			<style>{STREAM_CHAR_CSS}</style>
 			{chars.map((character, characterIndex) => (
 				<span
@@ -261,7 +262,7 @@ export function AssistantMessageStreamingStatus({ label }: { readonly label: str
 	return (
 		<>
 			<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/60" />
-			<span className="text-[11px] text-muted-foreground/35">{label}</span>
+			<span className={`text-[11px] ${PROCESS_TEXT_TONE.secondary}`}>{label}</span>
 		</>
 	);
 }

@@ -28,9 +28,14 @@ vi.mock("react-i18next", () => ({
 	}),
 }));
 
-vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => ({
-	...(await importOriginal<typeof ThemeChat>()),
+vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => {
+	const original = await importOriginal<typeof ThemeChat>();
+	return {
+	...original,
 	ProgressGroup: {
+		// 纯展示、不读上下文的文字部件直接用真实实现。
+		RowLabel: original.ProgressGroup.RowLabel,
+		RowSecondary: original.ProgressGroup.RowSecondary,
 		Root: ({
 			children,
 			done,
@@ -72,7 +77,8 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 	},
 	LiveThinkingView: ({ text }: { text: string }) => <span data-testid="live-thinking">{text}</span>,
 	SegmentShell: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
+	};
+});
 
 vi.mock("../blocks/ErrorBlock", () => ({ ErrorBlockView: () => null }));
 vi.mock("../blocks/TextBlock", () => ({ TextBlockView: () => null }));

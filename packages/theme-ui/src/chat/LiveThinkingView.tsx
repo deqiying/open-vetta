@@ -1,5 +1,6 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PROCESS_TEXT_SIZE, PROCESS_TEXT_TONE } from "./process-typography";
 
 /** 默认可见行数；对话流里的思考块会传入更大的值。 */
 const DEFAULT_VISIBLE_LINES = 3;
@@ -133,7 +134,7 @@ export function LiveThinkingView({
 					style={viewportStyle}
 				>
 					<div
-						className={`min-w-0 break-words text-[12px] leading-[1.6] text-muted-foreground/55${
+						className={`min-w-0 break-words leading-[1.6] ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}${
 							hasCustomContent ? "" : " whitespace-pre-wrap"
 						}`}
 					>
