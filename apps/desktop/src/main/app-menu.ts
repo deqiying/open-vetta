@@ -11,10 +11,27 @@
 // 复制粘贴由 Chromium 原生处理，不依赖菜单。
 
 import { app, dialog, Menu, type MenuItemConstructorOptions } from "electron";
+import { APP_MENU_ACTION_CHANNEL, type AppMenuAction } from "../shared/app-menu-ipc.js";
 import { isDevToolsAllowed } from "./devtools-policy.js";
 import { mainT } from "./i18n/index.js";
 import { getAppLogger } from "./logger.js";
 import { resetUiZoom, stepUiZoom } from "./ui-zoom/ui-zoom-service.js";
+import { showMainWindow } from "./window-manager.js";
+
+function dispatchAppMenuAction(action: AppMenuAction): void {
+	const win = showMainWindow();
+	if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+	const send = () => {
+		if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+			win.webContents.send(APP_MENU_ACTION_CHANNEL, action);
+		}
+	};
+	if (win.webContents.isLoading()) {
+		win.webContents.once("did-finish-load", send);
+		return;
+	}
+	send();
+}
 
 let quitConfirmationPending = false;
 
@@ -44,12 +61,15 @@ export interface ApplicationMenuTemplateOptions {
 	isMac: boolean;
 	/** 是否暴露 Reload / DevTools 等开发期入口。 */
 	allowDevTools: boolean;
+	/** 点击需要渲染进程响应的菜单项（关于 / 检查更新）时的分发器；测试可注入覆盖。 */
+	onAction?: (action: AppMenuAction) => void;
 }
 
 /** 返回 null 表示该平台此时不需要任何应用菜单。 */
 export function buildApplicationMenuTemplate({
 	isMac,
 	allowDevTools,
+	onAction = dispatchAppMenuAction,
 }: ApplicationMenuTemplateOptions): MenuItemConstructorOptions[] | null {
 	const developerItems: MenuItemConstructorOptions[] = allowDevTools
 		? [
@@ -69,7 +89,14 @@ export function buildApplicationMenuTemplate({
 			role: "appMenu",
 			label: mainT("menu.app.title"),
 			submenu: [
-				{ role: "about", label: mainT("menu.app.about") },
+				{
+					label: mainT("menu.app.about"),
+					click: () => onAction("about"),
+				},
+				{
+					label: mainT("menu.app.checkUpdates"),
+					click: () => onAction("check-updates"),
+				},
 				{ type: "separator" },
 				{ role: "services", label: mainT("menu.app.services") },
 				{ type: "separator" },

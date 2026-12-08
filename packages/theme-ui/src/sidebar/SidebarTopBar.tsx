@@ -1,6 +1,20 @@
-import type { JSX, ReactNode } from "react";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@vetta-org/ui/dropdown-menu";
 import { cn } from "@vetta-org/ui/utils";
+import type { JSX, ReactNode } from "react";
 import { isMac } from "../utils/platform";
+
+export interface SidebarTopBarBrandMenu {
+	aboutLabel: string;
+	checkUpdatesLabel: string;
+	checkUpdatesDisabled?: boolean;
+	onCheckUpdates: () => void;
+	onOpenAbout: () => void;
+}
 
 export interface SidebarTopBarClassNames {
 	actions?: string;
@@ -18,6 +32,8 @@ export interface SidebarTopBarProps {
 	actions?: ReactNode;
 	/** Optional host-provided brand icon; omit for text-only brand. */
 	brandIcon?: ReactNode;
+	/** Optional brand dropdown menu (Windows/Linux top-left brand trigger). */
+	brandMenu?: SidebarTopBarBrandMenu;
 	/** Host-provided brand trailing content (e.g. connected SidebarUpdateButton). */
 	brandTrailing?: ReactNode;
 	className?: string;
@@ -32,6 +48,7 @@ export interface SidebarTopBarProps {
 export function SidebarTopBar({
 	actions,
 	brandIcon,
+	brandMenu,
 	brandTrailing,
 	className,
 	classNames,
@@ -59,8 +76,38 @@ export function SidebarTopBar({
 				</div>
 			) : (
 				<div className={cn("flex min-w-0 shrink items-center gap-2 overflow-hidden", classNames?.brand)}>
-					{brandIcon}
-					<span className="truncate text-[13px] font-semibold text-foreground">Vetta</span>
+					{brandMenu ? (
+						<DropdownMenu modal={false}>
+							<DropdownMenuTrigger asChild>
+								<button
+									type="button"
+									className="no-drag -ml-1.5 inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-accent"
+								>
+									{brandIcon}
+									<span className="truncate">Vetta</span>
+									<span
+										aria-hidden
+										className="icon-[solar--alt-arrow-down-linear] h-3 w-3 shrink-0 text-muted-foreground"
+									/>
+								</button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start" sideOffset={6}>
+								<DropdownMenuItem onSelect={brandMenu.onOpenAbout}>
+									<span aria-hidden className="icon-[solar--info-circle-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+									{brandMenu.aboutLabel}
+								</DropdownMenuItem>
+								<DropdownMenuItem disabled={brandMenu.checkUpdatesDisabled} onSelect={brandMenu.onCheckUpdates}>
+									<span aria-hidden className="icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+									{brandMenu.checkUpdatesLabel}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					) : (
+						<>
+							{brandIcon}
+							<span className="truncate text-[13px] font-semibold text-foreground">Vetta</span>
+						</>
+					)}
 					{brandTrailing}
 				</div>
 			)}

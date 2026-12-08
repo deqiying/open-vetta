@@ -135,6 +135,10 @@
 			"reset": "Reset order",
 			"customize": "Customize navigation"
 		},
+		"brandMenu": {
+			"about": "About",
+			"checkUpdates": "Check for Updates"
+		},
 		"clawConnected": "Claw connected",
 		"hide": "Hide sidebar",
 		"empty": {

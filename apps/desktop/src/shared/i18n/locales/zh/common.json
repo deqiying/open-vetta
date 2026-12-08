@@ -1135,5 +1135,17 @@
 		"openIssue": "去 GitHub 反馈问题",
 		"close": "关闭",
 		"saveDialogTitle": "保存诊断包"
+	},
+	"aboutDialog": {
+		"title": "关于 Open Vetta",
+		"tagline": "面向真实工作的开源桌面 AI Agent — 本地优先、可扩展，由你掌控。",
+		"close": "关闭",
+		"copyVersion": "复制版本号",
+		"copied": "已复制",
+		"repository": "开源仓库",
+		"copyRepository": "复制仓库地址",
+		"license": "开源协议",
+		"viewReleaseNotes": "版本介绍",
+		"checkUpdates": "检查更新"
 	}
 }

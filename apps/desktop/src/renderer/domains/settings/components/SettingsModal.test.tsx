@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+	aboutDialogOpenAtom,
 	closeSettingsModal,
 	confirmDialogAtom,
 	diagnosticsExportDialogOpenAtom,
@@ -68,6 +69,7 @@ afterEach(() => {
 	closeSettingsModal();
 	const store = getDefaultStore();
 	store.set(confirmDialogAtom, null);
+	store.set(aboutDialogOpenAtom, false);
 	store.set(updaterRestartDialogOpenAtom, false);
 	store.set(updaterCurrentNotesDialogOpenAtom, false);
 	store.set(diagnosticsExportDialogOpenAtom, false);

@@ -626,6 +626,10 @@
 			"types": "./src/markdown/MarkdownContent.tsx",
 			"import": "./src/markdown/MarkdownContent.tsx"
 		},
+		"./overlays/AboutDialogView": {
+			"types": "./src/overlays/AboutDialogView.tsx",
+			"import": "./src/overlays/AboutDialogView.tsx"
+		},
 		"./overlays/CommandMenuView": {
 			"types": "./src/overlays/CommandMenuView.tsx",
 			"import": "./src/overlays/CommandMenuView.tsx"

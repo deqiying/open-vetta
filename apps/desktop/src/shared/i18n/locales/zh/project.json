@@ -135,6 +135,10 @@
 			"reset": "恢复默认顺序",
 			"customize": "自定义导航"
 		},
+		"brandMenu": {
+			"about": "关于",
+			"checkUpdates": "检查更新"
+		},
 		"clawConnected": "Claw 已连接",
 		"hide": "隐藏侧边栏",
 		"empty": {

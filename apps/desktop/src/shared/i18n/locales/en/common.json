@@ -1135,5 +1135,17 @@
 		"openIssue": "Report on GitHub",
 		"close": "Close",
 		"saveDialogTitle": "Save diagnostics package"
+	},
+	"aboutDialog": {
+		"title": "About Open Vetta",
+		"tagline": "An open-source desktop AI agent for real work — local-first, extensible, and under your control.",
+		"close": "Close",
+		"copyVersion": "Copy version",
+		"copied": "Copied",
+		"repository": "Repository",
+		"copyRepository": "Copy repository URL",
+		"license": "License",
+		"viewReleaseNotes": "What's New",
+		"checkUpdates": "Check for Updates"
 	}
 }

@@ -86,6 +86,7 @@ export { SidebarNavMorePanel } from "./SidebarNavMorePanel";
 export type { SidebarPanelProps } from "./SidebarPanel";
 export { SidebarPanel } from "./SidebarPanel";
 export type {
+	SidebarTopBarBrandMenu,
 	SidebarTopBarClassNames,
 	SidebarTopBarLabels,
 	SidebarTopBarProps,

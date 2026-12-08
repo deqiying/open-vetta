@@ -16,6 +16,7 @@
 		"app": {
 			"title": "Vetta",
 			"about": "About Vetta",
+			"checkUpdates": "Check for Updates…",
 			"services": "Services",
 			"hide": "Hide Vetta",
 			"hideOthers": "Hide Others",
