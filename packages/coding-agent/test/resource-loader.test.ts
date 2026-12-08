@@ -398,14 +398,50 @@ Content`,
 			expect(themes.some((t) => t.sourcePath?.endsWith("skip.json"))).toBe(false);
 		});
 
-		it("should discover AGENTS.md context files", async () => {
+		it("should discover AGENTS.md context files and ignore CLAUDE.md", async () => {
 			writeFileSync(join(cwd, "AGENTS.md"), "# Project Guidelines\n\nBe helpful.");
+			writeFileSync(join(cwd, "CLAUDE.md"), "# Ignored Claude Guidelines");
 
 			const loader = createCodingAgentSessionResourceRuntime({ cwd, agentDir });
 			await loader.reload();
 
 			const { agentsFiles } = loader.getAgentsFiles();
-			expect(agentsFiles.some((f) => f.path.includes("AGENTS.md"))).toBe(true);
+			expect(agentsFiles).toEqual([
+				{ path: join(cwd, "AGENTS.md"), content: "# Project Guidelines\n\nBe helpful." },
+			]);
+		});
+
+		it("should fall back to ~/.agents/AGENTS.md and hot-switch when agentDir/AGENTS.md is created or removed", async () => {
+			const fallbackDir = join(agentDir, ".agents");
+			mkdirSync(fallbackDir, { recursive: true });
+			const fallbackAgentsPath = join(fallbackDir, "AGENTS.md");
+			const primaryAgentsPath = join(agentDir, "AGENTS.md");
+			const projectAgentsPath = join(cwd, "AGENTS.md");
+			writeFileSync(fallbackAgentsPath, "Fallback user rules");
+			writeFileSync(join(fallbackDir, "CLAUDE.md"), "Ignored fallback claude rules");
+			writeFileSync(join(agentDir, "CLAUDE.md"), "Ignored primary claude rules");
+			writeFileSync(projectAgentsPath, "Project rules");
+
+			const loader = createCodingAgentSessionResourceRuntime({ cwd, agentDir });
+			await loader.reload();
+			expect(loader.getAgentsFiles().agentsFiles).toEqual([
+				{ path: fallbackAgentsPath, content: "Fallback user rules" },
+				{ path: projectAgentsPath, content: "Project rules" },
+			]);
+
+			writeFileSync(primaryAgentsPath, "Primary user rules");
+			expect(await loader.refreshContextResourcesIfChanged()).toBe(true);
+			expect(loader.getAgentsFiles().agentsFiles).toEqual([
+				{ path: primaryAgentsPath, content: "Primary user rules" },
+				{ path: projectAgentsPath, content: "Project rules" },
+			]);
+
+			rmSync(primaryAgentsPath);
+			expect(await loader.refreshContextResourcesIfChanged()).toBe(true);
+			expect(loader.getAgentsFiles().agentsFiles).toEqual([
+				{ path: fallbackAgentsPath, content: "Fallback user rules" },
+				{ path: projectAgentsPath, content: "Project rules" },
+			]);
 		});
 
 		it("should discover SYSTEM.md from the project config directory", async () => {

@@ -99,7 +99,7 @@ const RESPONSE_LANGUAGE_GUIDANCE =
  */
 const INSTRUCTION_PRECEDENCE_GUIDANCE =
 	"Instruction precedence: the user's messages in this conversation override everything else. " +
-	"Project instruction files (AGENTS.md, CLAUDE.md, …) govern how work is done in their project and override the work mode and these general guidelines. " +
+	"Project instruction files (AGENTS.md) govern how work is done in their project and override the work mode and these general guidelines. " +
 	"The user's persona and custom instructions govern communication and collaboration style — tone, length, and how much to confirm before acting — and override the work mode and project files on those points only. " +
 	"The work mode overrides these general guidelines. Where sources do not actually conflict, follow all of them.";
 
@@ -224,8 +224,8 @@ function renderContextFilesSection(contextFiles: Array<{ path: string; content: 
 	}
 	let content =
 		"# Project Context\n\nProject-specific instructions and guidelines:\n\n" +
-		"Scoping rules: each instruction file (AGENTS.md, CLAUDE.md, …) applies to the entire directory tree rooted at the folder that contains it. " +
-		"When instructions conflict, more deeply nested files take precedence over higher-level ones; within the same directory AGENTS.md takes precedence over CLAUDE.md. Direct user instructions in the chat always override any instruction file.\n\n";
+		"Scoping rules: each instruction file (AGENTS.md) applies to the entire directory tree rooted at the folder that contains it. " +
+		"When instructions conflict, more deeply nested files take precedence over higher-level ones. Direct user instructions in the chat always override any instruction file.\n\n";
 	for (const { path: filePath, content: fileContent } of contextFiles) {
 		content += `## ${filePath}\n\n${fileContent}\n\n`;
 	}

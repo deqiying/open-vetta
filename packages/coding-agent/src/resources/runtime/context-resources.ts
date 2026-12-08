@@ -19,23 +19,26 @@ export async function resolvePromptInput(
 	}
 }
 
-async function loadContextFilesFromDir(
+const INSTRUCTION_FILENAME = "AGENTS.md";
+const FALLBACK_USER_AGENTS_DIR_NAME = ".agents";
+
+async function loadInstructionFileFromDir(
 	access: ResourceAccessPort,
 	dir: string,
 	signal?: AbortSignal,
-): Promise<Array<{ path: string; content: string }>> {
-	const files: Array<{ path: string; content: string }> = [];
-	for (const filename of ["CLAUDE.md", "AGENTS.md"]) {
-		const filePath = access.paths.join(dir, filename);
-		if (!(await access.files.stat(filePath, { signal }))) continue;
-		try {
-			files.push({ path: filePath, content: await access.files.readText(filePath, { signal }) });
-		} catch (error) {
-			signal?.throwIfAborted();
-			console.error(chalk.yellow(`Warning: Could not read ${filePath}: ${error}`));
-		}
+): Promise<{ found: boolean; file?: { path: string; content: string } }> {
+	const filePath = access.paths.join(dir, INSTRUCTION_FILENAME);
+	if (!(await access.files.stat(filePath, { signal }))) return { found: false };
+	try {
+		return {
+			found: true,
+			file: { path: filePath, content: await access.files.readText(filePath, { signal }) },
+		};
+	} catch (error) {
+		signal?.throwIfAborted();
+		console.error(chalk.yellow(`Warning: Could not read ${filePath}: ${error}`));
+		return { found: true };
 	}
-	return files;
 }
 
 export async function loadProjectContextFiles(
@@ -46,22 +49,39 @@ export async function loadProjectContextFiles(
 ): Promise<Array<{ path: string; content: string }>> {
 	const files: Array<{ path: string; content: string }> = [];
 	const seen = new Set<string>();
-	const globalContext = await loadContextFilesFromDir(access, agentDir, signal);
-	for (const context of globalContext) {
-		files.push(context);
-		seen.add(context.path);
+	const resolvedAgentDir = access.paths.resolve(agentDir);
+	// 用户级规范优先读 agentDir（默认 ~/.vetta/agent）；未找到时再回退 ~/.agents。
+	// 若 agentDir 已有 AGENTS.md 但读取失败，不再静默回退到另一份规范。
+	const primaryGlobal = await loadInstructionFileFromDir(access, resolvedAgentDir, signal);
+	if (primaryGlobal.found) {
+		seen.add(access.paths.join(resolvedAgentDir, INSTRUCTION_FILENAME));
+		if (primaryGlobal.file) files.push(primaryGlobal.file);
+	} else {
+		const fallbackGlobalDir = access.paths.resolve(
+			access.paths.join(access.paths.homeDirectory(), FALLBACK_USER_AGENTS_DIR_NAME),
+		);
+		const fallbackGlobal = await loadInstructionFileFromDir(access, fallbackGlobalDir, signal);
+		if (fallbackGlobal.found) {
+			seen.add(access.paths.join(fallbackGlobalDir, INSTRUCTION_FILENAME));
+			if (fallbackGlobal.file) files.push(fallbackGlobal.file);
+		}
 	}
-	const ancestors: Array<Array<{ path: string; content: string }>> = [];
+	const ancestors: Array<{ path: string; content: string }> = [];
 	let currentDir = access.paths.resolve(cwd);
 	while (true) {
-		const contexts = await loadContextFilesFromDir(access, currentDir, signal);
-		ancestors.unshift(contexts.filter((context) => !seen.has(context.path)));
-		for (const context of contexts) seen.add(context.path);
+		const candidatePath = access.paths.join(currentDir, INSTRUCTION_FILENAME);
+		if (!seen.has(candidatePath)) {
+			const loaded = await loadInstructionFileFromDir(access, currentDir, signal);
+			if (loaded.found) {
+				seen.add(candidatePath);
+				if (loaded.file) ancestors.unshift(loaded.file);
+			}
+		}
 		const parentDir = access.paths.dirname(currentDir);
 		if (parentDir === currentDir) break;
 		currentDir = parentDir;
 	}
-	files.push(...ancestors.flat());
+	files.push(...ancestors);
 	return files;
 }
 

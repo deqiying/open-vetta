@@ -65,18 +65,18 @@ function useProjectDetail(cwd: string) {
 	return { project, sessions, sessionCount: sessions.length, batchProject: null };
 }
 
-export function useProjectInstruction(cwd: string, filename: "AGENTS.md" | "CLAUDE.md", enabled: boolean) {
+export function useProjectInstruction(cwd: string) {
 	const [content, setContent] = useState("");
 	const [original, setOriginal] = useState("");
-	const [loading, setLoading] = useState(enabled);
+	const [loading, setLoading] = useState(true);
 	const [loadedPath, setLoadedPath] = useState<string | null>(null);
 	const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
 	const loadRequest = useRef(0);
 	const saveRequest = useRef(0);
-	const filePath = `${cwd}/${filename}`;
+	const filePath = `${cwd}/AGENTS.md`;
 
 	useEffect(() => {
-		if (!enabled || loadedPath === filePath) return;
+		if (loadedPath === filePath) return;
 		const request = ++loadRequest.current;
 		setSaveStatus("idle");
 		saveRequest.current++;
@@ -103,7 +103,7 @@ export function useProjectInstruction(cwd: string, filename: "AGENTS.md" | "CLAU
 		return () => {
 			loadRequest.current++;
 		};
-	}, [enabled, filePath, loadedPath]);
+	}, [filePath, loadedPath]);
 
 	const save = useCallback(async () => {
 		const request = ++saveRequest.current;
@@ -159,14 +159,10 @@ export function useProjectDetailPageModel(
 
 	const { project, sessions, sessionCount, batchProject } = useProjectDetail(decodedCwd);
 	const createdAt = useCreatedAt(decodedCwd);
-	const [activeDocument, setActiveDocument] = useState<"AGENTS.md" | "CLAUDE.md">("AGENTS.md");
 	const [mode, setMode] = useState<"edit" | "preview">("preview");
 	const theme = useAtomValue(resolvedThemeAtom);
 	const pinnedSessions = useAtomValue(pinnedSessionPathsAtom);
-	const agents = useProjectInstruction(decodedCwd, "AGENTS.md", true);
-	const claude = useProjectInstruction(decodedCwd, "CLAUDE.md", activeDocument === "CLAUDE.md");
-	const currentInstruction = activeDocument === "AGENTS.md" ? agents : claude;
-	const { content, setContent, loading, save, saveStatus, isDirty } = currentInstruction;
+	const { content, setContent, loading, save, saveStatus, isDirty } = useProjectInstruction(decodedCwd);
 	const runningPaths = useAtomValue(runningSessionPathsAtom);
 	const runningTaskIds = useAtomValue(runningTaskIdsAtom);
 	const scheduledTasks = useAtomValue(scheduledTasksAtom);
@@ -177,10 +173,6 @@ export function useProjectDetailPageModel(
 	}, [refreshTasks]);
 	const automationLinks = useAtomValue(automationSessionLinksAtom);
 	const setSelectedTaskId = useSetAtom(selectedTaskIdAtom);
-	useEffect(() => {
-		if (!decodedCwd) return;
-		setActiveDocument("AGENTS.md");
-	}, [decodedCwd]);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const [activityOpen, setActivityOpen] = useAtom(activityPanelOpenAtom);
 	const setConfirm = useSetAtom(confirmDialogAtom);
@@ -300,7 +292,6 @@ export function useProjectDetailPageModel(
 
 	return {
 		activityOpen,
-		activeDocument,
 		mode,
 		onModeChange: setMode,
 		theme,
@@ -331,7 +322,7 @@ export function useProjectDetailPageModel(
 			saved: t("detail.saved"),
 			saveFailed: t("detail.saveFailed"),
 			save: t("detail.save"),
-			editorPlaceholder: t("detail.editorPlaceholderFile", { file: activeDocument }),
+			editorPlaceholder: t("detail.editorPlaceholder"),
 			agentsMdHint: t("detail.agentsMdHint"),
 			quickSave: t("detail.quickSave"),
 			saveShortcut: isMac ? "⌘+S" : "Ctrl+S",
@@ -345,10 +336,9 @@ export function useProjectDetailPageModel(
 			automationsDisabled: t("detail.automations.disabled"),
 			automationsNeverRun: t("detail.automations.neverRun"),
 			contextTitle: t("detail.context.title"),
-			claudeHint: t("detail.claudeMdHint"),
 			previewMode: t("detail.previewMode"),
 			editMode: t("detail.editMode"),
-			emptyFileTitle: t("detail.emptyFileTitle", { file: activeDocument }),
+			emptyFileTitle: t("detail.emptyFileTitle", { file: "AGENTS.md" }),
 			emptyFileHint: t("detail.emptyFileHint"),
 			startEditing: t("detail.startEditing"),
 		},
@@ -360,7 +350,6 @@ export function useProjectDetailPageModel(
 		sessionCountLabel: t("detail.sessionCount", { count: sessionCount }),
 		taskCountLabel: isBatch ? t("detail.taskCount", { count: batchProject.tasks.length }) : null,
 		textareaRef,
-		onDocumentChange: setActiveDocument,
 		onOpenRecentSession: (path: string) => {
 			const session = sessions.find((item: SessionInfo) => item.path === path);
 			if (!session) return;

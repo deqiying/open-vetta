@@ -49,36 +49,96 @@ function createMemoryResourceAccess(
 }
 
 describe("context resources host port", () => {
-	it("loads both instruction files from global and project directories, with local AGENTS.md last", async () => {
+	it("loads only AGENTS.md from agentDir and project ancestors while ignoring CLAUDE.md and fallback ~/.agents", async () => {
 		const access = createMemoryResourceAccess({
 			"/agent/AGENTS.md": "global agents",
 			"/agent/CLAUDE.md": "global claude",
+			"/home/test/.agents/AGENTS.md": "fallback agents",
+			"/home/test/.agents/CLAUDE.md": "fallback claude",
+			"/workspace/AGENTS.md": "workspace agents",
 			"/workspace/CLAUDE.md": "workspace claude",
 			"/workspace/project/AGENTS.md": "project agents",
 			"/workspace/project/CLAUDE.md": "project claude",
 		});
 
 		await expect(loadProjectContextFiles(access, "/workspace/project", "/agent")).resolves.toEqual([
-			{ path: "/agent/CLAUDE.md", content: "global claude" },
 			{ path: "/agent/AGENTS.md", content: "global agents" },
-			{ path: "/workspace/CLAUDE.md", content: "workspace claude" },
-			{ path: "/workspace/project/CLAUDE.md", content: "project claude" },
+			{ path: "/workspace/AGENTS.md", content: "workspace agents" },
 			{ path: "/workspace/project/AGENTS.md", content: "project agents" },
 		]);
 	});
 
-	it("loads CLAUDE.md alone and continues after an unreadable instruction file", async () => {
-		const agentsPath = "/workspace/AGENTS.md";
+	it("falls back to ~/.agents/AGENTS.md when agentDir has no AGENTS.md", async () => {
+		const access = createMemoryResourceAccess({
+			"/agent/CLAUDE.md": "ignored global claude",
+			"/home/test/.agents/AGENTS.md": "fallback global agents",
+			"/home/test/.agents/CLAUDE.md": "ignored fallback claude",
+			"/workspace/project/AGENTS.md": "project agents",
+		});
+
+		await expect(loadProjectContextFiles(access, "/workspace/project", "/agent")).resolves.toEqual([
+			{ path: "/home/test/.agents/AGENTS.md", content: "fallback global agents" },
+			{ path: "/workspace/project/AGENTS.md", content: "project agents" },
+		]);
+	});
+
+	it("does not duplicate fallback ~/.agents/AGENTS.md when cwd is inside ~/.agents", async () => {
+		const access = createMemoryResourceAccess({
+			"/home/test/.agents/AGENTS.md": "fallback global agents",
+			"/home/test/.agents/project/AGENTS.md": "nested project agents",
+		});
+
+		await expect(loadProjectContextFiles(access, "/home/test/.agents/project", "/agent")).resolves.toEqual([
+			{ path: "/home/test/.agents/AGENTS.md", content: "fallback global agents" },
+			{ path: "/home/test/.agents/project/AGENTS.md", content: "nested project agents" },
+		]);
+	});
+
+	it("does not silently fall back when agentDir/AGENTS.md exists but is unreadable, and still loads project AGENTS.md", async () => {
+		const primaryGlobalPath = "/agent/AGENTS.md";
 		const access = createMemoryResourceAccess(
-			{ [agentsPath]: "unavailable", "/workspace/CLAUDE.md": "usable" },
-			new Set([agentsPath]),
+			{
+				[primaryGlobalPath]: "unavailable",
+				"/home/test/.agents/AGENTS.md": "fallback global agents",
+				"/workspace/AGENTS.md": "project agents",
+				"/workspace/CLAUDE.md": "ignored project claude",
+			},
+			new Set([primaryGlobalPath]),
 		);
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const warnings: string[] = [];
+		const error = vi.spyOn(console, "error").mockImplementation((message) => {
+			warnings.push(String(message));
+		});
 		try {
 			await expect(loadProjectContextFiles(access, "/workspace", "/agent")).resolves.toEqual([
-				{ path: "/workspace/CLAUDE.md", content: "usable" },
+				{ path: "/workspace/AGENTS.md", content: "project agents" },
 			]);
-			expect(error).toHaveBeenCalledOnce();
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain(primaryGlobalPath);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it("continues loading deeper project AGENTS.md after an unreadable ancestor AGENTS.md", async () => {
+		const ancestorPath = "/workspace/AGENTS.md";
+		const access = createMemoryResourceAccess(
+			{
+				[ancestorPath]: "unavailable",
+				"/workspace/project/AGENTS.md": "usable project agents",
+			},
+			new Set([ancestorPath]),
+		);
+		const warnings: string[] = [];
+		const error = vi.spyOn(console, "error").mockImplementation((message) => {
+			warnings.push(String(message));
+		});
+		try {
+			await expect(loadProjectContextFiles(access, "/workspace/project", "/agent")).resolves.toEqual([
+				{ path: "/workspace/project/AGENTS.md", content: "usable project agents" },
+			]);
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain(ancestorPath);
 		} finally {
 			error.mockRestore();
 		}

@@ -71,11 +71,9 @@ function ProjectDetailPageContent(): JSX.Element {
 			automations={model.automations}
 			runningSessionCount={model.runningSessionCount}
 			runningTaskCount={model.runningTaskCount}
-			activeDocument={model.activeDocument}
 			mode={model.mode}
 			onModeChange={model.onModeChange}
 			theme={model.theme}
-			onDocumentChange={model.onDocumentChange}
 			onOpenRecentSession={model.onOpenRecentSession}
 			onOpenAutomation={model.onOpenAutomation}
 			onOpenAllAutomations={model.onOpenAllAutomations}

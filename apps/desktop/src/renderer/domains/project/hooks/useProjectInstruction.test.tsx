@@ -16,40 +16,34 @@ afterEach(() => {
 });
 
 describe("project instruction files", () => {
-	it("keeps each unsaved draft while switching between AGENTS.md and CLAUDE.md", async () => {
-		readFile.mockImplementation(async (path: string) => ({ content: path.endsWith("CLAUDE.md") ? "Claude rules" : "Agent rules" }));
+	it("loads AGENTS.md for the active project and reloads when cwd changes", async () => {
+		readFile.mockImplementation(async (path: string) => ({
+			content: path === "/project-b/AGENTS.md" ? "Project B rules" : "Project A rules",
+		}));
 		writeFile.mockResolvedValue(undefined);
-		const { result, rerender } = renderHook(
-			({ active }: { active: "AGENTS.md" | "CLAUDE.md" }) => ({
-				agents: useProjectInstruction("/project", "AGENTS.md", true),
-				claude: useProjectInstruction("/project", "CLAUDE.md", active === "CLAUDE.md"),
-			}),
-			{ initialProps: { active: "AGENTS.md" as "AGENTS.md" | "CLAUDE.md" } },
-		);
-		await waitFor(() => expect(result.current.agents.content).toBe("Agent rules"));
-		act(() => result.current.agents.setContent("Draft agent rules"));
-		rerender({ active: "CLAUDE.md" });
-		await waitFor(() => expect(result.current.claude.content).toBe("Claude rules"));
-		act(() => result.current.claude.setContent("Draft Claude rules"));
-		rerender({ active: "AGENTS.md" });
-		expect(result.current.agents.content).toBe("Draft agent rules");
-		expect(result.current.claude.content).toBe("Draft Claude rules");
-		expect(result.current.agents.isDirty).toBe(true);
-		expect(result.current.claude.isDirty).toBe(true);
-		expect(readFile.mock.calls.map(([path]) => path)).toEqual(["/project/AGENTS.md", "/project/CLAUDE.md"]);
+		const { result, rerender } = renderHook(({ cwd }: { cwd: string }) => useProjectInstruction(cwd), {
+			initialProps: { cwd: "/project-a" },
+		});
+		await waitFor(() => expect(result.current.content).toBe("Project A rules"));
+		act(() => result.current.setContent("Draft A rules"));
+		expect(result.current.isDirty).toBe(true);
+		rerender({ cwd: "/project-b" });
+		await waitFor(() => expect(result.current.content).toBe("Project B rules"));
+		expect(result.current.isDirty).toBe(false);
+		expect(readFile.mock.calls.map(([path]) => path)).toEqual(["/project-a/AGENTS.md", "/project-b/AGENTS.md"]);
 	});
 
-	it("creates CLAUDE.md when missing and reports a failed save without losing the draft", async () => {
+	it("creates AGENTS.md when missing and reports a failed save without losing the draft", async () => {
 		readFile.mockRejectedValue(new Error("ENOENT"));
 		writeFile.mockRejectedValueOnce(new Error("permission denied")).mockResolvedValueOnce(undefined);
-		const { result } = renderHook(() => useProjectInstruction("/project", "CLAUDE.md", true));
+		const { result } = renderHook(() => useProjectInstruction("/project"));
 		await waitFor(() => expect(result.current.loading).toBe(false));
-		act(() => result.current.setContent("Claude rules"));
+		act(() => result.current.setContent("Agent rules"));
 		await act(async () => result.current.save());
 		expect(result.current.saveStatus).toBe("error");
 		expect(result.current.isDirty).toBe(true);
 		await act(async () => result.current.save());
-		expect(writeFile).toHaveBeenLastCalledWith("/project/CLAUDE.md", "Claude rules");
+		expect(writeFile).toHaveBeenLastCalledWith("/project/AGENTS.md", "Agent rules");
 		expect(result.current.saveStatus).toBe("saved");
 		expect(result.current.isDirty).toBe(false);
 	});

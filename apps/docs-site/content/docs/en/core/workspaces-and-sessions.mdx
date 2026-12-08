@@ -101,13 +101,7 @@ Notes use the text context up to the source message at the time of the first que
 
 ## Keep long-lived rules in project instructions
 
-**Project instructions** on the project detail page preview and edit three files:
-
-| File | Purpose |
-| --- | --- |
-| `AGENTS.md` | Project-level AI instructions, loaded automatically by every session |
-| `CLAUDE.md` | Also loaded automatically; when it conflicts with `AGENTS.md`, `AGENTS.md` wins |
-| `CONTEXT.md` | Core project background, domain model, and long-lived context notes |
+**Project instructions** on the project detail page preview and edit `AGENTS.md` at the project root, which every session loads automatically. User-level global instructions load `~/.vetta/agent/AGENTS.md` first, falling back to `~/.agents/AGENTS.md` when absent.
 
 Instruction files suit rules every session must follow, such as the tech stack, test commands, directory ownership, and forbidden actions. An instruction file in a subdirectory applies only to that directory, and deeper files take precedence; requirements you give directly in the conversation always override instruction files.
 
