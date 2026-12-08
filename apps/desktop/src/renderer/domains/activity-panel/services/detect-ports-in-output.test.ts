@@ -35,4 +35,10 @@ describe("从任务输出里认出端口", () => {
 		expect(detectPortsInOutput("")).toEqual([]);
 		expect(detectPortsInOutput("npm warn deprecated something@1.0.0")).toEqual([]);
 	});
+
+	it("能从带 ANSI 颜色高亮的服务器日志里正常识别端口", () => {
+		const colored =
+			"  \u001b[32m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:\u001b[1m5173\u001b[22m/\u001b[39m";
+		expect(detectPortsInOutput(colored)).toEqual([5173]);
+	});
 });

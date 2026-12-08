@@ -388,4 +388,68 @@ describe("BashTerminalCard 双复制按钮与防刷屏折叠", () => {
 		);
 		expect(scrollBox.scrollTop).toBe(500);
 	});
+
+	it("实时流与终态展示终端 ANSI 彩色高亮且不露出转义码，复制输出始终得到干净纯文本", async () => {
+		const store = createStore();
+		const liveAnsi = "\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.6\u001b[39m";
+		const finalAnsi = [
+			"\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.6\u001b[39m",
+			"\u001b[32m✓ test/a.test.ts\u001b[39m",
+			"\u001b[31m× test/b.test.ts\u001b[39m",
+		].join("\n");
+		const finalPlain = " RUN  v3.2.6\n✓ test/a.test.ts\n× test/b.test.ts";
+
+		const { container, rerender } = render(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run verify:runtime-contract"
+					result={undefined}
+					streamingOutput=" RUN  v3.2.6"
+					streamingAnsiOutput={liveAnsi}
+					status="pending"
+					isError={false}
+					startedAt={1_700_000_000_000}
+					durationMs={undefined}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		const livePre = container.querySelector("[data-bash-streaming-output] pre");
+		expect(livePre?.textContent).toBe(" RUN  v3.2.6");
+		expect(livePre?.textContent).not.toContain("[46m");
+		expect(livePre?.querySelector("span")?.style.backgroundColor).toBe("var(--term-cyan, rgb(125, 207, 255))");
+
+		await userEvent.click(screen.getByRole("button", { name: "复制输出" }));
+		expect(writeText).toHaveBeenLastCalledWith(" RUN  v3.2.6");
+
+		rerender(
+			<Provider store={store}>
+				<BashTerminalCard
+					command="bun run verify:runtime-contract"
+					result={finalPlain}
+					ansiResult={finalAnsi}
+					streamingOutput={undefined}
+					streamingAnsiOutput={undefined}
+					status="error"
+					isError
+					startedAt={1_700_000_000_000}
+					durationMs={1_400}
+					phases={undefined}
+				/>
+			</Provider>,
+		);
+
+		const allPres = container.querySelectorAll("pre");
+		const outputPre = allPres[allPres.length - 1];
+		expect(outputPre?.textContent).toBe(finalPlain);
+		expect(outputPre?.textContent).not.toContain("[31m");
+		const coloredSpans = Array.from(outputPre?.querySelectorAll("span") ?? []);
+		expect(coloredSpans.some((span) => span.style.color.includes("--term-green"))).toBe(true);
+		expect(coloredSpans.some((span) => span.style.color.includes("--term-red"))).toBe(true);
+
+		// 按钮仍在刚复制完的「已复制」反馈窗口内，再次点击应复制到终态的纯文本输出。
+		await userEvent.click(screen.getByRole("button", { name: /复制输出|已复制/ }));
+		expect(writeText).toHaveBeenLastCalledWith(finalPlain);
+	});
 });

@@ -136,6 +136,55 @@ describe("dynamic call context", () => {
 			},
 		});
 	});
+
+	it("preserves plain-object details attached to thrown command errors", async () => {
+		const toolSchema = Type.Object({});
+		class DetailedCommandError extends Error {
+			readonly details = { ansiOutput: "\u001b[31mFAIL\u001b[39m\n\nCommand exited with code 1" };
+		}
+		const tool: AgentTool<typeof toolSchema, Record<string, never>> = {
+			name: "bash",
+			label: "Bash",
+			description: "Fails with ansi details",
+			parameters: toolSchema,
+			async execute() {
+				throw new DetailedCommandError("FAIL\n\nCommand exited with code 1");
+			},
+		};
+		const context: AgentContext = {
+			systemPrompt: "",
+			messages: [{ role: "user", content: "run", timestamp: 1 }],
+			tools: [tool],
+		};
+		const config: AgentLoopConfig = {
+			model: model(),
+			convertToLlm,
+		};
+		let responseIndex = 0;
+		const stream = agentLoopContinue(context, config, undefined, () => {
+			const response =
+				responseIndex === 0
+					? assistantMessage([{ type: "toolCall", id: "tool-call-ansi", name: "bash", arguments: {} }], "toolUse")
+					: assistantMessage([{ type: "text", text: "done" }]);
+			responseIndex += 1;
+			return new RecordedAssistantStream(response);
+		});
+		const events: AgentEvent[] = [];
+		for await (const event of stream) {
+			events.push(event);
+		}
+
+		const toolResult = events.find((event) => event.type === "message_end" && event.message.role === "toolResult");
+		expect(toolResult).toMatchObject({
+			message: {
+				isError: true,
+				content: [{ type: "text", text: "FAIL\n\nCommand exited with code 1" }],
+				details: {
+					ansiOutput: "\u001b[31mFAIL\u001b[39m\n\nCommand exited with code 1",
+				},
+			},
+		});
+	});
 });
 
 function model(): Model<"openai-responses"> {

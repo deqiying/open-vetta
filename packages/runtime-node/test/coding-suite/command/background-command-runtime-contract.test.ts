@@ -7,6 +7,8 @@ import {
 	createBashToolRegistration,
 	createForegroundCommandToolExecutor,
 	createShellToolRegistration,
+	createTerminalOutputStreamNormalizer,
+	sliceTerminalOutputTail,
 } from "../../../src/coding/index.js";
 import { createTestBackgroundCommandHost, createTestForegroundCommandHost } from "../../support/local-command-host.js";
 
@@ -128,5 +130,38 @@ describe.each(["bash", "shell"] as const)("runtime %s background command", (tool
 		);
 		expect(result.details).toMatchObject({ truncation: { truncated: true, truncatedBy: "lines" } });
 		expect(result.content[0]).toMatchObject({ text: expect.stringContaining("line-2001") });
+	});
+
+	it("returns plain text to the model and preserves SGR styles in details.ansiOutput for quick background commands", async () => {
+		const runtime = createRuntimeCommandTool(toolName, 5);
+		const result = await runtime.tool.execute(
+			runtimeRequest({
+				command: localNodeCommand("process.stdout.write('\\u001b[1m\\u001b[46m RUN \\u001b[49m\\u001b[22m ok')"),
+			}),
+		);
+
+		expect(result.content).toEqual([{ type: "text", text: " RUN  ok" }]);
+		expect((result.details as { ansiOutput?: string } | undefined)?.ansiOutput).toBe(
+			"\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m ok",
+		);
+	});
+});
+
+describe("terminal ANSI stream normalization", () => {
+	it("preserves ANSI SGR split across stream chunks and strips non-SGR escapes", () => {
+		const normalizer = createTerminalOutputStreamNormalizer("ansi");
+		const part1 = normalizer.push("hello \u001b[3");
+		const part2 = normalizer.push("2mworld\u001b[2J\u001b[39m");
+		const part3 = normalizer.flush();
+
+		expect(part1 + part2 + part3).toBe("hello \u001b[32mworld\u001b[39m");
+	});
+
+	it("drops incomplete leading SGR fragments when slicing tail buffers", () => {
+		const full = "abcdef\u001b[46m RUN \u001b[49m";
+		// 切点刚好落在 `\u001b` 和 `[46m` 之间，不能把 `[46m` 暴露在头部。
+		const sliced = sliceTerminalOutputTail(full, "[46m RUN \u001b[49m".length);
+		expect(sliced).toBe(" RUN \u001b[49m");
+		expect(sliced.startsWith("[46m")).toBe(false);
 	});
 });

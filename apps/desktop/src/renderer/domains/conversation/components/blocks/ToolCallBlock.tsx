@@ -103,7 +103,9 @@ function ToolCallContent({
 			<BashTerminalCard
 				command={projection.shellCommand}
 				result={block.result}
+				ansiResult={block.uiDetails?.ansiOutput}
 				streamingOutput={block.streamingOutput}
+				streamingAnsiOutput={block.streamingAnsiOutput}
 				status={block.status}
 				isError={block.isError}
 				startedAt={block.startedAt}

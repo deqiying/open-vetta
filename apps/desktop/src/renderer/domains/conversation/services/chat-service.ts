@@ -246,6 +246,10 @@ export function extractToolUiDetails(result: unknown, details: unknown): ToolCal
 	const knowledge = extractKnowledge(detailsRecord);
 	const planReview = extractPlanReview(detailsRecord);
 	const toolSearch = parseToolSearchDetails(detailsRecord);
+	const ansiOutput =
+		typeof detailsRecord.ansiOutput === "string" && detailsRecord.ansiOutput.length > 0
+			? detailsRecord.ansiOutput
+			: undefined;
 	if (
 		diff === undefined &&
 		diffStats === undefined &&
@@ -253,7 +257,8 @@ export function extractToolUiDetails(result: unknown, details: unknown): ToolCal
 		askUserQuestion === undefined &&
 		knowledge === undefined &&
 		planReview === undefined &&
-		toolSearch === undefined
+		toolSearch === undefined &&
+		ansiOutput === undefined
 	)
 		return undefined;
 
@@ -265,6 +270,7 @@ export function extractToolUiDetails(result: unknown, details: unknown): ToolCal
 		...(planReview !== undefined ? { planReview } : {}),
 		...(knowledge !== undefined ? { knowledge } : {}),
 		...(toolSearch !== undefined ? { toolSearch } : {}),
+		...(ansiOutput !== undefined ? { ansiOutput } : {}),
 	};
 }
 
@@ -1006,11 +1012,13 @@ export function withToolCallUpdated(
 	const block = message.blocks[blockIdx] as ToolCallBlock;
 	if (block.status !== "pending") return message;
 	const text = extractResultText(partialResult);
-	if (!text || text === block.streamingOutput) return message;
+	const ansiOutput = extractToolUiDetails(partialResult, undefined)?.ansiOutput;
+	if ((!text || text === block.streamingOutput) && ansiOutput === block.streamingAnsiOutput) return message;
 	const blocks = [...message.blocks];
 	blocks[blockIdx] = {
 		...block,
-		streamingOutput: text,
+		streamingOutput: text || block.streamingOutput,
+		streamingAnsiOutput: ansiOutput,
 	};
 	return { ...message, blocks };
 }
@@ -1044,6 +1052,7 @@ export function withToolCallEnded(
 		phases: timing?.phases ?? block.phases,
 		// Clear live-only metadata — execution is over, terminal `result` takes over.
 		streamingOutput: undefined,
+		streamingAnsiOutput: undefined,
 		currentPhase: undefined,
 	};
 	return { ...message, blocks };

@@ -23,7 +23,11 @@ export function settlePendingToolCalls(
 						...block,
 						status,
 						result: block.result ?? block.streamingOutput,
+						...(block.streamingAnsiOutput && !block.uiDetails?.ansiOutput
+							? { uiDetails: { ...block.uiDetails, ansiOutput: block.streamingAnsiOutput } }
+							: {}),
 						streamingOutput: undefined,
+						streamingAnsiOutput: undefined,
 						currentPhase: undefined,
 					}
 				: block,

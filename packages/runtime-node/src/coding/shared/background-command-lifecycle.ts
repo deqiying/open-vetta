@@ -14,6 +14,7 @@ import type {
 	ReadBackgroundCommandOutputOptions,
 	SpawnBackgroundCommandOptions,
 } from "./background-command-service.js";
+import { sliceTerminalOutputTail } from "./text-decoding.js";
 
 interface BackgroundCommandTask {
 	snapshot: BackgroundCommandSnapshot;
@@ -110,7 +111,7 @@ export function createBackgroundCommandService(host: BackgroundCommandHost): Bac
 		task.writtenBytes += Buffer.byteLength(text, "utf-8");
 		task.snapshot = {
 			...task.snapshot,
-			tail: (task.snapshot.tail + text).slice(-TAIL_MAX_CHARS),
+			tail: sliceTerminalOutputTail(task.snapshot.tail + text, TAIL_MAX_CHARS),
 		};
 		scheduleOutputEvent(task);
 	};

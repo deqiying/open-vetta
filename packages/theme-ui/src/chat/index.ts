@@ -29,6 +29,8 @@ export {
 	AnnotationQuoteView,
 	AnnotationTurnView,
 } from "./AnnotationViews";
+export type { AnsiTerminalTextProps } from "./AnsiTerminalText";
+export { AnsiTerminalText } from "./AnsiTerminalText";
 export type { AppshotCardViewLabels, AppshotCardViewProps } from "./AppshotCardView";
 export { AppshotCardView } from "./AppshotCardView";
 export type {
@@ -83,6 +85,7 @@ export {
 	BashTerminalResult,
 	BashTerminalRoot,
 	BashTerminalStatusDot,
+	stripAnsiText,
 } from "./BashTerminalCard";
 export type { ChatExportHostViewProps } from "./ChatExportHostView";
 export { ChatExportHostView } from "./ChatExportHostView";

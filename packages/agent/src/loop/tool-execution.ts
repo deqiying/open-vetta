@@ -84,7 +84,7 @@ export async function executeToolCalls(
 		} catch (error) {
 			result = {
 				content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-				details: error instanceof AgentToolExecutionError ? error.details : {},
+				details: extractThrownLoopToolErrorDetails(error),
 			};
 			isError = true;
 		}
@@ -191,4 +191,13 @@ function skipToolCall(
 	stream.push({ type: "message_start", message: toolResultMessage });
 	stream.push({ type: "message_end", message: toolResultMessage });
 	return toolResultMessage;
+}
+
+function extractThrownLoopToolErrorDetails(error: unknown): unknown {
+	if (error instanceof AgentToolExecutionError) return error.details;
+	if (error instanceof Error && "details" in error) {
+		const details = (error as { details?: unknown }).details;
+		if (details !== null && typeof details === "object" && !Array.isArray(details)) return details;
+	}
+	return {};
 }

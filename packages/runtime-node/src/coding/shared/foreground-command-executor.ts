@@ -13,7 +13,7 @@ import {
 	prependPathCorrectionNotes,
 	resolveCommandExecutionContext,
 } from "./command-execution-context.js";
-import type { CommandToolExecutor } from "./command-tool.js";
+import { CommandExecutionError, type CommandToolExecutor } from "./command-tool.js";
 import {
 	appendProtectedDirectoryWarning,
 	type DirectorySnapshot,
@@ -21,6 +21,13 @@ import {
 	snapshotDirectories,
 } from "./protected-directory-changes.js";
 import type { PathLiteralCorrection } from "./quoted-path-correction.js";
+import {
+	buildAnsiOutputDetail,
+	createTerminalOutputStreamNormalizer,
+	decodeTextBuffer,
+	sanitizeTerminalOutput,
+	stripTerminalOutput,
+} from "./text-decoding.js";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateTail } from "./truncation.js";
 
 export const DEFAULT_COMMAND_BLOCK_UNTIL_SEC = 45;
@@ -36,6 +43,8 @@ export interface ForegroundCommandToolDetails {
 	readonly truncation?: TruncationResult;
 	readonly fullOutputPath?: string;
 	readonly pathCorrections?: readonly PathLiteralCorrection[];
+	/** 带 ANSI SGR 样式的展示文本，仅供 UI 卡片终端高亮，不替代面向模型的纯文本 content。 */
+	readonly ansiOutput?: string;
 }
 
 export function createForegroundCommandToolExecutor(options: ForegroundCommandExecutorOptions): CommandToolExecutor {
@@ -88,6 +97,8 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 	return new Promise((resolve, reject) => {
 		let tempFilePath: string | undefined;
 		let tempFileStream: ReturnType<typeof createWriteStream> | undefined;
+		const plainFileDecoder = new TextDecoder();
+		const plainFileNormalizer = createTerminalOutputStreamNormalizer("plain");
 		let totalBytes = 0;
 		const chunks: Buffer[] = [];
 		let chunksBytes = 0;
@@ -102,15 +113,26 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 			updateTimer = undefined;
 		};
 
+		const closeTempFileStream = () => {
+			if (!tempFileStream) return;
+			const trailing = plainFileNormalizer.push(plainFileDecoder.decode()) + plainFileNormalizer.flush();
+			if (trailing) tempFileStream.write(trailing);
+			tempFileStream.end();
+		};
+
 		const emitUpdate = () => {
 			if (!options.onUpdate || settled) return;
 			lastUpdateAt = Date.now();
-			const truncation = truncateTail(decodeTextBuffer(Buffer.concat(chunks)));
+			const terminalOutput = sanitizeTerminalOutput(decodeTextBuffer(Buffer.concat(chunks)));
+			const plainOutput = stripTerminalOutput(terminalOutput);
+			const truncation = truncateTail(plainOutput);
+			const ansiTruncation = terminalOutput.includes("\u001b") ? truncateTail(terminalOutput) : undefined;
 			options.onUpdate({
 				content: [{ type: "text", text: truncation.content || "" }],
 				details: {
 					truncation: truncation.truncated ? truncation : undefined,
 					fullOutputPath: tempFilePath,
+					...(ansiTruncation ? { ansiOutput: ansiTruncation.content || "" } : {}),
 				},
 			});
 		};
@@ -136,9 +158,15 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 			if (totalBytes > DEFAULT_MAX_BYTES && !tempFilePath) {
 				tempFilePath = createTempOutputPath();
 				tempFileStream = createWriteStream(tempFilePath);
-				for (const chunk of chunks) tempFileStream.write(chunk);
+				for (const chunk of chunks) {
+					const cleanChunk = plainFileNormalizer.push(plainFileDecoder.decode(chunk, { stream: true }));
+					if (cleanChunk) tempFileStream.write(cleanChunk);
+				}
 			}
-			if (tempFileStream) tempFileStream.write(buffer);
+			if (tempFileStream) {
+				const cleanChunk = plainFileNormalizer.push(plainFileDecoder.decode(buffer, { stream: true }));
+				if (cleanChunk) tempFileStream.write(cleanChunk);
+			}
 
 			chunks.push(buffer);
 			chunksBytes += buffer.length;
@@ -161,21 +189,38 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 			.then(({ exitCode }) => {
 				settled = true;
 				clearUpdateTimer();
-				tempFileStream?.end();
+				closeTempFileStream();
 				const protectedChanges = detectDirectoryChanges(
 					options.protectedSnapshot,
 					snapshotDirectories(options.protectedDirectories),
 					options.protectedDirectories,
 				);
-				const fullOutput = decodeTextBuffer(Buffer.concat(chunks));
+				const terminalOutput = sanitizeTerminalOutput(decodeTextBuffer(Buffer.concat(chunks)));
+				const fullOutput = stripTerminalOutput(terminalOutput);
 				const truncation = truncateTail(fullOutput);
 				let outputText = appendProtectedDirectoryWarning(truncation.content || "(no output)", protectedChanges);
-				const details = createCommandDetails(truncation, tempFilePath, options.pathCorrections);
 				outputText = appendTruncationNotice(outputText, truncation, fullOutput, tempFilePath);
 				outputText = prependPathCorrectionNotes(outputText, options.pathCorrections);
 
+				let ansiOutput: string | undefined;
+				if (terminalOutput.includes("\u001b")) {
+					const ansiTruncation = truncateTail(terminalOutput);
+					let formattedAnsi = appendProtectedDirectoryWarning(
+						ansiTruncation.content || "(no output)",
+						protectedChanges,
+					);
+					formattedAnsi = appendTruncationNotice(formattedAnsi, truncation, fullOutput, tempFilePath);
+					formattedAnsi = prependPathCorrectionNotes(formattedAnsi, options.pathCorrections);
+					ansiOutput = buildAnsiOutputDetail(formattedAnsi, Buffer.byteLength(outputText, "utf-8"));
+				}
+
+				const details = createCommandDetails(truncation, tempFilePath, options.pathCorrections, ansiOutput);
 				if (exitCode !== 0 && exitCode !== null) {
-					reject(new Error(`${outputText}\n\nCommand exited with code ${exitCode}`));
+					const errorMessage = `${outputText}\n\nCommand exited with code ${exitCode}`;
+					const errorDetails = ansiOutput
+						? { ...details, ansiOutput: `${ansiOutput}\n\nCommand exited with code ${exitCode}` }
+						: details;
+					reject(new CommandExecutionError(errorMessage, errorDetails));
 					return;
 				}
 				resolve({ content: [{ type: "text", text: outputText }], details });
@@ -183,24 +228,42 @@ function executeForegroundCommand(options: ExecuteForegroundCommandOptions): Pro
 			.catch((error: Error) => {
 				settled = true;
 				clearUpdateTimer();
-				tempFileStream?.end();
-				let output = prependPathCorrectionNotes(decodeTextBuffer(Buffer.concat(chunks)), options.pathCorrections);
+				closeTempFileStream();
+				const terminalOutput = sanitizeTerminalOutput(decodeTextBuffer(Buffer.concat(chunks)));
+				const plainOutput = stripTerminalOutput(terminalOutput);
+				let output = prependPathCorrectionNotes(plainOutput, options.pathCorrections);
+				let ansiOutput = terminalOutput.includes("\u001b")
+					? buildAnsiOutputDetail(
+							prependPathCorrectionNotes(terminalOutput, options.pathCorrections),
+							Buffer.byteLength(output, "utf-8"),
+						)
+					: undefined;
 				if (error.message === "aborted") {
 					if (output) output += "\n\n";
-					reject(new Error(`${output}Command aborted`));
+					if (ansiOutput) ansiOutput += "\n\n";
+					const suffix = "Command aborted";
+					reject(
+						new CommandExecutionError(
+							`${output}${suffix}`,
+							ansiOutput !== undefined ? { ansiOutput: `${ansiOutput}${suffix}` } : undefined,
+						),
+					);
 					return;
 				}
 				if (error.message.startsWith("timeout:")) {
 					if (output) output += "\n\n";
+					if (ansiOutput) ansiOutput += "\n\n";
 					const seconds = error.message.split(":")[1];
-					output += `Command timed out after ${seconds} seconds`;
+					let suffix = `Command timed out after ${seconds} seconds`;
 					if (options.usingDefaultTimeout) {
-						output +=
+						suffix +=
 							`. Foreground commands without an explicit timeout are capped at ${options.blockUntilSec}s when background tasks are unavailable. ` +
 							"For dev servers/watchers, enable background tasks and use run_in_background: true. " +
 							"For long bounded work, pass a larger timeout.";
 					}
-					reject(new Error(output));
+					output += suffix;
+					if (ansiOutput !== undefined) ansiOutput += suffix;
+					reject(new CommandExecutionError(output, ansiOutput !== undefined ? { ansiOutput } : undefined));
 					return;
 				}
 				reject(error);
@@ -212,15 +275,16 @@ function createCommandDetails(
 	truncation: TruncationResult,
 	fullOutputPath: string | undefined,
 	pathCorrections: readonly PathLiteralCorrection[],
+	ansiOutput?: string,
 ): ForegroundCommandToolDetails | undefined {
-	if (truncation.truncated) {
+	if (truncation.truncated || pathCorrections.length > 0 || ansiOutput !== undefined) {
 		return {
-			truncation,
-			fullOutputPath,
+			...(truncation.truncated ? { truncation, fullOutputPath } : {}),
 			...(pathCorrections.length > 0 ? { pathCorrections } : {}),
+			...(ansiOutput !== undefined ? { ansiOutput } : {}),
 		};
 	}
-	return pathCorrections.length > 0 ? { pathCorrections } : undefined;
+	return undefined;
 }
 
 function appendTruncationNotice(
@@ -240,15 +304,6 @@ function appendTruncationNotice(
 		return `${text}\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines}. Full output: ${fullOutputPath}]`;
 	}
 	return `${text}\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Full output: ${fullOutputPath}]`;
-}
-
-function decodeTextBuffer(buffer: Buffer): string {
-	try {
-		new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-		return buffer.toString("utf-8");
-	} catch {
-		return new TextDecoder("gb18030").decode(buffer);
-	}
 }
 
 function createTempOutputPath(): string {

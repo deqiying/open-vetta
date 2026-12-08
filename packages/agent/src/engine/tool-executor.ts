@@ -126,9 +126,20 @@ async function executeValidatedTool(
 			call,
 			error instanceof Error ? error.message : "Tool execution failed",
 			"AGENT_TOOL_EXECUTION_FAILED",
-			error instanceof AgentToolExecutionError ? error.details : undefined,
+			extractThrownToolErrorDetails(error),
 		);
 	}
+}
+
+function extractThrownToolErrorDetails(error: unknown): unknown {
+	if (error instanceof AgentToolExecutionError) return error.details;
+	if (error instanceof Error && "details" in error) {
+		const details = (error as { details?: unknown }).details;
+		if (details !== null && typeof details === "object" && !Array.isArray(details)) {
+			return { code: "AGENT_TOOL_EXECUTION_FAILED", ...(details as Record<string, unknown>) };
+		}
+	}
+	return undefined;
 }
 
 function validateToolInput(
