@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -111,7 +111,7 @@ describe("思考进行中", () => {
 		expect(screen.getByText("2 行")).toBeTruthy();
 	});
 
-	it("思考结束后原位收起成同一个标题栏，再点开看到完整正文", async () => {
+	it("思考结束后滚底窗口先在原位收起，再换成同一个标题栏，点开看到完整正文", async () => {
 		const user = userEvent.setup();
 		const { container, rerender } = render(
 			<ConciseThinkingBlockView blockId="thinking-1" title="思考" text="第一段思考" live defaultExpanded={false} />,
@@ -130,7 +130,9 @@ describe("思考进行中", () => {
 		expect(screen.getByRole("button", { name: "思考" })).toBe(toggle);
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
 		expect(toggle.querySelector(".thinking-icon-breathe")).toBeNull();
-		expect(container.querySelector("[style*='max-height']")).toBeNull();
+		// 窗口不是瞬间消失：先播完收起过渡，再换成完整正文的折叠面板。
+		expect(container.querySelector("[style*='max-height']")).not.toBeNull();
+		await waitFor(() => expect(container.querySelector("[style*='max-height']")).toBeNull());
 
 		await user.click(toggle);
 		expect(toggle.getAttribute("aria-expanded")).toBe("true");

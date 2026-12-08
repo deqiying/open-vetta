@@ -1,12 +1,14 @@
 import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
 import { ThinkingBlock } from "@vetta-org/theme-ui/chat/ThinkingBlockView";
 import { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "@vetta-org/theme-ui/markdown";
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useExpansion } from "../message-list/expansionStore";
 
 /** 思考进行中的滚动窗口可见行数。 */
 const LIVE_VISIBLE_LINES = 6;
+/** 稍长于 CollapsePanel 的收起过渡（200ms），等滚底窗口收完再换成完整正文。 */
+const LIVE_COLLAPSE_MS = 220;
 
 interface ThinkingBlockProps {
 	/** 稳定的 block id：展开态按它外置存储，跨流式结束与列表重挂保持。 */
@@ -38,6 +40,28 @@ export const ThinkingMarkdown = memo(function ThinkingMarkdown({
 });
 
 /**
+ * 思考结束且要收起时，滚底窗口先在原位播完收起过渡，再换成完整正文的折叠面板；
+ * 直接切换会让窗口瞬间消失。结束后保持展开时立即换成完整正文。
+ */
+function useLiveWindowShown(live: boolean, expanded: boolean): boolean {
+	const [lingering, setLingering] = useState(live);
+	useEffect(() => {
+		if (live) {
+			setLingering(true);
+			return;
+		}
+		if (!lingering) return;
+		if (expanded) {
+			setLingering(false);
+			return;
+		}
+		const timer = window.setTimeout(() => setLingering(false), LIVE_COLLAPSE_MS);
+		return () => window.clearTimeout(timer);
+	}, [live, expanded, lingering]);
+	return live || (lingering && !expanded);
+}
+
+/**
  * 思考块：进行中与结束后是同一个组件，标题栏（图标 + 标题 + 箭头）始终在，
  * 思考结束时只换正文、不卸载重挂。展开态的默认值随 `live` 变化：进行中展开，
  * 结束后按 `defaultExpanded`；用户手动切过就一直按用户的来。
@@ -54,6 +78,7 @@ function ThinkingBlockRecipe({
 	const { t } = useTranslation("chat");
 	const resolvedTitle = title ?? t("thinkingBlock.title");
 	const [expanded, toggle] = useExpansion(`thinking:${blockId}`, live || defaultExpanded);
+	const liveWindowShown = useLiveWindowShown(live, expanded);
 	return (
 		<ThinkingBlock.Root expanded={expanded} onExpandedChange={toggle} exportMode={exportMode}>
 			<ThinkingBlock.Frame>
@@ -70,7 +95,7 @@ function ThinkingBlockRecipe({
 					) : null}
 					<ThinkingBlock.Chevron />
 				</ThinkingBlock.Trigger>
-				{live ? (
+				{liveWindowShown ? (
 					<ThinkingBlock.LiveContent text={text} visibleLines={LIVE_VISIBLE_LINES}>
 						<ThinkingMarkdown text={text} live />
 					</ThinkingBlock.LiveContent>
