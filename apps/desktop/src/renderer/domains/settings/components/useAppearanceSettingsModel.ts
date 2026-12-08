@@ -6,6 +6,7 @@ import { useNewSessionTexture } from "@shared/hooks/useNewSessionTexture";
 import { useTheme } from "@shared/hooks/useTheme";
 import { useUiZoom } from "@shared/hooks/useUiZoom";
 import {
+	animationPreferencesAtom,
 	fontSizePreferencesAtom,
 	PROCESS_FONT_SIZE_DEFAULT,
 	PROCESS_FONT_SIZE_STEPS,
@@ -134,6 +135,7 @@ export interface AppearanceSettingsModel {
 		selectUiTheme: (id: string) => void;
 		setChatBackground: (id: ChatBackgroundId) => void;
 		setOrnament: (id: OrnamentId) => void;
+		setPauseAnimationsWhenUnfocused: (value: boolean) => void;
 		setProcessFontSize: (size: ProcessFontSize) => void;
 		setTexture: (id: NewSessionTextureId) => void;
 		setUiFontSize: (size: UiFontSize) => void;
@@ -152,6 +154,7 @@ export interface AppearanceSettingsModel {
 		newSessionDecorHint: string;
 		newSessionDecorTitle: string;
 		ornamentHint: string;
+		pauseAnimationsWhenUnfocusedHint: string;
 		processFontSizeFollow: string;
 		processFontSizeHint: string;
 		processFontSizeReset: string;
@@ -163,6 +166,7 @@ export interface AppearanceSettingsModel {
 			language: string;
 			mode: string;
 			ornament: string;
+			pauseAnimationsWhenUnfocused: string;
 			processFontSize: string;
 			texture: string;
 			theme: string;
@@ -187,6 +191,8 @@ export interface AppearanceSettingsModel {
 	modeOptions: AppearanceModeOption[];
 	ornamentId: OrnamentId;
 	ornamentOptions: AppearanceOrnamentOption[];
+	/** 窗口失去焦点（仍可见）时也暂停循环动画。 */
+	pauseAnimationsWhenUnfocused: boolean;
 	processFontSize: {
 		default: ProcessFontSize;
 		effectiveSize: number;
@@ -305,6 +311,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 	const { languagePreference, setLanguage } = useLanguage();
 	const { factor: uiZoomFactor, setFactor: setUiZoomFactor, reset: resetUiZoom } = useUiZoom();
 	const [fontSizePreferences, updateFontSizePreferences] = useAtom(fontSizePreferencesAtom);
+	const [animationPreferences, updateAnimationPreferences] = useAtom(animationPreferencesAtom);
 	const { ornamentId, setOrnament } = useHeroOrnament();
 	const { textureId, setTexture } = useNewSessionTexture();
 	const { backgroundId, setBackground } = useChatBackground();
@@ -416,6 +423,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 			newSessionDecorHint: t("newSessionDecorHint"),
 			newSessionDecorTitle: t("newSessionDecorTitle"),
 			ornamentHint: t("ornamentHint"),
+			pauseAnimationsWhenUnfocusedHint: t("pauseAnimationsWhenUnfocusedHint"),
 			processFontSizeFollow: t("processFontSizeFollow"),
 			processFontSizeHint: t("processFontSizeHint"),
 			processFontSizeReset: t("processFontSizeReset"),
@@ -427,6 +435,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 				language: t(SETTINGS_SECTION["appearance-language"].titleKey),
 				mode: t(SETTINGS_SECTION["appearance-mode"].titleKey),
 				ornament: t(SETTINGS_SECTION["appearance-ornament"].titleKey),
+				pauseAnimationsWhenUnfocused: t(SETTINGS_SECTION["appearance-pause-animations"].titleKey),
 				processFontSize: t(SETTINGS_SECTION["appearance-process-font-size"].titleKey),
 				texture: t(SETTINGS_SECTION["appearance-texture"].titleKey),
 				theme: t(SETTINGS_SECTION["appearance-theme"].titleKey),
@@ -476,6 +485,15 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 				setOrnament(id);
 				recordSettingsUsage({ tab: "appearance", action: "changed", target: "ornament", value: id });
 			},
+			setPauseAnimationsWhenUnfocused: (value) => {
+				updateAnimationPreferences({ pauseWhenUnfocused: value });
+				recordSettingsUsage({
+					tab: "appearance",
+					action: "changed",
+					target: "pause-animations-when-unfocused",
+					value: String(value),
+				});
+			},
 			setProcessFontSize: (size) => {
 				updateFontSizePreferences({ processFontSize: size });
 				recordSettingsUsage({
@@ -520,6 +538,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 			setTexture,
 			setThemeName,
 			setUiZoomFactor,
+			updateAnimationPreferences,
 			updateFontSizePreferences,
 		],
 	);
@@ -542,6 +561,7 @@ export function useAppearanceSettingsModel(): AppearanceSettingsModel {
 		modeOptions,
 		ornamentId,
 		ornamentOptions,
+		pauseAnimationsWhenUnfocused: animationPreferences.pauseWhenUnfocused,
 		processFontSize: {
 			default: PROCESS_FONT_SIZE_DEFAULT,
 			effectiveSize: effectiveProcessSize,

@@ -7,13 +7,16 @@ vi.mock("electron", () => ({
 }));
 
 vi.mock("./ui-zoom/ui-zoom-service.js", () => ({ resetUiZoom: vi.fn(), stepUiZoom: vi.fn() }));
+vi.mock("./window-manager.js", () => ({ showMainWindow: vi.fn() }));
 
 vi.mock("./logger.js", () => ({ getAppLogger: () => ({ error: vi.fn() }) }));
 vi.mock("./config/desktop-config-store.js", () => ({ readConfigSync: () => ({ language: "zh" }) }));
 
 import { app, dialog, type MenuItemConstructorOptions } from "electron";
+import { APP_MENU_ACTION_CHANNEL } from "../shared/app-menu-ipc";
 import { buildApplicationMenuTemplate } from "./app-menu";
 import { applyLanguagePreference, initAppLanguage } from "./i18n/index";
+import { showMainWindow } from "./window-manager.js";
 
 function collectRoles(template: MenuItemConstructorOptions[] | null): string[] {
 	if (!template) return [];
@@ -83,6 +86,71 @@ describe("application menu template", () => {
 				"CommandOrControl+-",
 			]),
 		);
+	});
+
+	it("macOS 应用菜单的「关于」与「检查更新」走自定义分发而不是系统原生 about role", () => {
+		initAppLanguage();
+		const actions: string[] = [];
+		const template = buildApplicationMenuTemplate({
+			isMac: true,
+			allowDevTools: false,
+			onAction: (action) => actions.push(action),
+		});
+		const submenu = template?.[0]?.submenu;
+		if (!Array.isArray(submenu)) throw new Error("Missing app menu");
+
+		const aboutItem = submenu[0];
+		const checkUpdatesItem = submenu[1];
+		expect(aboutItem?.role).toBeUndefined();
+		expect(aboutItem?.label).toBe("关于 Vetta");
+		expect(checkUpdatesItem?.label).toBe("检查更新…");
+
+		aboutItem?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+		checkUpdatesItem?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+		expect(actions).toEqual(["about", "check-updates"]);
+	});
+
+	it("macOS 应用菜单默认分发会唤起主窗口并向渲染进程发送菜单动作", () => {
+		vi.clearAllMocks();
+		initAppLanguage();
+		const sentEvents: Array<{ channel: string; action: unknown }> = [];
+		const loadListeners: Array<() => void> = [];
+		let shownCount = 0;
+		let loading = false;
+		vi.mocked(showMainWindow).mockImplementation(() => {
+			shownCount += 1;
+			return {
+				isDestroyed: () => false,
+				webContents: {
+					isDestroyed: () => false,
+					isLoading: () => loading,
+					send: (channel: string, action: unknown) => {
+						sentEvents.push({ channel, action });
+					},
+					once: (event: string, listener: () => void) => {
+						if (event === "did-finish-load") loadListeners.push(listener);
+					},
+				},
+			} as unknown as Electron.BrowserWindow;
+		});
+
+		const template = buildApplicationMenuTemplate({ isMac: true, allowDevTools: false });
+		const submenu = template?.[0]?.submenu;
+		if (!Array.isArray(submenu)) throw new Error("Missing app menu");
+
+		submenu[0]?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+		expect(shownCount).toBe(1);
+		expect(sentEvents).toEqual([{ channel: APP_MENU_ACTION_CHANNEL, action: "about" }]);
+		expect(loadListeners).toHaveLength(0);
+
+		// 主窗口刚重建仍在加载时，等待 did-finish-load 再发送动作，避免事件丢失。
+		sentEvents.length = 0;
+		loading = true;
+		submenu[1]?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+		expect(sentEvents).toEqual([]);
+		expect(loadListeners).toHaveLength(1);
+		loadListeners[0]?.();
+		expect(sentEvents).toEqual([{ channel: APP_MENU_ACTION_CHANNEL, action: "check-updates" }]);
 	});
 });
 

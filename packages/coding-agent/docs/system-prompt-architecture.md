@@ -10,7 +10,7 @@
 | Capability | 当前实际工具及其描述、仅在工具存在时适用的调用规则 | 不可用工具的调用要求 |
 | Mode | Coding/Work 的领域偏好、质量标准、沟通方式及既有模式交互契约 | 产品身份、工具实现和 Plugin 协议 |
 | Persona | 表达风格与协作方式（含行动前是否先确认）；用户自定义指令以 `# User custom instructions` 标题接在其后 | 身份声明、工程策略、工具协议 |
-| Project context | `AGENTS.md`、`CLAUDE.md`、`SYSTEM.md`、`APPEND_SYSTEM.md` | 产品级默认规则 |
+| Project context | `AGENTS.md`（用户级优先 `~/.vetta/agent/AGENTS.md`，未找到则回退 `~/.agents/AGENTS.md`）、`SYSTEM.md`、`APPEND_SYSTEM.md` | 产品级默认规则 |
 | Plugin/Feature | 带来源的动态 block 和工具贡献 | 伪造 `core.*` block 或重复 ID |
 
 层级间冲突按 `core.guidelines` 中的 `Instruction precedence` 裁决，模型不应靠出现顺序猜测：直接用户消息优先于一切；项目指令文件裁决该项目内的做事方式，覆盖 Mode 与通用 guidelines；Persona 与自定义指令只在沟通与协作方式上覆盖 Mode 和项目文件；Mode 覆盖通用 guidelines。更深目录的项目指令优先于上层目录。Mode 与 Persona 相互正交，且同一条规则只在一个层级定义（例如交付物清单只在 core，Mode 不再复述）。现有 Mode 提示词属于兼容性契约，调整或迁移其中规则前必须逐条验证原有行为，不能以去重为由直接删减；Mode 点名可选工具时必须写明「工具可用时」。
@@ -45,7 +45,7 @@
 每次模型调用前会刷新两类资源：
 
 - Skills/Scenes：通过资源路径指纹检测变化。
-- Prompt context：按路径和实际内容检测 `AGENTS.md`、`CLAUDE.md`、`SYSTEM.md`、`APPEND_SYSTEM.md` 的新增、修改和删除。
+- Prompt context：按路径和实际内容检测 `AGENTS.md`（含用户级 `~/.vetta/agent/` → `~/.agents/` 回退）、`SYSTEM.md`、`APPEND_SYSTEM.md` 的新增、修改和删除。
 
 当前调用使用刷新后的同一份同步快照；已经进入执行的调用不会被中途改写。
 

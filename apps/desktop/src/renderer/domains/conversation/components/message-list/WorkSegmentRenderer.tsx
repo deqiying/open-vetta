@@ -63,7 +63,7 @@ function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: s
 	if (block.status === "cancelled") {
 		return {
 			icon: "icon-[solar--close-circle-linear]",
-			colorClass: "text-muted-foreground/55",
+			colorClass: "text-muted-foreground/60",
 		};
 	}
 	if (block.toolName === "invoke_skill") {
@@ -149,9 +149,7 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 							<span className="truncate">{t("messageList.processSummary.mcpChip", { server: mcp.server })}</span>
 						</ToolCall.Server>
 					) : null}
-					{prefix ? (
-						<span className="shrink-0 text-[12px] font-medium text-foreground/75">{prefix}</span>
-					) : null}
+					{prefix ? <ProgressGroup.RowLabel>{prefix}</ProgressGroup.RowLabel> : null}
 					{text ? (
 						textTooltip ? (
 							<ToolPathTooltip path={textTooltip} exportMode={exportMode}>
@@ -164,17 +162,10 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 					{secondary ? (
 						secondaryTooltip ? (
 							<ToolPathTooltip path={secondaryTooltip} exportMode={exportMode}>
-								<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
-									{secondary}
-								</span>
+								<ProgressGroup.RowSecondary>{secondary}</ProgressGroup.RowSecondary>
 							</ToolPathTooltip>
 						) : (
-							<span
-								title={secondary}
-								className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
-							>
-								{secondary}
-							</span>
+							<ProgressGroup.RowSecondary title={secondary}>{secondary}</ProgressGroup.RowSecondary>
 						)
 					) : null}
 					{diffStats ? (
@@ -182,7 +173,7 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 					) : null}
 					<span className="ml-auto flex shrink-0 items-center gap-1.5">
 						{durationLabel ? (
-							<span className="text-[11px] tabular-nums text-muted-foreground/45">{durationLabel}</span>
+							<ProgressGroup.Meta>{durationLabel}</ProgressGroup.Meta>
 						) : null}
 						<ProgressGroup.RowChevron />
 					</span>

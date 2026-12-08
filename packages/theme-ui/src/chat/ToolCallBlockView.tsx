@@ -8,6 +8,12 @@ import {
 	useContext,
 } from "react";
 import { CollapsePanel } from "../shared/CollapsePanel";
+import {
+	PROCESS_CHEVRON_TONE,
+	PROCESS_ICON_TONE,
+	PROCESS_TEXT_SIZE,
+	PROCESS_TEXT_TONE,
+} from "./process-typography";
 
 const ROW_BUTTON =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
@@ -122,7 +128,7 @@ export function ToolCallStatusIcon({
 	readonly pending: boolean;
 }): JSX.Element {
 	return pending ? (
-		<span className="icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/50" />
+		<span className={`icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin ${PROCESS_ICON_TONE}`} />
 	) : (
 		<span className={`${icon} h-3.5 w-3.5 shrink-0 ${iconColorClass}`} />
 	);
@@ -138,19 +144,19 @@ export const ToolCallSkillBadge = createTextPrimitive(
 );
 export const ToolCallName = createTextPrimitive(
 	"ToolCall.Name",
-	"shrink-0 text-[12px] font-medium text-foreground/85",
+	`shrink-0 font-medium ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.emphasis}`,
 );
 export const ToolCallDetail = createTextPrimitive(
 	"ToolCall.Detail",
-	"min-w-0 truncate text-[12px] text-muted-foreground/75",
+	`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}`,
 );
 export const ToolCallPhase = createTextPrimitive(
 	"ToolCall.Phase",
-	"tool-call-shimmer-text min-w-0 truncate text-[12px] text-muted-foreground/60",
+	`tool-call-shimmer-text min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
 );
 export const ToolCallBadge = createTextPrimitive(
 	"ToolCall.Badge",
-	"ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground/50",
+	`ml-auto shrink-0 tabular-nums ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
 );
 
 export interface ToolCallDiffStatsProps {
@@ -181,7 +187,7 @@ export function ToolCallChevron(): JSX.Element | null {
 	if (!canExpand) return null;
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 ${PROCESS_CHEVRON_TONE} transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
 		/>
 	);
 }

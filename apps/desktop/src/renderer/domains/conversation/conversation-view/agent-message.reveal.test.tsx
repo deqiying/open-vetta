@@ -27,6 +27,8 @@ const MESSAGE_ID = "a-reveal";
 const THINKING_START = "先确认问题出在哪一层。".repeat(12);
 const THINKING_END = "最后确认：思考的结尾也要被看到。";
 const ANSWER = "根因在显示层，已经修复。";
+const SECOND_THINKING = "再看一下调用方。";
+const LATER = "之后到达的补充说明。".repeat(10);
 
 type Phase = "streaming" | "completed" | "aborted";
 
@@ -65,7 +67,10 @@ function Row({
 	);
 }
 
-function mountReply(store = createStore()) {
+function mountReply(store = createStore(), initial: { message: ReturnType<typeof reply>; streaming: boolean } = {
+	message: reply("streaming", []),
+	streaming: true,
+}) {
 	const view = (message: ReturnType<typeof reply>, streaming: boolean) => (
 		<Provider store={store}>
 			<Row message={message} streaming={streaming}>
@@ -81,9 +86,10 @@ function mountReply(store = createStore()) {
 			</Row>
 		</Provider>
 	);
-	const rendered = render(view(reply("streaming", []), true));
+	const rendered = render(view(initial.message, initial.streaming));
 	return {
 		container: rendered.container,
+		unmount: () => rendered.unmount(),
 		deliver: (message: ReturnType<typeof reply>, streaming: boolean) =>
 			act(() => {
 				rendered.rerender(view(message, streaming));
@@ -202,6 +208,57 @@ describe("AgentMessage 流式显示节奏", () => {
 
 		deliver(reply("aborted", [{ type: "text", id: "tx-1", text: `${ANSWER}${THINKING_START}` }]), false);
 		expect(shownText(container)).toContain(`${ANSWER}${THINKING_START}`);
+	});
+
+	it("切回正在运行的会话：离开期间到达的过程直接显示，不再逐段重放；之后到达的内容照常逐步显示", () => {
+		const left = mountReply();
+		left.deliver(reply("streaming", [{ type: "thinking", id: "th-1", text: THINKING_START }]), true);
+		advance(300);
+		left.unmount();
+
+		const arrived: ContentBlock[] = [
+			{ type: "thinking", id: "th-1", text: `${THINKING_START}${THINKING_END}` },
+			{ type: "thinking", id: "th-2", text: SECOND_THINKING },
+			{ type: "text", id: "tx-1", text: ANSWER },
+		];
+		const back = mountReply(createStore(), { message: reply("streaming", arrived), streaming: true });
+		expect(shownText(back.container)).toContain(ANSWER);
+
+		back.deliver(
+			reply("streaming", [...arrived.slice(0, -1), { type: "text", id: "tx-1", text: `${ANSWER}${LATER}` }]),
+			true,
+		);
+		expect(shownText(back.container)).not.toContain(LATER);
+		advance(3000);
+		expect(shownText(back.container)).toContain(LATER);
+	});
+
+	it("离开期间回复已结束：切回时直接显示完整回复与折叠后的过程", () => {
+		const left = mountReply();
+		left.deliver(reply("streaming", [{ type: "thinking", id: "th-1", text: THINKING_START }]), true);
+		advance(300);
+		left.unmount();
+
+		const back = mountReply(createStore(), {
+			message: reply("completed", [
+				{ type: "thinking", id: "th-1", text: `${THINKING_START}${THINKING_END}` },
+				{ type: "text", id: "tx-1", text: ANSWER },
+			]),
+			streaming: false,
+		});
+		expect(shownText(back.container)).toContain(ANSWER);
+		expect(foldButton()?.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("没有留下放字进度的运行中回复重新挂载时，已有的多段过程也直接显示", () => {
+		const back = mountReply(createStore(), {
+			message: reply("streaming", [
+				{ type: "thinking", id: "th-1", text: SECOND_THINKING },
+				{ type: "text", id: "tx-1", text: ANSWER },
+			]),
+			streaming: true,
+		});
+		expect(shownText(back.container)).toContain(ANSWER);
 	});
 
 	it("关闭平滑流式显示后，到达的内容直接显示", () => {

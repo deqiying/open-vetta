@@ -13,6 +13,12 @@ import {
 	useState,
 } from "react";
 import { CollapsePanel } from "../shared/CollapsePanel";
+import {
+	PROCESS_CHEVRON_TONE,
+	PROCESS_ICON_TONE,
+	PROCESS_TEXT_SIZE,
+	PROCESS_TEXT_TONE,
+} from "./process-typography";
 
 const ROW_BUTTON =
 	"flex w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
@@ -140,7 +146,7 @@ export const ProgressGroupTitle = forwardRef<HTMLSpanElement, ProgressGroupTextP
 		return (
 			<Comp
 				ref={forwardedRef}
-				className={`min-w-0 truncate text-[12.5px] ${done ? "text-muted-foreground/85" : "tool-call-shimmer-text"}${className ? ` ${className}` : ""}`}
+				className={`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${done ? PROCESS_TEXT_TONE.primary : "tool-call-shimmer-text"}${className ? ` ${className}` : ""}`}
 				{...props}
 			/>
 		);
@@ -153,7 +159,7 @@ export const ProgressGroupMeta = forwardRef<HTMLSpanElement, ProgressGroupTextPr
 		return (
 			<Comp
 				ref={forwardedRef}
-				className={`shrink-0 text-[11.5px] tabular-nums text-muted-foreground/55${className ? ` ${className}` : ""}`}
+				className={`shrink-0 tabular-nums ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}${className ? ` ${className}` : ""}`}
 				{...props}
 			/>
 		);
@@ -165,7 +171,7 @@ export function ProgressGroupChevron(): JSX.Element | null {
 	if (!hasRows) return null;
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 ${PROCESS_CHEVRON_TONE} transition-transform duration-200 ${open ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -275,11 +281,11 @@ export function ProgressGroupRowStatus({
 		<span
 			className={
 				status === "pending"
-					? "icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/50"
+					? `icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin ${PROCESS_ICON_TONE}`
 					: status === "error"
 						? "icon-[solar--danger-circle-linear] h-3.5 w-3.5 shrink-0 text-destructive/70"
 						: status === "cancelled"
-							? "icon-[solar--close-circle-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
+							? `icon-[solar--close-circle-linear] h-3.5 w-3.5 shrink-0 ${PROCESS_ICON_TONE}`
 							: "icon-[solar--check-read-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"
 			}
 		/>
@@ -294,17 +300,45 @@ export const ProgressGroupRowText = forwardRef<
 	return (
 		<Comp
 			ref={forwardedRef}
-			className={`min-w-0 truncate text-[12px] text-muted-foreground/80${className ? ` ${className}` : ""}`}
+			className={`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}${className ? ` ${className}` : ""}`}
 			{...props}
 		/>
 	);
 });
 
+/** 行首的动作名（执行命令、搜索…）：行内最先被扫到的词。 */
+export const ProgressGroupRowLabel = forwardRef<HTMLSpanElement, ProgressGroupTextPrimitiveProps>(
+	function ProgressGroupRowLabel({ asChild = false, className, ...props }, forwardedRef) {
+		const Comp = asChild ? Slot.Root : "span";
+		return (
+			<Comp
+				ref={forwardedRef}
+				className={`shrink-0 font-medium ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.emphasis}${className ? ` ${className}` : ""}`}
+				{...props}
+			/>
+		);
+	},
+);
+
+/** 行内的命令/参数预览：等宽、补充层级，窄窗口时隐藏。 */
+export const ProgressGroupRowSecondary = forwardRef<HTMLSpanElement, ProgressGroupTextPrimitiveProps>(
+	function ProgressGroupRowSecondary({ asChild = false, className, ...props }, forwardedRef) {
+		const Comp = asChild ? Slot.Root : "span";
+		return (
+			<Comp
+				ref={forwardedRef}
+				className={`hidden min-w-0 max-w-[35%] truncate font-mono sm:inline ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}${className ? ` ${className}` : ""}`}
+				{...props}
+			/>
+		);
+	},
+);
+
 export function ProgressGroupRowChevron(): JSX.Element {
 	const { exportMode, open } = useProgressGroupRowContext("ProgressGroup.RowChevron");
 	return (
 		<span
-			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open || exportMode ? "rotate-90" : ""}`}
+			className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 ${PROCESS_CHEVRON_TONE} transition-transform duration-200 ${open || exportMode ? "rotate-90" : ""}`}
 		/>
 	);
 }
@@ -333,6 +367,8 @@ export const ProgressGroup = {
 	RowTrigger: ProgressGroupRowTrigger,
 	RowStatus: ProgressGroupRowStatus,
 	RowText: ProgressGroupRowText,
+	RowLabel: ProgressGroupRowLabel,
+	RowSecondary: ProgressGroupRowSecondary,
 	RowChevron: ProgressGroupRowChevron,
 	RowContent: ProgressGroupRowContent,
 } as const;

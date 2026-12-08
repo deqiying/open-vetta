@@ -16,6 +16,7 @@
 		"app": {
 			"title": "Vetta",
 			"about": "关于 Vetta",
+			"checkUpdates": "检查更新…",
 			"services": "服务",
 			"hide": "隐藏 Vetta",
 			"hideOthers": "隐藏其他",

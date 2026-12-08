@@ -5,6 +5,7 @@ import { installHairlineVariable } from "./shared/lib/hairline";
 import { installInactiveWindowAnimationPause } from "./shared/lib/inactive-window-animations";
 import { installLiveAnimations } from "./shared/lib/live-animations";
 import { applyPlatformAttribute } from "./shared/lib/platform";
+import { readStoredAnimationPreferences, subscribeAnimationPreferences } from "./shared/theme/animation-preferences";
 import { applyInitialTheme } from "./shared/theme/apply";
 import { applyInitialFontSizePreferences } from "./shared/theme/font-size";
 import { applyInitialUserBubbleAppearance } from "./shared/theme/user-bubble-appearance";
@@ -20,8 +21,14 @@ applyInitialFontSizePreferences();
 applyInitialUserBubbleAppearance();
 // 页面缩放到非整数倍时，让需要和边框对齐的拼接处用真实的发丝线宽（见 hairline.ts）。
 installHairlineVariable();
-// 窗口不在前台时停掉无限循环的动画：毛玻璃窗口每出一帧都很贵，没人看的时候不该为它付费。
-installInactiveWindowAnimationPause();
+// 窗口看不见（最小化、隐藏到托盘）时停掉无限循环的动画：没人看的时候不该为它付费。
+// 外观设置里打开「失去焦点时暂停动画」后，切到别的应用也停。
+const inactiveWindowAnimationPause = installInactiveWindowAnimationPause({
+	pauseWhenUnfocused: readStoredAnimationPreferences().pauseWhenUnfocused,
+});
+subscribeAnimationPreferences((preferences) =>
+	inactiveWindowAnimationPause.setPauseWhenUnfocused(preferences.pauseWhenUnfocused),
+);
 // 「进行中」指示器的呼吸/波纹由这里统一挂 steps(16) 合成器动画并锁同一相位：整页每秒最多多出 10 帧。
 installLiveAnimations();
 

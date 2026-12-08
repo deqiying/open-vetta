@@ -33,7 +33,6 @@ export interface ProjectDetailPageViewLabels {
 	automationsDisabled: string;
 	automationsNeverRun: string;
 	contextTitle: string;
-	claudeHint: string;
 	previewMode: string;
 	editMode: string;
 	emptyFileTitle: string;
@@ -64,7 +63,6 @@ export interface ProjectDetailPageViewProps {
 	/** Host BatchQueueStatus section body (already wrapped or raw). */
 	batchSection: ReactNode | null;
 	content: string;
-	activeDocument: "AGENTS.md" | "CLAUDE.md";
 	mode?: "edit" | "preview";
 	onModeChange?: (mode: "edit" | "preview") => void;
 	theme?: "light" | "dark";
@@ -88,7 +86,6 @@ export interface ProjectDetailPageViewProps {
 	onSave: () => void;
 	onShowInFolder: () => void;
 	onToggleActivity: () => void;
-	onDocumentChange: (file: "AGENTS.md" | "CLAUDE.md") => void;
 	onOpenRecentSession: (path: string) => void;
 	onOpenAutomation: (taskId: string) => void;
 	onOpenAllAutomations: () => void;
@@ -106,7 +103,6 @@ export function ProjectDetailPageView({
 	theme = "dark",
 	activityPanel,
 	batchSection,
-	activeDocument,
 	recentSessions,
 	automations,
 	runningSessionCount,
@@ -127,7 +123,6 @@ export function ProjectDetailPageView({
 	onNewSession,
 	onSave,
 	onShowInFolder,
-	onDocumentChange,
 	onOpenRecentSession,
 	onOpenAutomation,
 	onOpenAllAutomations,
@@ -389,33 +384,13 @@ export function ProjectDetailPageView({
 
 						{/* ── Project Instructions ─────────────────────────────── */}
 						<section className="flex w-full flex-col px-4 pb-12 @md:px-8">
-							{/* Header controls: Document switch & Mode switch */}
+							{/* Header controls: Document title & Mode switch */}
 							<div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 pb-4">
-								<div className="flex flex-col gap-2">
+								<div className="flex items-baseline gap-2">
 									<h2 className="text-[13px] font-medium tracking-wide text-muted-foreground/80">
 										{labels.contextTitle}
 									</h2>
-									<div role="tablist" aria-label={labels.contextTitle} className="flex gap-1.5">
-										{(["AGENTS.md", "CLAUDE.md"] as const).map((file) => (
-											<button
-												key={file}
-												type="button"
-												role="tab"
-												id={`project-context-${file}`}
-												aria-controls="project-context-panel"
-												aria-selected={activeDocument === file}
-												onClick={() => onDocumentChange(file)}
-												className={cn(
-													"rounded-full px-3 py-1 font-mono text-[12px] transition-colors focus-visible:outline-1 focus-visible:outline-ring",
-													activeDocument === file
-														? "bg-accent font-semibold text-foreground"
-														: "text-muted-foreground/60 hover:text-foreground"
-												)}
-											>
-												{file}
-											</button>
-										))}
-									</div>
+									<span className="font-mono text-[12px] text-muted-foreground/60">AGENTS.md</span>
 								</div>
 
 								{/* Right toolbar: Preview/Edit toggle + Save button */}
@@ -498,7 +473,7 @@ export function ProjectDetailPageView({
 							</div>
 
 							{/* Document Content View */}
-							<div role="tabpanel" id="project-context-panel" aria-labelledby={`project-context-${activeDocument}`}>
+							<div id="project-context-panel">
 								<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 									{loading ? (
 										<div className="flex flex-1 items-center justify-center py-20">
@@ -529,7 +504,7 @@ export function ProjectDetailPageView({
 									) : (
 										<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 											<textarea
-												aria-label={activeDocument}
+												aria-label="AGENTS.md"
 												ref={textareaRef}
 												value={content}
 												onChange={(e) => onContentChange(e.target.value)}
@@ -543,7 +518,7 @@ export function ProjectDetailPageView({
 									)}
 
 									<p className="py-2.5 text-[11px] text-muted-foreground/60">
-										{activeDocument === "AGENTS.md" ? labels.agentsMdHint : labels.claudeHint}{" "}
+										{labels.agentsMdHint}{" "}
 										<span className="whitespace-nowrap font-mono">{labels.saveShortcut}</span>
 									</p>
 								</div>

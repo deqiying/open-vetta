@@ -19,7 +19,7 @@ import {
 import { Message } from "@vetta-org/theme-ui/chat/MessageView";
 import { MessageLayout } from "@vetta-org/theme-ui/chat/MessageLayoutView";
 import { useAtomValue } from "jotai";
-import { createContext, type ReactNode, useCallback, useContext, useId, useMemo } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageCardsHost } from "../components/MessageCardsHost";
 import { CopyButton, formatTime, RelativeTimeLabel } from "../components/message-list/MessageActions";
@@ -398,6 +398,12 @@ function AgentMessageContent() {
 		liveThinkingId,
 		foldData,
 	} = model;
+	// 挂载时已经在的段不播入场动画：切回正在运行的会话、滚回视野时它们应当直接在位。
+	const mountedSegmentKeysRef = useRef<ReadonlySet<string> | null>(null);
+	mountedSegmentKeysRef.current ??= new Set(segments.map((segment) => workSegmentKey(segment)));
+	const mountedSegmentKeys = mountedSegmentKeysRef.current;
+	const animatesIn = (segment: (typeof segments)[number], isLast: boolean): boolean =>
+		isCurrentlyStreaming && isLast && !mountedSegmentKeys.has(workSegmentKey(segment));
 	if (message.blocks.length === 0) {
 		if (isAwaitingFirstActivity) return null;
 		return (
@@ -501,7 +507,7 @@ function AgentMessageContent() {
 							liveThinkingId={liveThinkingId}
 							presentation={presentationFor(segment as BlockSegment)}
 							onTeamMemberOpen={input.openTeamMember}
-							animateIn={isCurrentlyStreaming && index === segments.length - 1}
+							animateIn={animatesIn(segment, index === segments.length - 1)}
 							exportMode={exportMode}
 						/>
 					))
@@ -523,7 +529,7 @@ function AgentMessageContent() {
 						liveThinkingId={liveThinkingId}
 						presentation={presentationFor(segment as BlockSegment)}
 						onTeamMemberOpen={input.openTeamMember}
-						animateIn={isCurrentlyStreaming && isLastSegment}
+						animateIn={animatesIn(segment, isLastSegment)}
 						exportMode={exportMode}
 					/>
 				);

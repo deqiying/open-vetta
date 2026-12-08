@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function renderView(overrides: Partial<ProjectDetailPageViewProps> = {}) {
-	const handlers = { open: vi.fn(), change: vi.fn(), tab: vi.fn(), start: vi.fn(), save: vi.fn(), openAutomation: vi.fn(), openAll: vi.fn() };
+	const handlers = { open: vi.fn(), change: vi.fn(), start: vi.fn(), save: vi.fn(), openAutomation: vi.fn(), openAll: vi.fn() };
 	const labels: ProjectDetailPageViewProps["labels"] = {
 		showInFolderTitle: "Folder", showInFolder: "Folder", exportTitle: "Export", export: "Export",
 		newSession: "New", closeActivityPanel: "Close", openActivityPanel: "Open", persona: "Persona",
@@ -22,18 +22,17 @@ function renderView(overrides: Partial<ProjectDetailPageViewProps> = {}) {
 		recentSessionsTitle: "Recent sessions", recentSessionsEmpty: "No sessions yet", startFirst: "Start a session",
 		running: "1 running session", runningTasks: "1 running automation", automationsTitle: "Automations", automationsViewAll: "View all",
 		automationsDisabled: "Paused", automationsNeverRun: "Never run", contextTitle: "Project instructions",
-		claudeHint: "Claude instructions",
 		previewMode: "Preview", editMode: "Edit",
 		emptyFileTitle: "No file yet", emptyFileHint: "Start writing",
 		startEditing: "Start writing",
 	};
 	const props: ProjectDetailPageViewProps = {
-		activityOpen: false, activityPanel: null, batchSection: null, activeDocument: "AGENTS.md",
+		activityOpen: false, activityPanel: null, batchSection: null,
 		content: "Project instructions", createdAtLabel: null,
 		cwd: "/workspace/project", displayName: "Project", editorFocused: false, exportable: false,
 		isDirty: false, labels, loading: false, onContentChange: handlers.change, onEditorBlur: vi.fn(),
 		onEditorFocus: vi.fn(), onExport: vi.fn(), onNewSession: handlers.start, onSave: handlers.save,
-		onShowInFolder: vi.fn(), onToggleActivity: vi.fn(), onDocumentChange: handlers.tab,
+		onShowInFolder: vi.fn(), onToggleActivity: vi.fn(),
 		onOpenRecentSession: handlers.open, onOpenAutomation: handlers.openAutomation, onOpenAllAutomations: handlers.openAll,
 		automations: [],
 		projectTypeLabel: null, saveStatus: "idle",
@@ -120,10 +119,13 @@ describe("Project detail", () => {
 		expect(container.querySelector('section[aria-label="Automations"]')).toBeNull();
 	});
 
-	it("edits and saves CLAUDE.md from its tab", () => {
-		const handlers = renderView({ activeDocument: "CLAUDE.md", content: "Claude rules", isDirty: true, mode: "edit" });
-		const editor = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="CLAUDE.md"]');
-		expect(editor?.value).toBe("Claude rules");
+	it("edits and saves AGENTS.md without showing a CLAUDE.md tab", () => {
+		const handlers = renderView({ content: "Agent rules", isDirty: true, mode: "edit" });
+		expect(container.textContent).toContain("AGENTS.md");
+		expect(container.textContent).not.toContain("CLAUDE.md");
+		expect(container.querySelector('[role="tab"][id="project-context-CLAUDE.md"]')).toBeNull();
+		const editor = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="AGENTS.md"]');
+		expect(editor?.value).toBe("Agent rules");
 		act(() => {
 			if (!editor) return;
 			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(editor, "Updated rules");
@@ -133,8 +135,5 @@ describe("Project detail", () => {
 		const save = container.querySelector<HTMLButtonElement>('button[aria-label="Save"]');
 		act(() => save?.click());
 		expect(handlers.save).toHaveBeenCalledOnce();
-		const agentsTab = container.querySelector<HTMLButtonElement>('[role="tab"][id="project-context-AGENTS.md"]');
-		act(() => agentsTab?.click());
-		expect(handlers.tab).toHaveBeenCalledWith("AGENTS.md");
 	});
 });

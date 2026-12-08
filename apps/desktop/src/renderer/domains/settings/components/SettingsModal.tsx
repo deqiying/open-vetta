@@ -2,6 +2,7 @@ import { Button } from "@shared/components/ui/button";
 import { getEffectiveShortcut, loadShortcutBindings } from "@shared/lib/shortcuts";
 import { useShortcutScope } from "@shared/shortcuts";
 import {
+	aboutDialogOpenAtom,
 	closeSettingsModal,
 	confirmDialogAtom,
 	diagnosticsExportDialogOpenAtom,
@@ -29,6 +30,7 @@ export function hasHigherOverlayOpen(): boolean {
 	const store = getDefaultStore();
 	if (
 		store.get(confirmDialogAtom) !== null ||
+		store.get(aboutDialogOpenAtom) ||
 		store.get(updaterRestartDialogOpenAtom) ||
 		store.get(updaterCurrentNotesDialogOpenAtom) ||
 		store.get(diagnosticsExportDialogOpenAtom) ||

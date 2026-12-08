@@ -4,7 +4,9 @@ import {
 	APP_LIFECYCLE_RENDERER_CONTENT_PAINTED_CHANNEL,
 	APP_LIFECYCLE_WHEN_READY_CHANNEL,
 } from "../../shared/app-lifecycle-ipc.js";
+import { APP_MENU_ACTION_CHANNEL, type AppMenuAction } from "../../shared/app-menu-ipc.js";
 import type { DesktopApi } from "../api.js";
+import { onIpcEvent } from "./helper.js";
 
 export function createAppLifecycleApi(ipcRenderer: IpcRenderer): Pick<DesktopApi, "appLifecycle"> {
 	return {
@@ -16,6 +18,7 @@ export function createAppLifecycleApi(ipcRenderer: IpcRenderer): Pick<DesktopApi
 				ipcRenderer.send(APP_LIFECYCLE_RENDERER_CONTENT_PAINTED_CHANNEL);
 			},
 			whenReady: () => ipcRenderer.invoke(APP_LIFECYCLE_WHEN_READY_CHANNEL),
+			onMenuAction: (handler) => onIpcEvent<AppMenuAction>(ipcRenderer, APP_MENU_ACTION_CHANNEL, handler),
 		},
 	};
 }

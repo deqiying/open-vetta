@@ -1,6 +1,8 @@
 // Re-export hub — all domain atoms are in separate files
 
+export * from "../theme/animation-preferences";
 export * from "../theme/font-size";
+export * from "./about-dialog-atoms";
 export * from "./action-approval-atoms";
 export * from "./activity-atoms";
 export * from "./background-tasks-atoms";

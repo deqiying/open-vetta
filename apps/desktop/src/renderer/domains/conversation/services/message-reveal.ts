@@ -163,6 +163,23 @@ export function startReveal(target: RevealTarget, now: number): MessageRevealSta
 	return baseState(target, now);
 }
 
+/**
+ * 回复所在的组件挂载（或重新挂载）时的起点：切回正在运行的会话、滚回视野时，
+ * 离开期间到达的内容一律视为已显示，只放之后到达的部分。
+ *
+ * 不能沿用离开时的旧进度接着放：工具调用不计放字长度，积压的字数达不到直接对齐的门槛，
+ * 一串「工具 + 短思考」会按思考的停留时间逐段重放一遍。没有旧进度时，只有刚开始生成
+ * （至多一个 block）才从头放，避免首段整块出现。
+ */
+export function resumeReveal(
+	previous: MessageRevealState | null,
+	target: RevealTarget,
+	now: number,
+): MessageRevealState {
+	if (previous || target.blocks.length > 1) return revealAll(target, now, previous ?? undefined);
+	return startReveal(target, now);
+}
+
 /** 还有没显示出来的内容（或思考仍在停留）。 */
 export function isRevealPending(state: MessageRevealState, target: RevealTarget): boolean {
 	if (state.cursor < target.blocks.length - 1) return true;

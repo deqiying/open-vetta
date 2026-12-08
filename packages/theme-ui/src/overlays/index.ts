@@ -1,3 +1,9 @@
+export type {
+	AboutDialogCopiedField,
+	AboutDialogViewLabels,
+	AboutDialogViewProps,
+} from "./AboutDialogView";
+export { AboutDialogView } from "./AboutDialogView";
 export type { CommandMenuRowProps } from "./CommandMenuRow";
 export { CommandMenuRow } from "./CommandMenuRow";
 export type { CommandMenuViewProps } from "./CommandMenuView";

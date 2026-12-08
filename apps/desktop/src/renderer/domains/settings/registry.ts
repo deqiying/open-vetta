@@ -264,6 +264,12 @@ export const SETTINGS_SECTIONS = [
 	},
 	{
 		tab: "appearance",
+		id: "appearance-pause-animations",
+		title: "失去焦点时暂停动画",
+		titleKey: "section_appearance-pause-animations",
+	},
+	{
+		tab: "appearance",
 		id: "appearance-chat-background",
 		title: "聊天外观",
 		titleKey: "section_appearance-chat-background",

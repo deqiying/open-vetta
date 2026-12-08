@@ -4,6 +4,7 @@ import {
 	isRevealPending,
 	type MessageRevealState,
 	type RevealTarget,
+	resumeReveal,
 	SNAP_BACKLOG_CHARS,
 	START_PACE_MAX_CHARS,
 	selectRevealedBlocks,
@@ -149,6 +150,41 @@ describe("message reveal pacing", () => {
 		const burst = target([text(`start ${"y ".repeat(SNAP_BACKLOG_CHARS)}`)]);
 		const snapped = stepReveal(begun, burst, 100);
 		expect(selectRevealedBlocks(burst.blocks, toRevealView(snapped, burst), true)).toBe(burst.blocks);
+	});
+
+	it("重新挂载时对齐到离开期间到达的全部内容：工具与短思考不按停留时间逐段重放，之后到达的仍按节奏放出", () => {
+		const before = target([thinking(THINKING)]);
+		const partway = run(startReveal(before, 0), before, 0, 5);
+		const arrived = [
+			thinking(THINKING),
+			tool("tc-1"),
+			thinking("再看一个文件。", "th-2"),
+			tool("tc-2"),
+			thinking("确认结论。", "th-3"),
+			text(ANSWER),
+		];
+		const away = target(arrived);
+		const back = partway.now + 60_000;
+
+		const resumed = resumeReveal(partway.state, away, back);
+		expect(selectRevealedBlocks(away.blocks, toRevealView(resumed, away), true)).toBe(away.blocks);
+		expect(isRevealPending(resumed, away)).toBe(false);
+
+		const later = target([...arrived.slice(0, -1), text(`${ANSWER}${ANSWER}`)]);
+		const next = stepReveal(resumed, later, back + FRAME_MS);
+		const visible = selectRevealedBlocks(later.blocks, toRevealView(next, later), true);
+		expect(shownLength(visible)).toBeGreaterThanOrEqual(shownLength(away.blocks));
+		expect(shownLength(visible)).toBeLessThan(shownLength(later.blocks));
+	});
+
+	it("没有旧进度时：已有多个 block 直接对齐，刚开始生成的单个 block 仍从头放", () => {
+		const resumed = target([thinking("先确认问题。"), text(ANSWER)]);
+		const aligned = resumeReveal(null, resumed, 0);
+		expect(selectRevealedBlocks(resumed.blocks, toRevealView(aligned, resumed), true)).toBe(resumed.blocks);
+
+		const fresh = target([thinking(THINKING)]);
+		const started = resumeReveal(null, fresh, 0);
+		expect(selectRevealedBlocks(fresh.blocks, toRevealView(started, fresh), true)).toEqual([]);
 	});
 
 	it("已显示的内容被改写（不是追加）时直接对齐到新内容", () => {

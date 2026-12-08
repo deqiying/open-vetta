@@ -7,6 +7,7 @@ import {
 	type MessageRevealState,
 	type RevealTarget,
 	type RevealView,
+	resumeReveal,
 	revealAll,
 	revealCommitInterval,
 	selectRevealedBlocks,
@@ -34,8 +35,9 @@ export interface MessageReveal {
 }
 
 /**
- * 放字进度外置：消息列表跑在 Virtuoso 上，滚出视窗的条目会卸载再挂回，
- * 组件内状态归零会让正在放的回复从头重放或直接跳完。只保留未完成的条目。
+ * 放字进度外置：消息列表跑在 Virtuoso 上，滚出视窗的条目会卸载再挂回；切换会话也会重建整个列表。
+ * 重新挂载时以它为凭据判断「这条回复之前在放字」，由 resumeReveal 对齐到最新内容，
+ * 不会把离开期间到达的过程重放一遍。只保留未完成的条目。
  */
 const revealStore = new Map<string, MessageRevealState>();
 const REVEAL_STORE_LIMIT = 32;
@@ -67,10 +69,26 @@ function isDocumentHidden(): boolean {
 	return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
+/** 数据已结束且全部放完时返回 null，回到直接显示原消息。 */
+function settle(state: MessageRevealState, target: RevealTarget): MessageRevealState | null {
+	return !target.live && !isRevealPending(state, target) ? null : state;
+}
+
+/** 挂载时的起点：有旧进度或正在生成时对齐到最新内容（见 resumeReveal），历史消息不放字。 */
+function mountEngine(
+	stored: MessageRevealState | null,
+	target: RevealTarget,
+	canStart: boolean,
+	now: number,
+): MessageRevealState | null {
+	if (!stored && !(canStart && target.live)) return null;
+	return settle(resumeReveal(stored, target, now), target);
+}
+
 /** 推进一帧；数据已结束且全部放完时返回 null，回到直接显示原消息。 */
 function advance(state: MessageRevealState, target: RevealTarget, now: number): MessageRevealState | null {
 	const next = isDocumentHidden() ? revealAll(target, now, state) : stepReveal(state, target, now);
-	return !target.live && !isRevealPending(next, target) ? null : next;
+	return settle(next, target);
 }
 
 /**
@@ -92,7 +110,10 @@ export function useMessageReveal({ message, streaming, enabled, paceThinking }: 
 	const canStart = isActivePhase(message);
 
 	const engineRef = useRef<MessageRevealState | null | undefined>(undefined);
-	if (engineRef.current === undefined) engineRef.current = active ? (revealStore.get(key) ?? null) : null;
+	// 在首次渲染里就定好起点：先按旧进度渲染再在布局效果里对齐，会让子树按过时的截断内容挂载一次。
+	if (engineRef.current === undefined) {
+		engineRef.current = active ? mountEngine(revealStore.get(key) ?? null, target, canStart, Date.now()) : null;
+	}
 	const [view, setView] = useState<RevealView | null>(() =>
 		engineRef.current ? toRevealView(engineRef.current, target) : null,
 	);
@@ -115,8 +136,9 @@ export function useMessageReveal({ message, streaming, enabled, paceThinking }: 
 		if (!active) next = null;
 		else if (!engine) next = canStart && target.live ? startReveal(target, now) : null;
 		else next = advance(engine, target, now);
-		if (next !== engine) commit(next);
-	}, [target, active, canStart, commit]);
+		// 挂载时已对齐到全部内容（engine 为 null）的条目也要清掉外置的旧进度。
+		if (next !== engine || revealStore.get(key) !== (next ?? undefined)) commit(next);
+	}, [target, active, canStart, commit, key]);
 
 	// 有没放出的内容就逐帧推进；提交按间隔节流，追平后停止，新数据到达使 pending 再次为真时重新开始。
 	const pending = view?.pending ?? false;

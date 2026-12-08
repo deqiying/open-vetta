@@ -4,6 +4,7 @@ import type { JSX, ReactNode } from "react";
 import { memo, useId, useState } from "react";
 import { CollapsePanel } from "../shared/CollapsePanel";
 import { CopyIconButton } from "./CopyIconButton";
+import { PROCESS_CHEVRON_TONE, PROCESS_TEXT_SIZE, PROCESS_TEXT_TONE } from "./process-typography";
 
 /** Slide-up + fade for new message segments (not typewriter). */
 const SEGMENT_INITIAL = { opacity: 0, y: 16 };
@@ -54,12 +55,12 @@ export function ToolCallGroupView({
 					{blockCount}
 				</span>
 				<span
-					className={`min-w-0 truncate text-[12px] text-muted-foreground/70 ${allDone ? "" : "tool-call-shimmer-text"}`}
+					className={`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary} ${allDone ? "" : "tool-call-shimmer-text"}`}
 				>
 					{summary}
 				</span>
 				<span
-					className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+					className={`icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 shrink-0 ${PROCESS_CHEVRON_TONE} transition-transform duration-200 ${open ? "rotate-90" : ""}`}
 				/>
 			</button>
 			<CollapsePanel
