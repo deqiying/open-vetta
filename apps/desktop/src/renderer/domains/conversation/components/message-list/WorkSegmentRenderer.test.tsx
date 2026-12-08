@@ -199,7 +199,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		const title = screen.getByTestId("group-title").textContent ?? "";
 		expect(title.startsWith("思考：…")).toBe(true);
 		expect(title.endsWith("继续分析边界条件")).toBe(true);
-		expect(Array.from(title.replace("思考：", ""))).toHaveLength(80);
+		expect(Array.from(title.replace("思考：", ""))).toHaveLength(100);
 	});
 
 	it("并行调用时展示最近的仍在执行的工具", () => {
@@ -269,6 +269,18 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByTestId("thinking-block").getAttribute("data-live")).toBe("true");
 		expect(screen.getByTestId("thinking-text").textContent).toBe("正在核对公共协议");
 		expect(screen.getByTestId("thinking-title").textContent).toBe("思考");
+		expect(screen.getByTestId("group-title").textContent).toBe("思考：正在核对公共协议");
+	});
+
+	it("阶段实时标题不透出尚未写完的尾词，思考正文不受摘要影响", () => {
+		const text = "Check the configur";
+		render(
+			<Provider store={createStore()}>
+				<WorkSegmentRenderer segment={stage([thinking(text)])} isLiveActivity liveThinkingId="thinking-1" />
+			</Provider>,
+		);
+		expect(screen.getByTestId("group-title").textContent).toBe("思考：Check the");
+		expect(screen.getByTestId("thinking-text").textContent).toBe(text);
 	});
 
 	it("流式结束后的历史 thinking 折叠条只说「思考」", () => {

@@ -17,8 +17,7 @@ import { CollapsePanel } from "../shared/CollapsePanel";
 import { LiveThinkingView } from "./LiveThinkingView";
 import {
 	advanceThinkingExcerpt,
-	formatThinkingExcerpt,
-	settledThinkingExcerpt,
+	thinkingExcerpt,
 	THINKING_EXCERPT_MERGE_MS,
 } from "./thinking-excerpt";
 
@@ -178,11 +177,11 @@ interface ExcerptCommit {
 }
 
 /**
- * 进行中的思考摘要：整块推进，第一块放满后等一个合并窗口再提交，窗口内只保留最新一块。
- * 挂载时（例如思考中途收起标题栏）直接以当前最新的整块起步，不播动画。
+ * 进行中的思考摘要按增量批次更新，但每次展示的是已放出正文的可读尾部。
+ * 中途收起且已有一批内容时立即显示当前摘要；后续更新沿用原来的合并窗口。
  */
 function useLiveThinkingExcerpt(text: string, live: boolean): ExcerptCommit | null {
-	const streamRef = useRef<{ text: string; end: number; pending: string; timer: number | undefined } | null>(null);
+	const streamRef = useRef<{ text: string; end: number; timer: number | undefined } | null>(null);
 	const [commit, setCommit] = useState<ExcerptCommit | null>(null);
 
 	useLayoutEffect(() => {
@@ -191,7 +190,7 @@ function useLiveThinkingExcerpt(text: string, live: boolean): ExcerptCommit | nu
 			setCommit(null);
 			return;
 		}
-		const stream = { text: "", end: 0, pending: "", timer: undefined as number | undefined };
+		const stream = { text: "", end: 0, timer: undefined as number | undefined };
 		streamRef.current = stream;
 		return () => {
 			window.clearTimeout(stream.timer);
@@ -210,19 +209,22 @@ function useLiveThinkingExcerpt(text: string, live: boolean): ExcerptCommit | nu
 			setCommit(null);
 		}
 		stream.text = text;
-		const advance = advanceThinkingExcerpt(text, stream.end);
-		if (!advance) return;
-		stream.end = advance.end;
-		stream.pending = formatThinkingExcerpt(text.slice(advance.start, advance.end), advance.start > 0);
+		const end = advanceThinkingExcerpt(text, stream.end);
+		if (end === stream.end) return;
+		stream.end = end;
+		const publish = () => {
+			const excerpt = thinkingExcerpt(stream.text, true);
+			setCommit((current) => (current?.text === excerpt ? current : { text: excerpt }));
+		};
 		if (first) {
-			setCommit({ text: stream.pending });
+			publish();
 			return;
 		}
-		// 保留第一块的截止时间，之后到达的只替换待提交的内容。
+		// 保留首批的截止时间，提交时读取合并窗口内的最新快照。
 		if (stream.timer !== undefined) return;
 		stream.timer = window.setTimeout(() => {
 			stream.timer = undefined;
-			setCommit({ text: stream.pending });
+			publish();
 		}, THINKING_EXCERPT_MERGE_MS);
 	}, [text, live]);
 
@@ -242,7 +244,7 @@ export interface ThinkingBlockExcerptProps extends Omit<ComponentPropsWithoutRef
  */
 export function ThinkingBlockExcerpt({ text, live = false, className, ...props }: ThinkingBlockExcerptProps) {
 	const commit = useLiveThinkingExcerpt(text, live);
-	const excerpt = live ? (commit?.text ?? "") : settledThinkingExcerpt(text);
+	const excerpt = live ? (commit?.text ?? "") : thinkingExcerpt(text, false);
 	const ref = useRef<HTMLElement>(null);
 
 	// 每次提交只上浮一次；两次提交之间保持静止，结束时取消正在播的动画。

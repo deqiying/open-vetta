@@ -167,14 +167,14 @@ describe("思考进行中", () => {
 describe("思考单行摘要", () => {
 	it("收起的历史思考在标题栏显示末尾摘要并作为按钮描述，展开后摘要让位给正文", async () => {
 		const user = userEvent.setup();
-		const text = "先确认问题出在哪一层。\n\n**结论**：显示层需要统一放字节奏。";
+		const text = "**Next** inspect @shikijs/core, update the configuration, and run bun install.";
 		render(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text={text} />);
 
 		const toggle = screen.getByRole("button", { name: "思考" });
 		const describedBy = toggle.getAttribute("aria-describedby");
 		expect(describedBy).toBeTruthy();
 		const excerpt = document.getElementById(describedBy as string);
-		expect(excerpt?.textContent).toBe("…一层。 结论：显示层需要统一放字节奏。");
+		expect(excerpt?.textContent).toBe("…inspect @shikijs/core, update the configuration, and run bun install.");
 		expect(toggle.contains(excerpt)).toBe(true);
 
 		await user.click(toggle);
@@ -182,7 +182,7 @@ describe("思考单行摘要", () => {
 		expect(document.getElementById(describedBy as string)).toBeNull();
 	});
 
-	it("思考中收起标题栏后，摘要按整块推进，放满一块后稍等片刻只显示最新一块", async () => {
+	it("思考中收起标题栏后，沿用原刷新门槛并展示更长的尾部摘要", async () => {
 		const user = userEvent.setup();
 		const first = "第一块思考内容正在分析问题来龙去脉以及涉及的模块";
 		const second = "第二块思考内容开始比较两种修复方案的取舍与风险点";
@@ -208,7 +208,7 @@ describe("思考单行摘要", () => {
 		);
 		expect(excerpt()).toBe(first);
 
-		// 合并窗口内放满两块：等窗口结束后只显示最新一块。
+		// 跨过多个更新门槛时合并提交，提交后仍能看到前面的上下文。
 		rerender(
 			<ConciseThinkingBlockView
 				blockId="thinking-live"
@@ -219,7 +219,29 @@ describe("思考单行摘要", () => {
 			/>,
 		);
 		expect(excerpt()).toBe(first);
-		await waitFor(() => expect(excerpt()).toBe(`…${third}`));
+		await waitFor(() => expect(excerpt()).toBe(`${first}${second}${third}`));
+	});
+});
+
+describe("思考摘要的流式词边界", () => {
+	it("合并更新时不显示未写完的词，思考结束后显示完整尾词", async () => {
+		const user = userEvent.setup();
+		const first = "I will check the config. ";
+		const text = `${first}Then update the existing configur`;
+		const view = (value: string, live: boolean) => (
+			<ConciseThinkingBlockView blockId="thinking-words" title="思考" text={value} live={live} />
+		);
+		const { rerender } = render(view(first, true));
+		const toggle = screen.getByRole("button", { name: "思考" });
+		await user.click(toggle);
+		const excerpt = () => document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent;
+		expect(excerpt()).toBe(first.trim());
+
+		rerender(view(text, true));
+		await waitFor(() => expect(excerpt()).toBe(`${first}Then update the existing`));
+
+		rerender(view(`${text}ation`, false));
+		expect(excerpt()).toBe(`${first}Then update the existing configuration`);
 	});
 });
 

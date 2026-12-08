@@ -226,7 +226,7 @@ const StageGroup = memo(function StageGroup({
 		(preferences.autoCollapseCompletedGroups ? isLiveActivity && !done : true);
 	const [expanded, toggle] = useExpansion(`stage:${segment.id}`, defaultExpanded);
 
-	const activity = isLiveActivity && !done ? selectWorkGroupActivity(segment.blocks) : null;
+	const activity = isLiveActivity && !done ? selectWorkGroupActivity(segment.blocks, liveThinkingId) : null;
 	let liveTitle: string | null = null;
 	if (activity?.type === "thinking") {
 		liveTitle = t("messageList.progressGroup.thinkingActivity", { text: activity.preview });

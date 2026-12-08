@@ -514,6 +514,10 @@
 			"types": "./src/chat/TeamMemberReplyCardView.tsx",
 			"import": "./src/chat/TeamMemberReplyCardView.tsx"
 		},
+		"./chat/text-preview-tail": {
+			"types": "./src/chat/text-preview-tail.ts",
+			"import": "./src/chat/text-preview-tail.ts"
+		},
 		"./chat/ThinkingBlockView": {
 			"types": "./src/chat/ThinkingBlockView.tsx",
 			"import": "./src/chat/ThinkingBlockView.tsx"
