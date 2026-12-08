@@ -4,17 +4,17 @@ import type {
 	SpeechModelInstallErrorCode,
 	SpeechModelState,
 } from "../../preload/api-types/speech-input.js";
-import { type SpeechModelDefinition, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
 import {
-	DEFAULT_SPEECH_MODEL_TIMEOUTS,
-	inspectSpeechModelDirectory,
-	installSpeechModel,
-	retireSpeechModelDirectory,
-	type SpeechModelDiskState,
-	type SpeechModelDownloadTimeouts,
-	type SpeechModelFetch,
-	SpeechModelInstallError,
-} from "./model-installer.js";
+	type AssetPackDiskState,
+	type AssetPackDownloadTimeouts,
+	type AssetPackFetch,
+	AssetPackInstallError,
+	DEFAULT_ASSET_PACK_TIMEOUTS,
+	inspectAssetPackDirectory,
+	installAssetPack,
+	retireAssetPackDirectory,
+} from "../asset-packs/pack-installer.js";
+import { SPEECH_MODEL_INSTALL_RECORD, type SpeechModelDefinition, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
 
 const PROGRESS_EVENT_INTERVAL_MS = 250;
 
@@ -25,8 +25,8 @@ export interface SpeechModelManagerOptions {
 	/** 用户数据目录下的模型根目录，例如 `~/.vetta/speech-models`。 */
 	modelRoot: string;
 	model?: SpeechModelDefinition;
-	fetch?: SpeechModelFetch;
-	timeouts?: SpeechModelDownloadTimeouts;
+	fetch?: AssetPackFetch;
+	timeouts?: AssetPackDownloadTimeouts;
 	now?: () => number;
 	onInstallFailed?: (error: unknown) => void;
 }
@@ -48,8 +48,8 @@ export class SpeechModelManager {
 	private readonly enabled: boolean;
 	private readonly model: SpeechModelDefinition;
 	private readonly modelRoot: string;
-	private readonly fetchModel: SpeechModelFetch;
-	private readonly timeouts: SpeechModelDownloadTimeouts;
+	private readonly fetchModel: AssetPackFetch;
+	private readonly timeouts: AssetPackDownloadTimeouts;
 	private readonly now: () => number;
 	private readonly onInstallFailed: (error: unknown) => void;
 	private readonly listeners = new Set<(state: SpeechModelState) => void>();
@@ -64,7 +64,7 @@ export class SpeechModelManager {
 		this.modelRoot = options.modelRoot;
 		this.model = options.model ?? WINDOWS_ZIPFORMER_MODEL;
 		this.fetchModel = options.fetch ?? ((url, init) => fetch(url, init));
-		this.timeouts = options.timeouts ?? DEFAULT_SPEECH_MODEL_TIMEOUTS;
+		this.timeouts = options.timeouts ?? DEFAULT_ASSET_PACK_TIMEOUTS;
 		this.now = options.now ?? Date.now;
 		this.onInstallFailed = options.onInstallFailed ?? (() => undefined);
 	}
@@ -133,7 +133,7 @@ export class SpeechModelManager {
 	async remove(): Promise<SpeechModelState> {
 		if (this.installation) await this.cancelInstall();
 		this.failure = null;
-		if (this.supported) await retireSpeechModelDirectory(this.model, this.modelRoot);
+		if (this.supported) await retireAssetPackDirectory(this.model, this.modelRoot);
 		const state = await this.getModelState();
 		this.emit(state);
 		return state;
@@ -150,9 +150,10 @@ export class SpeechModelManager {
 			this.failure = null;
 			this.lastProgressEventAt = Number.NEGATIVE_INFINITY;
 			this.emit(this.downloadingState(installation));
-			await installSpeechModel({
-				model: this.model,
-				modelRoot: this.modelRoot,
+			await installAssetPack({
+				pack: this.model,
+				root: this.modelRoot,
+				recordFileName: SPEECH_MODEL_INSTALL_RECORD,
 				fetch: this.fetchModel,
 				signal: installation.controller.signal,
 				timeouts: this.timeouts,
@@ -162,7 +163,7 @@ export class SpeechModelManager {
 				},
 			});
 		} catch (error) {
-			const code = error instanceof SpeechModelInstallError ? error.code : "storage";
+			const code = error instanceof AssetPackInstallError ? error.code : "storage";
 			if (code !== "cancelled") {
 				this.failure = code;
 				this.onInstallFailed(error);
@@ -190,8 +191,8 @@ export class SpeechModelManager {
 		for (const listener of this.listeners) listener(state);
 	}
 
-	private inspect(): Promise<SpeechModelDiskState> {
-		return inspectSpeechModelDirectory(this.model, this.modelDirectory);
+	private inspect(): Promise<AssetPackDiskState> {
+		return inspectAssetPackDirectory(this.model, this.modelDirectory, SPEECH_MODEL_INSTALL_RECORD);
 	}
 
 	private downloadingState(installation: ActiveInstallation): SpeechModelState {

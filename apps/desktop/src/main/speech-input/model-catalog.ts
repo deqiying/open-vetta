@@ -1,19 +1,19 @@
+import type { AssetPack, AssetPackFile } from "../asset-packs/pack-installer.js";
 import speechModelManifest from "./model-manifest.json";
+
+/** 已发布模型目录内的安装记录；只有与当前清单逐项一致时，目录才被视为可用模型。 */
+export const SPEECH_MODEL_INSTALL_RECORD = ".vetta-speech-model.json";
 
 export type SpeechModelFileName = "encoder.int8.onnx" | "decoder.onnx" | "joiner.int8.onnx" | "tokens.txt";
 
-export interface SpeechModelFile {
-	name: SpeechModelFileName;
-	size: number;
-	sha256: string;
-	url: string;
+export interface SpeechModelFile extends AssetPackFile {
+	readonly name: SpeechModelFileName;
 }
 
-export interface SpeechModelDefinition {
-	id: string;
-	sampleRate: number;
-	totalBytes: number;
-	files: readonly SpeechModelFile[];
+export interface SpeechModelDefinition extends AssetPack {
+	readonly sampleRate: number;
+	readonly totalBytes: number;
+	readonly files: readonly SpeechModelFile[];
 }
 
 const MODEL_FILE_NAMES = new Set<SpeechModelFileName>([
@@ -28,7 +28,12 @@ function parseModelFileName(value: string): SpeechModelFileName {
 	return value as SpeechModelFileName;
 }
 
-const files = speechModelManifest.files.map((file) => ({ ...file, name: parseModelFileName(file.name) }));
+const files: SpeechModelFile[] = speechModelManifest.files.map(({ name, size, sha256, url }) => ({
+	name: parseModelFileName(name),
+	size,
+	sha256,
+	urls: [url],
+}));
 
 export const WINDOWS_ZIPFORMER_MODEL: SpeechModelDefinition = {
 	id: speechModelManifest.id,

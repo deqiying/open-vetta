@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpeechModelState } from "../../preload/api-types/speech-input.js";
+import type { AssetPackFetch } from "../asset-packs/pack-installer.js";
 import type { SpeechModelDefinition, SpeechModelFileName } from "./model-catalog.js";
-import { WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
-import { SPEECH_MODEL_INSTALL_RECORD, type SpeechModelFetch } from "./model-installer.js";
+import { SPEECH_MODEL_INSTALL_RECORD, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
 import { SpeechModelManager, type SpeechModelManagerOptions } from "./model-manager.js";
 
 /**
@@ -88,7 +88,7 @@ async function startModelServer(): Promise<{
 		name: file.name,
 		size: file.content.length,
 		sha256: sha256(file.content),
-		url: `http://127.0.0.1:${port}/${file.name}`,
+		urls: [`http://127.0.0.1:${port}/${file.name}`],
 	}));
 	return {
 		model: {
@@ -131,7 +131,7 @@ async function listEntries(directory: string): Promise<string[]> {
 }
 
 /** 不可达的网络边界：记录任何下载请求的地址，并让请求失败。 */
-function offlineNetwork(): { fetch: SpeechModelFetch; requestedUrls: string[] } {
+function offlineNetwork(): { fetch: AssetPackFetch; requestedUrls: string[] } {
 	const requestedUrls: string[] = [];
 	return {
 		requestedUrls,
@@ -350,9 +350,9 @@ describe("SpeechModelManager", () => {
 			WINDOWS_ZIPFORMER_MODEL.files.reduce((total, file) => total + file.size, 0),
 		);
 		for (const file of WINDOWS_ZIPFORMER_MODEL.files) {
-			expect(file.url).toBe(
+			expect(file.urls).toEqual([
 				`https://huggingface.co/csukuangfj/${WINDOWS_ZIPFORMER_MODEL.id}/resolve/${UPSTREAM_REVISION}/${file.name}`,
-			);
+			]);
 			expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
 		}
 	});
