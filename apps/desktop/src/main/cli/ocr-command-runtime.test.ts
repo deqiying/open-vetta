@@ -2,8 +2,9 @@ import type * as Fs from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { OCR_RUNNER_CHANNELS, type OcrStartPayload } from "../../shared/ocr-runner-protocol.js";
+import type * as OcrCommand from "./ocr-command.js";
 
 const boundary = vi.hoisted(() => ({
 	stdout: [] as string[],
@@ -70,46 +71,54 @@ vi.mock("electron", async () => {
 	return { BrowserWindow, ipcMain, app: { isPackaged: false, getSystemLocale: () => "en-US" } };
 });
 
-it("points image and scanned-PDF OCR users to settings without breaking the agent's PDF read path", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "vetta-ocr-cli-"));
+let dir: string | undefined;
+let ocrCommand: typeof OcrCommand;
+
+beforeAll(async () => {
+	dir = await mkdtemp(join(tmpdir(), "vetta-ocr-cli-"));
 	vi.stubEnv("VETTA_HOME", dir);
-	try {
-		await writeFile(join(dir, "desktop-config.json"), JSON.stringify({ language: "en" }));
-		const { parseOcrCliCommand, runOcrCliCommand } = await import("./ocr-command.js");
-		const input = join(dir, "source.pdf");
-		const output = join(dir, "result.json");
-		const images = join(dir, "pages");
-		await writeFile(input, "PDF fixture input");
-		await writeFile(join(dir, "source.png"), "image input");
-		const run = (flag: string, path: string, ...flags: string[]) => {
-			const command = parseOcrCliCommand([flag, path, "--output", output, ...flags]);
-			if (!command) throw new Error("Expected an OCR command");
-			return runOcrCliCommand(command);
-		};
+	await writeFile(join(dir, "desktop-config.json"), JSON.stringify({ language: "en" }));
+	ocrCommand = await import("./ocr-command.js");
+});
 
-		await expect(run("--ocr-img", join(dir, "source.png"))).resolves.toBe(5);
-		expect(boundary.payloads).toEqual([]);
-		expect(JSON.parse(boundary.stdout[0])).toMatchObject({
-			ok: false,
-			error: {
-				code: "OCR_ENGINE_MISSING",
-				message: expect.stringContaining("Settings"),
-			},
-		});
-		await expect(run("--ocr-pdf", input)).resolves.toBe(5);
-		expect(JSON.parse(boundary.stdout[1])).toMatchObject({ ok: false, error: { code: "OCR_ENGINE_MISSING" } });
+afterAll(async () => {
+	vi.unstubAllEnvs();
+	if (dir) await rm(dir, { recursive: true, force: true });
+});
 
-		await expect(run("--ocr-pdf", input, "--render-scanned", images)).resolves.toBe(0);
-		expect(boundary.payloads.at(-1)).toMatchObject({ kind: "pdf", renderScanned: true, engineBaseUrl: null });
-		expect(JSON.parse(await readFile(output, "utf8"))).toMatchObject({
-			pages: [
-				{ source: "text-layer", text: "PDF fixture" },
-				{ source: "image", image: join(images, "page-2.png") },
-			],
-		});
-		await expect(readFile(join(images, "page-2.png"))).resolves.toEqual(Buffer.from([1, 2]));
-	} finally {
-		vi.unstubAllEnvs();
-		await rm(dir, { recursive: true, force: true });
-	}
+it("points image and scanned-PDF OCR users to settings without breaking the agent's PDF read path", async () => {
+	if (!dir) throw new Error("Expected an isolated OCR test directory");
+	const { parseOcrCliCommand, runOcrCliCommand } = ocrCommand;
+	const input = join(dir, "source.pdf");
+	const output = join(dir, "result.json");
+	const images = join(dir, "pages");
+	await writeFile(input, "PDF fixture input");
+	await writeFile(join(dir, "source.png"), "image input");
+	const run = (flag: string, path: string, ...flags: string[]) => {
+		const command = parseOcrCliCommand([flag, path, "--output", output, ...flags]);
+		if (!command) throw new Error("Expected an OCR command");
+		return runOcrCliCommand(command);
+	};
+
+	await expect(run("--ocr-img", join(dir, "source.png"))).resolves.toBe(5);
+	expect(boundary.payloads).toEqual([]);
+	expect(JSON.parse(boundary.stdout[0])).toMatchObject({
+		ok: false,
+		error: {
+			code: "OCR_ENGINE_MISSING",
+			message: expect.stringContaining("Settings"),
+		},
+	});
+	await expect(run("--ocr-pdf", input)).resolves.toBe(5);
+	expect(JSON.parse(boundary.stdout[1])).toMatchObject({ ok: false, error: { code: "OCR_ENGINE_MISSING" } });
+
+	await expect(run("--ocr-pdf", input, "--render-scanned", images)).resolves.toBe(0);
+	expect(boundary.payloads.at(-1)).toMatchObject({ kind: "pdf", renderScanned: true, engineBaseUrl: null });
+	expect(JSON.parse(await readFile(output, "utf8"))).toMatchObject({
+		pages: [
+			{ source: "text-layer", text: "PDF fixture" },
+			{ source: "image", image: join(images, "page-2.png") },
+		],
+	});
+	await expect(readFile(join(images, "page-2.png"))).resolves.toEqual(Buffer.from([1, 2]));
 });
