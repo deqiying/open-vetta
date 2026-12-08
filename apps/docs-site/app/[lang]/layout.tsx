@@ -1,6 +1,5 @@
 import { Analytics } from "@vercel/analytics/next";
-import { cn } from "@/lib/cn";
-import { displaySerif } from "@/lib/fonts";
+import "@/lib/fonts";
 import { docsI18n, isDocsLanguage, localeConfig } from "@/lib/i18n";
 import { buildRootMetadata } from "@/lib/seo/metadata";
 import type { Metadata } from "next";
@@ -21,11 +20,7 @@ export default async function RootLayout({ params, children }: { params: Promise
 	if (!isDocsLanguage(lang)) notFound();
 
 	return (
-		<html
-			lang={localeConfig[lang].htmlLang}
-			className={cn(displaySerif.variable, "scroll-smooth border-t-2 border-vetta-coral")}
-			suppressHydrationWarning
-		>
+		<html lang={localeConfig[lang].htmlLang} className="scroll-smooth border-t-2 border-vetta-coral" suppressHydrationWarning>
 			<body className="flex min-h-screen flex-col bg-fd-background text-fd-foreground">
 				{children}
 				<Analytics />

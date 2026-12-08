@@ -3,7 +3,7 @@
 @import "fumadocs-ui/css/preset.css";
 
 @theme inline {
-	--font-display: var(--font-vetta-serif), "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
+	--font-display: "Noto Serif SC Variable", "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
 	--color-vetta-paper: var(--vetta-paper);
 	--color-vetta-ink: var(--vetta-ink);
 	--color-vetta-coral: var(--vetta-coral);

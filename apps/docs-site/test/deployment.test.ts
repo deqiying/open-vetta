@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DISPLAY_SERIF_FONT_FAMILY } from "../lib/fonts";
 
 const appRoot = resolve(import.meta.dirname, "..");
 const repoRoot = resolve(appRoot, "../..");
@@ -48,5 +49,29 @@ describe("Vercel deployment contract", () => {
 		const sidebarOptions = layout.match(/\bsidebar\s*=\s*\{\{(.*?)\}\}/su)?.[1];
 
 		expect(sidebarOptions).toMatch(/\bprefetch\s*:\s*false\b/u);
+	});
+
+	it("self-hosts display fonts locally instead of fetching next/font/google at build time", () => {
+		// Fetching 100+ CJK woff2 slices from fonts.gstatic.com during uncached Turbopack
+		// builds causes transient CI/Vercel build failures.
+		const sourceDirs = ["app", "components", "lib"];
+		for (const dir of sourceDirs) {
+			const root = resolve(appRoot, dir);
+			const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) =>
+				/\.(?:ts|tsx|js|mjs)$/u.test(file),
+			);
+			for (const file of files) {
+				const contents = readFileSync(resolve(root, file), "utf8");
+				expect(contents, `${dir}/${file}`).not.toMatch(/from ["']next\/font\/google["']/u);
+			}
+		}
+
+		const fontsModule = readFileSync(resolve(appRoot, "lib/fonts.ts"), "utf8");
+		const rootLayout = readFileSync(resolve(appRoot, "app/[lang]/layout.tsx"), "utf8");
+		const globalCss = readFileSync(resolve(appRoot, "app/global.css"), "utf8");
+
+		expect(fontsModule).toContain('"@fontsource-variable/noto-serif-sc"');
+		expect(rootLayout).toMatch(/["']@\/lib\/fonts["']/u);
+		expect(globalCss).toContain(`"${DISPLAY_SERIF_FONT_FAMILY}"`);
 	});
 });
