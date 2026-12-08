@@ -10,5 +10,7 @@ export { MarkdownContent } from "./MarkdownContent";
 export type { RichContentLabels } from "./rich-labels";
 export type { StableMarkdownSplit } from "./stable-blocks";
 export { splitStableMarkdownBlocks } from "./stable-blocks";
+export type { RevealBoundInput, RevealStep } from "./streaming-reveal";
+export { boundRevealEnd, STREAMING_STALL_FLUSH_MS } from "./streaming-reveal";
 export { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "./thinking-definition";
 export type { OpenUrlHandler, UrlLinkMenuLabels } from "./UrlLinkBadge";

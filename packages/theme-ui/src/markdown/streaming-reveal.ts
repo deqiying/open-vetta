@@ -184,28 +184,25 @@ export interface RevealStep {
 	readonly held: boolean;
 }
 
-/** 规划下一次放出；没有可放的内容时返回 null。 */
-export function planReveal(input: RevealPlanInput): RevealStep | null {
-	const { text, revealed, final, stalled, heldMs } = input;
-	const backlog = text.length - revealed;
-	if (backlog <= 0) return null;
-	// 流已结束：剩下的一次放完。按速率再分几个 tick 只会让结尾拖成慢动作，用户看到的是「卡一下」。
-	if (final) return { end: text.length, held: false };
+export interface RevealBoundInput {
+	readonly text: string;
+	/** 已显示到的位置。 */
+	readonly revealed: number;
+	/** 按节奏本次想放到的位置；结果会对齐词边界、扣住未闭合的行内语法。 */
+	readonly end: number;
+	/** 尾部停顿太久（或文本已不再增长）：未写完的词也放出。 */
+	readonly stalled: boolean;
+	/** 当前扣留已经持续的毫秒数；超过上限就不再扣。 */
+	readonly heldMs: number;
+}
 
-	const rate = Math.max(MIN_RATE_PER_MS, input.ratePerMs);
-	const elapsed = Math.max(0, input.elapsedMs);
-	let budget: number;
-	if (backlog >= SNAP_BACKLOG_CHARS) {
-		budget = backlog;
-	} else {
-		budget = rate * elapsed * CATCH_UP_RATIO;
-		const maxLag = rate * MAX_LAG_MS;
-		if (backlog > maxLag) {
-			const catchUpFraction = Math.min(1, Math.max(elapsed, REVEAL_TICK_MS) / CATCH_UP_WINDOW_MS);
-			budget = Math.max(budget, (backlog - maxLag / 2) * catchUpFraction);
-		}
-	}
-	let end = snapToTokenBoundary(text, revealed + Math.max(1, Math.ceil(budget)));
+/**
+ * 把「按节奏想放到的位置」修正成可以安全上屏的位置：不切开词、尾部半个词先等、未闭合的行内语法先扣着，
+ * 闭合符已经到了就整体放出。节奏（放多少）由调用方决定，这里只管边界。没有可放的内容时返回 null。
+ */
+export function boundRevealEnd(input: RevealBoundInput): RevealStep | null {
+	const { text, revealed, stalled, heldMs } = input;
+	let end = snapToTokenBoundary(text, Math.max(revealed + 1, input.end));
 
 	// 尾部未写完的词先不显示：等它写完，或停顿太久。
 	if (!stalled && end === text.length && isWordChar(text[end - 1])) {
@@ -232,4 +229,28 @@ export function planReveal(input: RevealPlanInput): RevealStep | null {
 	}
 	if (end <= revealed) return held ? { end: revealed, held: true } : null;
 	return { end, held };
+}
+
+/** 规划下一次放出；没有可放的内容时返回 null。 */
+export function planReveal(input: RevealPlanInput): RevealStep | null {
+	const { text, revealed, final, stalled, heldMs } = input;
+	const backlog = text.length - revealed;
+	if (backlog <= 0) return null;
+	// 流已结束：剩下的一次放完。按速率再分几个 tick 只会让结尾拖成慢动作，用户看到的是「卡一下」。
+	if (final) return { end: text.length, held: false };
+
+	const rate = Math.max(MIN_RATE_PER_MS, input.ratePerMs);
+	const elapsed = Math.max(0, input.elapsedMs);
+	let budget: number;
+	if (backlog >= SNAP_BACKLOG_CHARS) {
+		budget = backlog;
+	} else {
+		budget = rate * elapsed * CATCH_UP_RATIO;
+		const maxLag = rate * MAX_LAG_MS;
+		if (backlog > maxLag) {
+			const catchUpFraction = Math.min(1, Math.max(elapsed, REVEAL_TICK_MS) / CATCH_UP_WINDOW_MS);
+			budget = Math.max(budget, (backlog - maxLag / 2) * catchUpFraction);
+		}
+	}
+	return boundRevealEnd({ text, revealed, end: revealed + Math.max(1, Math.ceil(budget)), stalled, heldMs });
 }
