@@ -698,6 +698,21 @@ export function AppearanceSettingsView({ model }: { model: AppearanceSettingsMod
 							<ProcessFontSizePopover model={model} />
 						</SettingRow>
 					</div>
+					<div
+						id={SETTINGS_SECTION["appearance-pause-animations"].id}
+						data-setting-section-id={SETTINGS_SECTION["appearance-pause-animations"].id}
+					>
+						<SettingRow
+							title={model.labels.sections.pauseAnimationsWhenUnfocused}
+							description={model.labels.pauseAnimationsWhenUnfocusedHint}
+						>
+							<Switch
+								aria-label={model.labels.sections.pauseAnimationsWhenUnfocused}
+								checked={model.pauseAnimationsWhenUnfocused}
+								onCheckedChange={model.actions.setPauseAnimationsWhenUnfocused}
+							/>
+						</SettingRow>
+					</div>
 					<div id={SETTINGS_SECTION["appearance-app-icon"].id} data-setting-section-id={SETTINGS_SECTION["appearance-app-icon"].id}>
 						<SettingRow title={model.labels.sections.appIcon} border={false}>
 							<AppIconPicker

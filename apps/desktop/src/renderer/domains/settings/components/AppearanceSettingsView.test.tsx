@@ -6,6 +6,13 @@
 import { act, fireEvent, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useChatBackground } from "@shared/hooks/useChatBackground";
+import { installInactiveWindowAnimationPause, PAUSED_ATTRIBUTE } from "@shared/lib/inactive-window-animations";
+import {
+	ANIMATION_PREFERENCES_STORAGE_KEY,
+	animationPreferencesAtom,
+	readStoredAnimationPreferences,
+	subscribeAnimationPreferences,
+} from "@shared/theme/animation-preferences";
 import { CHAT_BACKGROUND_STORAGE_KEY } from "@shared/theme/chat-background";
 import {
 	applyInitialFontSizePreferences,
@@ -57,6 +64,7 @@ function model(
 				setChatBackground: vi.fn(),
 				selectUiTheme: vi.fn(),
 				setOrnament: vi.fn(),
+				setPauseAnimationsWhenUnfocused: vi.fn(),
 				setProcessFontSize: vi.fn(),
 				setTexture: vi.fn(),
 				setUiFontSize: vi.fn(),
@@ -83,6 +91,7 @@ function model(
 			newSessionDecorHint: "newSessionDecorHint",
 			newSessionDecorTitle: "新会话页装饰",
 			ornamentHint: "ornamentHint",
+			pauseAnimationsWhenUnfocusedHint: "切到其他应用后暂停循环动画。",
 			processFontSizeFollow: "跟随界面",
 			processFontSizeHint: "单独调整思考过程与工具调用输出的文字大小。",
 			processFontSizeReset: "恢复过程字号默认",
@@ -94,6 +103,7 @@ function model(
 				language: "语言",
 				mode: "外观模式",
 				ornament: "装饰件",
+				pauseAnimationsWhenUnfocused: "失去焦点时暂停动画",
 				processFontSize: "执行过程文字大小",
 				texture: "纹理",
 				theme: "主题颜色",
@@ -117,6 +127,7 @@ function model(
 		modeOptions: [],
 		ornamentId: "none",
 		ornamentOptions: [{ active: true, hint: "ornamentNoneHint", id: "none", label: "无" }],
+		pauseAnimationsWhenUnfocused: false,
 		processFontSize: {
 			default: PROCESS_FONT_SIZE_DEFAULT,
 			effectiveSize: 12,
@@ -160,6 +171,20 @@ function AppearanceWithAppIcon() {
 				actions: { ...base.actions, setAppIcon: setIconId },
 				appIconOptions: base.appIconOptions.map((option) => ({ ...option, active: option.id === iconId })),
 			}}
+		/>
+	);
+}
+
+function AppearanceWithAnimationPreferences() {
+	const [preferences, updatePreferences] = useAtom(animationPreferencesAtom);
+	return (
+		<AppearanceSettingsView
+			model={model({
+				actions: {
+					setPauseAnimationsWhenUnfocused: (value) => updatePreferences({ pauseWhenUnfocused: value }),
+				},
+				pauseAnimationsWhenUnfocused: preferences.pauseWhenUnfocused,
+			})}
 		/>
 	);
 }
@@ -506,6 +531,71 @@ describe("AppearanceSettingsView 的字体大小区域", () => {
 		} finally {
 			localStorage.removeItem(FONT_SIZE_STORAGE_KEY);
 			applyInitialFontSizePreferences();
+		}
+	});
+});
+
+describe("AppearanceSettingsView 的动画区域", () => {
+	it("默认切到别的应用后运行中的动画继续转；打开「失去焦点时暂停动画」后立即停下，重开后仍生效，关掉又恢复", async () => {
+		const user = userEvent.setup();
+		localStorage.removeItem(ANIMATION_PREFERENCES_STORAGE_KEY);
+		// 窗口还看得见，只是用户切到了别的应用。
+		vi.spyOn(document, "hasFocus").mockReturnValue(false);
+		const spinner = document.createElement("span");
+		document.body.appendChild(spinner);
+		Object.defineProperty(document, "getAnimations", {
+			configurable: true,
+			value: () => [
+				{
+					animationName: "spin",
+					playState: "running",
+					effect: { getComputedTiming: () => ({ iterations: Number.POSITIVE_INFINITY }), target: spinner },
+					pause: vi.fn(),
+					play: vi.fn(),
+				},
+			],
+		});
+		// 与 main.tsx 相同的装配：启动时读偏好，设置切换时跟着改。
+		const pause = installInactiveWindowAnimationPause({
+			pauseWhenUnfocused: readStoredAnimationPreferences().pauseWhenUnfocused,
+		});
+		const unsubscribe = subscribeAnimationPreferences((preferences) =>
+			pause.setPauseWhenUnfocused(preferences.pauseWhenUnfocused),
+		);
+		try {
+			window.dispatchEvent(new Event("blur"));
+			expect(spinner.hasAttribute(PAUSED_ATTRIBUTE)).toBe(false);
+
+			const view = render(
+				<Provider store={createStore()}>
+					<AppearanceWithAnimationPreferences />
+				</Provider>,
+			);
+			const toggle = view.getByRole("switch", { name: "失去焦点时暂停动画" });
+			expect(toggle.getAttribute("aria-checked")).toBe("false");
+			await user.click(toggle);
+			expect(toggle.getAttribute("aria-checked")).toBe("true");
+			expect(spinner.hasAttribute(PAUSED_ATTRIBUTE)).toBe(true);
+			view.unmount();
+
+			// 重开设置（新 store）：开关从持久化里恢复。
+			const reopened = render(
+				<Provider store={createStore()}>
+					<AppearanceWithAnimationPreferences />
+				</Provider>,
+			);
+			const reopenedToggle = reopened.getByRole("switch", { name: "失去焦点时暂停动画" });
+			expect(reopenedToggle.getAttribute("aria-checked")).toBe("true");
+			await user.click(reopenedToggle);
+			expect(spinner.hasAttribute(PAUSED_ATTRIBUTE)).toBe(false);
+			reopened.unmount();
+		} finally {
+			unsubscribe();
+			pause.dispose();
+			spinner.remove();
+			Reflect.deleteProperty(document, "getAnimations");
+			localStorage.removeItem(ANIMATION_PREFERENCES_STORAGE_KEY);
+			vi.restoreAllMocks();
 		}
 	});
 });

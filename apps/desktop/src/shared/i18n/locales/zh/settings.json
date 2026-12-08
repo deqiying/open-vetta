@@ -1505,6 +1505,8 @@
   "processFontSizeSliderLabel": "执行过程文字大小",
   "processFontSizeThinkingPreview": "思考：先核对配置结构，再检查工具输出…",
   "processFontSizeToolPreview": "$ bun run check:quick — 3 files checked",
+  "section_appearance-pause-animations": "失去焦点时暂停动画",
+  "pauseAnimationsWhenUnfocusedHint": "切到其他应用后，暂停加载、运行中这类循环动画，适合低性能设备。窗口最小化或隐藏到托盘时总会暂停。",
   "section_models-default": "默认模型",
   "defaultModelSection": {
     "description": "新会话、定时任务等没有指定模型时使用的模型。",

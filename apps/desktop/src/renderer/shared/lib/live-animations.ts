@@ -10,7 +10,8 @@
  * 文档时间线原点：所有指示器同拍，整页每秒最多因此多出 10 帧，主线程零开销。
  *
  * 元素只需带登记表里的类名（theme-ui 组件保持纯声明），由本模块用 MutationObserver 挂上动画、
- * 卸载时取消。失焦暂停沿用 inactive-window-animations：脚本动画它会直接 pause()/play()。
+ * 卸载时取消。后台暂停（窗口看不见，或用户开启了失去焦点时暂停）沿用 inactive-window-animations：
+ * 脚本动画它会直接 pause()/play()。
  */
 
 const PERIOD_MS = 1600;

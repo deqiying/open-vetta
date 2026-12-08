@@ -1505,6 +1505,8 @@
   "processFontSizeSliderLabel": "Process text size",
   "processFontSizeThinkingPreview": "Thinking: Checking config schema and tool output…",
   "processFontSizeToolPreview": "$ bun run check:quick — 3 files checked",
+  "section_appearance-pause-animations": "Pause Animations When Unfocused",
+  "pauseAnimationsWhenUnfocusedHint": "Pause looping animations such as loading and running indicators when you switch to another app. Useful on low-end devices. Animations always pause when the window is minimized or hidden to the tray.",
   "section_models-default": "Default model",
   "defaultModelSection": {
     "description": "Used by new chats and scheduled tasks when no model is chosen.",

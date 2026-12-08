@@ -1,8 +1,13 @@
 /**
- * 窗口不在前台（失焦，或整页不可见）时，暂停页面里所有「无限循环」的动画，回到前台再恢复。
+ * 窗口看不见时，暂停页面里所有「无限循环」的动画，重新可见时恢复。
  *
- * macOS 主窗口带毛玻璃，页面每出一帧系统都要整窗重新合成；一个 4px 的脉冲点放着不管，
- * 就能让没人看的窗口长期占几成 GPU。无限动画只表达「还在进行」，窗口不在前台时停掉
+ * 「看不见」以 `document.visibilityState === "hidden"` 为准：最小化、隐藏到托盘，以及被其它窗口
+ * 完全盖住（Chromium 自带的窗口遮挡检测）都会变成 hidden，不需要自己判断遮挡。只是失去焦点、
+ * 仍然看得见的窗口默认照常动，运行中的转圈等指示不会停住；低性能设备可以在外观设置里
+ * 打开「失去焦点时暂停动画」（`pauseWhenUnfocused`），切到别的应用就停。
+ *
+ * 为什么要暂停：macOS 主窗口带毛玻璃，页面每出一帧系统都要整窗重新合成；一个 4px 的
+ * 脉冲点放着不管，就能让没人看的窗口长期占几成 GPU。无限动画只表达「还在进行」，停掉
  * 不丢信息——文字、进度这类真实内容不走动画，照常更新。
  *
  * 只动 iterations 为 Infinity 的动画：入场/退场这类有限动画一旦被暂停，元素会卡在
@@ -25,8 +30,21 @@ export const PAUSED_ATTRIBUTE = "data-inactive-paused";
 /** 失焦期间新挂载的无限动画靠定期补扫兜住；间隔只影响「多久后停下」，不影响正确性。 */
 const RESCAN_INTERVAL_MS = 2000;
 
-function isWindowActive(): boolean {
-	return document.visibilityState === "visible" && document.hasFocus();
+function isWindowActive(pauseWhenUnfocused: boolean): boolean {
+	if (document.visibilityState !== "visible") return false;
+	return !pauseWhenUnfocused || document.hasFocus();
+}
+
+export interface InactiveWindowAnimationPauseOptions {
+	/** 失去焦点（仍可见）时也暂停；默认只在窗口看不见时暂停。 */
+	readonly pauseWhenUnfocused?: boolean;
+}
+
+export interface InactiveWindowAnimationPause {
+	/** 切换「失去焦点时暂停」，立即按当前窗口状态生效。 */
+	setPauseWhenUnfocused(value: boolean): void;
+	/** 卸载：恢复被本模块暂停的动画。 */
+	dispose(): void;
 }
 
 function isInfinite(animation: Animation): boolean {
@@ -43,8 +61,11 @@ function isCssAnimation(animation: Animation): boolean {
 	return typeof (animation as CSSAnimation).animationName === "string";
 }
 
-/** 安装后立即按当前状态生效；返回卸载函数（恢复被本模块暂停的动画）。 */
-export function installInactiveWindowAnimationPause(): () => void {
+/** 安装后立即按当前状态生效。 */
+export function installInactiveWindowAnimationPause(
+	options: InactiveWindowAnimationPauseOptions = {},
+): InactiveWindowAnimationPause {
+	let pauseWhenUnfocused = options.pauseWhenUnfocused ?? false;
 	// 只恢复自己停掉的：别处主动暂停的动画不该被这里放出来。
 	const markedElements = new Set<Element>();
 	const pausedScriptAnimations = new Set<Animation>();
@@ -76,7 +97,7 @@ export function installInactiveWindowAnimationPause(): () => void {
 	};
 
 	const sync = () => {
-		const active = isWindowActive();
+		const active = isWindowActive(pauseWhenUnfocused);
 		document.documentElement.setAttribute(ROOT_ATTRIBUTE, String(active));
 		if (active) {
 			if (rescanTimer !== null) {
@@ -97,12 +118,21 @@ export function installInactiveWindowAnimationPause(): () => void {
 	document.addEventListener("visibilitychange", sync);
 	sync();
 
-	return () => {
+	const dispose = () => {
 		window.removeEventListener("focus", sync);
 		window.removeEventListener("blur", sync);
 		document.removeEventListener("visibilitychange", sync);
 		if (rescanTimer !== null) window.clearInterval(rescanTimer);
 		resumeAnimations();
 		document.documentElement.removeAttribute(ROOT_ATTRIBUTE);
+	};
+
+	return {
+		setPauseWhenUnfocused(value) {
+			if (value === pauseWhenUnfocused) return;
+			pauseWhenUnfocused = value;
+			sync();
+		},
+		dispose,
 	};
 }
