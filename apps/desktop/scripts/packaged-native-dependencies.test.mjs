@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveMainBundleExternals, resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
+import {
+	createStagedDependencyFilter,
+	resolveMainBundleExternals,
+	resolvePackagedNativeDependencies,
+	resolvePrebuildDirNames,
+} from "./packaged-native-dependencies.mjs";
 
 test("stages sherpa only for Windows targets", () => {
 	const windows = resolvePackagedNativeDependencies(new Set(["win32"]));
@@ -67,6 +72,33 @@ test("keeps ws in every artifact and koffi only on Windows", () => {
 	for (const platform of ["darwin", "linux"]) {
 		assert.ok(!resolvePackagedNativeDependencies(new Set([platform])).required.includes("koffi"));
 	}
+});
+
+test("stages only the target platform's koffi prebuild", () => {
+	const keep = createStagedDependencyFilter("koffi", ["win32-x64"]);
+	assert.ok(keep("index.js"));
+	assert.ok(keep("package.json"));
+	assert.ok(keep("build/koffi/win32_x64"));
+	assert.ok(keep("build/koffi/win32_x64/koffi.node"));
+	for (const foreign of ["win32_arm64", "win32_ia32", "linux_x64", "darwin_arm64", "freebsd_x64"]) {
+		assert.ok(!keep(`build/koffi/${foreign}`), `win32-x64 产物带上了 ${foreign}`);
+	}
+
+	const arm64 = createStagedDependencyFilter("koffi", ["win32-arm64"]);
+	assert.ok(arm64("build/koffi/win32_arm64/koffi.node"));
+	assert.ok(!arm64("build/koffi/win32_x64/koffi.node"));
+});
+
+test("keeps the musl fallback next to a Linux prebuild", () => {
+	assert.deepEqual([...resolvePrebuildDirNames(["linux-x64"])], ["linux_x64", "musl_x64"]);
+	assert.deepEqual([...resolvePrebuildDirNames(["darwin-arm64", "darwin-x64"])], ["darwin_arm64", "darwin_x64"]);
+	assert.throws(() => resolvePrebuildDirNames(["win32"]), /invalid target platform tag/);
+});
+
+test("copies packages without a prebuild directory unchanged", () => {
+	const keep = createStagedDependencyFilter("ws", ["win32-x64"]);
+	assert.ok(keep("build/koffi/linux_x64/koffi.node"));
+	assert.ok(keep("lib/websocket.js"));
 });
 
 test("keeps platform-specific packages external regardless of build target", () => {

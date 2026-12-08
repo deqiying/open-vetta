@@ -131,6 +131,36 @@ test("rejects Sherpa in packages that must not carry speech input", (t) => {
 	assert.deepEqual(findPackagedResourceViolations({ resourcesDir: clean.resourcesDir, speechNativeExpected: false }), []);
 });
 
+test("rejects koffi prebuilds for platforms other than the packaged one", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "koffi", "build", "koffi");
+	mkdirSync(join(prebuilds, "win32_x64"), { recursive: true });
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false, platformTag: "win32-x64" }),
+		[],
+	);
+
+	mkdirSync(join(prebuilds, "linux_x64"));
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false, platformTag: "win32-x64" }),
+		["win32-x64 package must not contain node_modules/koffi/build/koffi/linux_x64"],
+	);
+});
+
+test("afterPack rejects a Windows package that still carries every koffi prebuild", (t) => {
+	const { appOutDir, cwd, resourcesDir } = packagedApp(t, { sherpaInAsar: true, sherpaUnpacked: true });
+	const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "koffi", "build", "koffi");
+	for (const triplet of ["win32_x64", "win32_arm64", "darwin_arm64"]) mkdirSync(join(prebuilds, triplet), { recursive: true });
+	const context = { appOutDir, electronPlatformName: "win32", arch: X64, packager: { appInfo: { productFilename: "Vetta" } } };
+	assert.throws(
+		() => verifyPackagedResourcesForContext(context, { env: {}, cwd }),
+		(error) =>
+			error.message.includes("node_modules/koffi/build/koffi/win32_arm64") &&
+			error.message.includes("node_modules/koffi/build/koffi/darwin_arm64") &&
+			!error.message.includes("koffi/build/koffi/win32_x64"),
+	);
+});
+
 test("reports a missing app.asar instead of passing an empty layout", (t) => {
 	const { resourcesDir } = packagedApp(t, { asar: false });
 	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false }), [

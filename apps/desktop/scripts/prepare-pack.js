@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { resolveBuildResourceFilters } from "./build-resource-filters.mjs";
 import { validateDesktopBuildEnvironment } from "./desktop-build-environment.mjs";
 import { DESKTOP_BUILD_OUTPUTS, VETTA_PLUGIN_FILE_ASSOCIATION } from "./desktop-packaging-layout.mjs";
@@ -10,7 +10,7 @@ import { LINUX_PACKAGE_METADATA, LINUX_RELEASE_TARGETS } from "./linux-packaging
 import { loadBuildEnv } from "./load-build-env.mjs";
 import { resolveInstalledPackageRoot } from "./installed-package-root.mjs";
 import { resolveMacPackagingConfig } from "./mac-packaging-contract.mjs";
-import { resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
+import { createStagedDependencyFilter, resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
 import { assertDefaultPackageExtraResources } from "./packaged-resource-contract.mjs";
 import { resolveReleaseInfo } from "./resolve-release-info.mjs";
 import {
@@ -203,8 +203,16 @@ const optionalExternalDeps = packagedNativeDependencies.optional;
 // tree (e.g. uiohook-napi → node-gyp-build). Transitive deps are nested under the owner's node_modules so
 // both the collector and runtime require() resolve them; the asarUnpack glob
 // `node_modules/<dep>/**/*` then unpacks them alongside the native module.
+// 复制时按目标平台裁掉包内用不到的文件（见 createStagedDependencyFilter）。
 function stageDepTree(dep, sourceDir, destDir, seen = new Set()) {
-	cpSync(sourceDir, destDir, { recursive: true });
+	const keep = createStagedDependencyFilter(dep, resolvePlatformTagsFromEnv());
+	cpSync(sourceDir, destDir, {
+		recursive: true,
+		filter: (source) => {
+			const relativePath = relative(sourceDir, source).split(sep).join("/");
+			return relativePath === "" || keep(relativePath);
+		},
+	});
 	const pkg = JSON.parse(readFileSync(join(sourceDir, "package.json"), "utf8"));
 	for (const transDep of Object.keys(pkg.dependencies ?? {})) {
 		const key = `${dep}>${transDep}`;

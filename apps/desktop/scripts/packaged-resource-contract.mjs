@@ -10,7 +10,11 @@
  */
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { SPEECH_INPUT_NATIVE_DEPENDENCIES } from "./packaged-native-dependencies.mjs";
+import {
+	listPrebuildDirectories,
+	resolvePrebuildDirNames,
+	SPEECH_INPUT_NATIVE_DEPENDENCIES,
+} from "./packaged-native-dependencies.mjs";
 
 /** 默认包中不得出现的 Resources 顶层目录：语音模型数据与 Node/Python vendor。 */
 export const DEFAULT_PACKAGE_FORBIDDEN_RESOURCE_DIRS = Object.freeze(["speech-models", "vendor"]);
@@ -87,11 +91,28 @@ function containsNativeCode(directory) {
 	return false;
 }
 
+/** 带多平台预编译目录的依赖只能保留本次产物平台的那一份。 */
+function findForeignPrebuilds(resourcesDir, platformTag) {
+	const kept = resolvePrebuildDirNames([platformTag]);
+	const violations = [];
+	for (const { name, prebuildDir } of listPrebuildDirectories()) {
+		const directory = join(resourcesDir, "app.asar.unpacked", "node_modules", ...name.split("/"), ...prebuildDir.split("/"));
+		if (!existsSync(directory)) continue;
+		for (const entry of readdirSync(directory, { withFileTypes: true })) {
+			if (entry.isDirectory() && !kept.has(entry.name)) {
+				violations.push(`${platformTag} package must not contain node_modules/${name}/${prebuildDir}/${entry.name}`);
+			}
+		}
+	}
+	return violations;
+}
+
 /**
  * 检查已打包产物的 Resources 目录。`speechNativeExpected` 由调用方按
  * VETTA_SPEECH_INPUT_ENABLED 与本次产物平台计算：只有启用语音的 win32-x64 为 true。
+ * 传入 `platformTag` 时同时检查原生依赖没有混入其他平台的预编译二进制。
  */
-export function findPackagedResourceViolations({ resourcesDir, speechNativeExpected }) {
+export function findPackagedResourceViolations({ resourcesDir, speechNativeExpected, platformTag }) {
 	const violations = [];
 	for (const directory of DEFAULT_PACKAGE_FORBIDDEN_RESOURCE_DIRS) {
 		if (existsSync(join(resourcesDir, directory))) {
@@ -119,6 +140,7 @@ export function findPackagedResourceViolations({ resourcesDir, speechNativeExpec
 			violations.push(`package without Windows x64 speech input must not contain ${modulePath}`);
 		}
 	}
+	if (platformTag) violations.push(...findForeignPrebuilds(resourcesDir, platformTag));
 	return violations;
 }
 

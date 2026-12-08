@@ -28,7 +28,7 @@ export function verifyPackagedResourcesForContext(context, { env = process.env, 
 		electronPlatformName: context.electronPlatformName,
 		productFilename: context.packager?.appInfo?.productFilename,
 	});
-	const violations = findPackagedResourceViolations({ resourcesDir, speechNativeExpected });
+	const violations = findPackagedResourceViolations({ resourcesDir, speechNativeExpected, platformTag });
 	if (violations.length > 0) {
 		throw new Error(
 			`[after-pack] ${platformTag} package violates the default resource contract:\n- ${violations.join("\n- ")}`,

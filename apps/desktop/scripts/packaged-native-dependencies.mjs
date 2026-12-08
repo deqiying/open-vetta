@@ -22,7 +22,8 @@ const DEFINITIONS = [
 	{ name: "ws", platforms: "all", unpack: false },
 	// Windows 远程输入注入通过 koffi 调用 user32.dll：原生模块（dlopen），必须 unpack。
 	// 只有 win32 产物会走到这条路径（createRequire 懒加载）。
-	{ name: "koffi", platforms: ["win32"], unpack: true },
+	// npm 包自带 18 个平台的预编译 koffi.node（约 25 MB），只留本次目标平台那一份。
+	{ name: "koffi", platforms: ["win32"], unpack: true, prebuildDir: "build/koffi" },
 	// 底部面板终端的 PTY。`@lydell/node-pty` 本身是纯 JS 壳，真正的 pty.node 在按
 	// 平台+架构拆分的包里，而 prepare-pack 的 stageDepTree 只走 `dependencies`、
 	// 不走 `optionalDependencies`——所以每个平台包都必须在这里显式声明，否则打出来的
@@ -67,6 +68,46 @@ export function resolvePackagedNativeDependencies(platformFamilies, { speechInpu
 			.filter((definition) => definition.unpack)
 			.map((definition) => `node_modules/${definition.name}/**/*`),
 	};
+}
+
+/**
+ * koffi 的预编译目录名
+ * `musl_<arch>`，两者都要保留。
+ */
+export function resolvePrebuildDirNames(platformTags) {
+	const names = new Set();
+	for (const tag of platformTags) {
+		const separator = tag.indexOf("-");
+		if (separator <= 0) throw new Error(`invalid target platform tag: ${tag}`);
+		const platform = tag.slice(0, separator);
+		const arch = tag.slice(separator + 1);
+		names.add(`${platform}_${arch}`);
+		if (platform === "linux") names.add(`musl_${arch}`);
+	}
+	return names;
+}
+
+/**
+ * 返回复制某个依赖进 staging 时的文件过滤器，参数是相对包根目录、以 `/` 分隔的路径。
+ * 目录返回 false 时整棵子树都不复制。过滤只按目标平台决定，不看构建主机。
+ */
+export function createStagedDependencyFilter(dependencyName, platformTags) {
+	const definition = DEFINITIONS.find((candidate) => candidate.name === dependencyName);
+	const prebuildDir = definition?.prebuildDir;
+	const keptPrebuilds = resolvePrebuildDirNames(platformTags);
+	return (relativePath) => {
+		if (!prebuildDir || !relativePath.startsWith(`${prebuildDir}/`)) return true;
+		const prebuildName = relativePath.slice(prebuildDir.length + 1).split("/")[0];
+		return keptPrebuilds.has(prebuildName);
+	};
+}
+
+/** 已打包产物中每个带预编译目录的依赖：after-pack 用它确认没有混入其他平台的二进制。 */
+export function listPrebuildDirectories() {
+	return DEFINITIONS.filter((definition) => definition.prebuildDir).map(({ name, prebuildDir }) => ({
+		name,
+		prebuildDir,
+	}));
 }
 
 /**
