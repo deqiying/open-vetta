@@ -5,15 +5,24 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { isMac } from "@shared/lib/platform";
 import { pathBasename } from "@shared/lib/utils";
 import { fontSizePreferencesAtom, resolveTerminalFontSize } from "@shared/store/atoms";
+import { ContextMenuView } from "@vetta-org/theme-ui/shared";
 import { useAtom, useAtomValue } from "jotai";
-import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TerminalEventEnvelope } from "../../../../shared/terminal-ipc";
 import { bottomPanelFocusRequestAtom } from "../registry/instance-atoms";
 import { useBottomPanelInstance } from "../registry/instance-context";
 import { detectWebgl2Support, selectTerminalRenderer } from "./select-terminal-renderer";
+import {
+	buildTerminalContextMenuItems,
+	copyTerminalSelection,
+	createTerminalKeyEventHandler,
+	pasteToTerminal,
+} from "./terminal-clipboard";
 import { claimTerminalLaunch, readTerminalLaunchPayload } from "./terminal-launch";
 import { buildTerminalTheme, createDocumentCssVariableReader } from "./terminal-theme";
 
@@ -42,6 +51,11 @@ export function TerminalSurface(): JSX.Element {
 	const [status, setStatus] = useState<Status>("starting");
 	const [message, setMessage] = useState<string | null>(null);
 	const [degradedNoResize, setDegradedNoResize] = useState(false);
+	const [contextMenu, setContextMenu] = useState<{
+		readonly x: number;
+		readonly y: number;
+		readonly hasSelection: boolean;
+	} | null>(null);
 
 	const { tabId, active } = handle;
 	// 插件替用户开的终端带着要敲的命令和子目录；普通终端没有载荷，落在会话 cwd。
@@ -55,8 +69,11 @@ export function TerminalSurface(): JSX.Element {
 	launchRef.current = launch;
 	const activeRef = useRef(active);
 	activeRef.current = active;
+	const statusRef = useRef<Status>(status);
+	statusRef.current = status;
 	/** 由建终端的 effect 填上；折叠期间跳过的尺寸变化靠它在展开后补一次。 */
 	const refitRef = useRef<(() => void) | null>(null);
+	const scheduleSnapshotRef = useRef<(() => void) | null>(null);
 	const terminalRef = useRef<Terminal | null>(null);
 	const { uiFontSize } = useAtomValue(fontSizePreferencesAtom);
 	const terminalFontSize = resolveTerminalFontSize(uiFontSize);
@@ -92,6 +109,12 @@ export function TerminalSurface(): JSX.Element {
 		// 不开 unicode11 的话 CJK 宽度按 1 算，中文一多光标位置就全错。
 		terminal.unicode.activeVersion = "11";
 		terminal.open(container);
+		terminal.attachCustomKeyEventHandler(
+			createTerminalKeyEventHandler(terminal, {
+				isMac,
+				canPaste: () => statusRef.current === "running",
+			}),
+		);
 		terminalRef.current = terminal;
 		cleanups.push(() => {
 			if (terminalRef.current === terminal) terminalRef.current = null;
@@ -140,6 +163,10 @@ export function TerminalSurface(): JSX.Element {
 			if (snapshotTimer !== undefined) window.clearTimeout(snapshotTimer);
 			snapshotTimer = window.setTimeout(flushSnapshot, SNAPSHOT_DEBOUNCE_MS);
 		};
+		scheduleSnapshotRef.current = scheduleSnapshot;
+		cleanups.push(() => {
+			if (scheduleSnapshotRef.current === scheduleSnapshot) scheduleSnapshotRef.current = null;
+		});
 		// 卸载与页面关闭都要补一次：防抖窗口内卸载会把最后一段输出丢掉。
 		window.addEventListener("beforeunload", flushSnapshot);
 		cleanups.push(() => {
@@ -166,6 +193,7 @@ export function TerminalSurface(): JSX.Element {
 				if (result.replayTruncated) terminal.writeln(t("bottomPanel.terminal.replayTruncated"));
 				if (result.replay) terminal.write(result.replay);
 				if (result.degraded?.noResize) setDegradedNoResize(true);
+				statusRef.current = "running";
 				setStatus("running");
 
 				cleanups.push(
@@ -182,6 +210,7 @@ export function TerminalSurface(): JSX.Element {
 							return;
 						}
 						if (event.kind === "exit") {
+							statusRef.current = "exited";
 							setStatus("exited");
 							handleRef.current.setMeta({ status: "idle" });
 							handleRef.current.setCloseGuard(null);
@@ -218,6 +247,7 @@ export function TerminalSurface(): JSX.Element {
 				});
 			} catch (error) {
 				if (disposed) return;
+				statusRef.current = "unavailable";
 				setStatus("unavailable");
 				setMessage(error instanceof Error ? error.message : String(error));
 			}
@@ -273,11 +303,100 @@ export function TerminalSurface(): JSX.Element {
 		setFocusRequest(null);
 	}, [focusRequest, tabId, active, setFocusRequest]);
 
+	// 折叠或切到其他标签时收起右键菜单，避免菜单悬空留在屏幕上。
+	useEffect(() => {
+		if (!active) setContextMenu(null);
+	}, [active]);
+
+	const handleContextMenu = useCallback((event: MouseEvent<HTMLDivElement>) => {
+		event.preventDefault();
+		const terminal = terminalRef.current;
+		if (!terminal) return;
+		setContextMenu({
+			x: event.clientX,
+			y: event.clientY,
+			hasSelection: terminal.hasSelection(),
+		});
+	}, []);
+
+	const handleContextMenuClose = useCallback(() => {
+		setContextMenu(null);
+		// ContextMenuView 屏蔽了关闭时的自动聚焦；按 Esc 关闭后焦点会落到 body，
+		// 把它还给终端免得多点一次，但用户点击外部输入框时不抢焦点。
+		requestAnimationFrame(() => {
+			if (activeRef.current && document.activeElement === document.body) {
+				terminalRef.current?.focus();
+			}
+		});
+	}, []);
+
+	const contextMenuItems = useMemo(
+		() =>
+			contextMenu
+				? buildTerminalContextMenuItems({
+						hasSelection: contextMenu.hasSelection,
+						canPaste: status === "running",
+						labels: {
+							copy: t("bottomPanel.terminal.contextMenu.copy"),
+							paste: t("bottomPanel.terminal.contextMenu.paste"),
+							selectAll: t("bottomPanel.terminal.contextMenu.selectAll"),
+							clear: t("bottomPanel.terminal.contextMenu.clear"),
+						},
+						onCopy: () => {
+							setContextMenu(null);
+							const terminal = terminalRef.current;
+							if (!terminal) return;
+							void copyTerminalSelection(terminal);
+							terminal.focus();
+						},
+						onPaste: () => {
+							setContextMenu(null);
+							const terminal = terminalRef.current;
+							if (!terminal || statusRef.current !== "running") return;
+							terminal.focus();
+							void pasteToTerminal(terminal);
+						},
+						onSelectAll: () => {
+							setContextMenu(null);
+							const terminal = terminalRef.current;
+							if (!terminal) return;
+							terminal.selectAll();
+							terminal.focus();
+						},
+						onClear: () => {
+							setContextMenu(null);
+							const terminal = terminalRef.current;
+							if (!terminal) return;
+							terminal.clear();
+							scheduleSnapshotRef.current?.();
+							terminal.focus();
+						},
+					})
+				: [],
+		[contextMenu, status, t],
+	);
+
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
 			{/* 内边距放在终端容器自己身上，而不是外面包一层留白：xterm 按容器尺寸算行列，
 			    外边距会让面板底色在终端四周露出一圈，看着像终端没铺满。 */}
-			<div ref={containerRef} className="min-h-0 flex-1 px-2 py-1.5" data-terminal-surface={tabId} />
+			<div
+				ref={containerRef}
+				className="min-h-0 flex-1 px-2 py-1.5"
+				data-terminal-surface={tabId}
+				onContextMenu={handleContextMenu}
+			/>
+			{contextMenu
+				? createPortal(
+						<ContextMenuView
+							items={contextMenuItems}
+							onClose={handleContextMenuClose}
+							x={contextMenu.x}
+							y={contextMenu.y}
+						/>,
+						document.body,
+					)
+				: null}
 			{status === "unavailable" ? (
 				<p className="px-3 pb-2 text-[12px] text-destructive">
 					{message ?? t("bottomPanel.terminal.unavailable")}

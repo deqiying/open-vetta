@@ -427,6 +427,12 @@
 			"unavailable": "当前环境无法启动终端",
 			"noResize": "此主机未安装 helper，终端尺寸固定，无法随窗口自适应。",
 			"replayTruncated": "[较早的输出已省略]",
+			"contextMenu": {
+				"copy": "复制",
+				"paste": "粘贴",
+				"selectAll": "全选",
+				"clear": "清屏"
+			},
 			"closeConfirm": {
 				"title": "关闭终端？",
 				"message": "「{{process}}」还在运行，关闭终端会结束它。",
