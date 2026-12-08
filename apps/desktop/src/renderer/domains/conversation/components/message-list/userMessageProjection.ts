@@ -41,8 +41,12 @@ export interface UserMessageProjection {
 
 export function projectUserMessage(message: ConversationUserMessageViewModel): UserMessageProjection {
 	const authoredText = userAuthoredText(message.text);
-	const parsedUser = parseUserPrefixes(authoredText);
-	const { segments: parsedSegments, legacyRef } = parseInputSegments(authoredText);
+	const knownAttachmentPaths = message.attachments?.map((attachment) => attachment.path);
+	const parsedUser = parseUserPrefixes(authoredText, knownAttachmentPaths);
+	const { segments: parsedSegments, legacyRef } = parseInputSegments(
+		authoredText,
+		knownAttachmentPaths?.length ? { knownAttachmentPaths } : undefined,
+	);
 	// Newly sent messages carry the exact editor snapshot. Historical messages do
 	// not, so they retain the text parser as a backwards-compatible fallback.
 	const segments = message.inputSegments

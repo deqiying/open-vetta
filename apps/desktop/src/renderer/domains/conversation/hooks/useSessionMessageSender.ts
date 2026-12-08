@@ -13,7 +13,13 @@ import {
 	recordInputContextUsed,
 } from "@shared/lib/app-monitor-events";
 import { loadBrowserCaptureImages } from "@shared/lib/browser-capture-input";
-import { deriveAttachments, deriveSkillNames, prepareInputPrompt, toTokenPath } from "@shared/lib/input-tokens";
+import {
+	deriveAttachments,
+	deriveSkillNames,
+	pathTokenText,
+	prepareInputPrompt,
+	toTokenPath,
+} from "@shared/lib/input-tokens";
 import { perfSendComplete, perfSendMark } from "@shared/lib/perf-send";
 import {
 	activeInputActionIdsAtom,
@@ -516,7 +522,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 				try {
 					// The batch resume contract accepts text only, so captures cannot be resumed safely.
 					const legacyText = attachments.length
-						? `${attachments.map((attachment) => `@${attachment.path}`).join("\n")}\n${text}`
+						? `${attachments.map((attachment) => pathTokenText(attachment.path)).join("\n")}\n${text}`
 						: text;
 					await window.vetta.batchTasks.resumeTaskWithText(pausedBatch.projectId, pausedBatch.taskId, legacyText);
 					// The resumed Turn appends this text under its own message id; the bubble

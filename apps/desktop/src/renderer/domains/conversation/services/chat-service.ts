@@ -3,7 +3,7 @@ import {
 	createConversationAgentMessage,
 	createConversationUserMessage,
 } from "@shared/conversation";
-import { isAttachmentPath, isImagePath } from "@shared/lib/input-tokens";
+import { isAttachmentPath, isImagePath, parseLegacyUserPrefixes } from "@shared/lib/input-tokens";
 import { pathBasename } from "@shared/lib/utils";
 import type {
 	AskUserQuestionResolution,
@@ -120,38 +120,27 @@ export const isUserImageFile = isImagePath;
 
 /**
  * Parse prefixes from user message text: /skill:<name> and @<path> lines (legacy /scene: prefixes read as skills).
- * Each @ line must end with a literal newline AND look like an absolute attachment path;
- * hand-typed "@something" / "@rel/path" is kept in the body (not a file badge).
+ * 复用 input-tokens 的单一实现，避免同行正文（`@<path> 文本\n...`）被误判为旧附件前缀行。
  */
-export function parseUserPrefixes(text: string): {
+export function parseUserPrefixes(
+	text: string,
+	knownAttachmentPaths?: readonly string[],
+): {
 	skillName: string | null;
 	skillType: "skill" | null;
 	files: string[];
 	body: string;
 } {
-	let remaining = text;
-	let skillName: string | null = null;
-	let skillType: "skill" | null = null;
-	const files: string[] = [];
-
-	const skillMatch = remaining.match(/^\/(skill|scene):([^\n]+)\n?([\s\S]*)$/);
-	if (skillMatch) {
-		skillType = "skill";
-		skillName = skillMatch[2].trim();
-		remaining = skillMatch[3];
-	}
-
-	while (true) {
-		const fileMatch = remaining.match(/^@([^\n]+)\n([\s\S]*)$/);
-		if (!fileMatch) break;
-		const path = fileMatch[1].trim();
-		// Stop at first non-attachment @ line so hand-typed multi-line text stays in body.
-		if (!isUserMessageAttachmentPath(path)) break;
-		files.push(path);
-		remaining = fileMatch[2];
-	}
-
-	return { skillName, skillType, files, body: remaining };
+	const { legacyRef, paths, body } = parseLegacyUserPrefixes(
+		text,
+		knownAttachmentPaths?.length ? { knownAttachmentPaths } : undefined,
+	);
+	return {
+		skillName: legacyRef?.name ?? null,
+		skillType: legacyRef?.kind ?? null,
+		files: paths,
+		body,
+	};
 }
 
 /** Panel-selected files only (exclude image-cache / appshot system attachments). */
@@ -809,7 +798,10 @@ export function fullHistoryToChat(entries: HistoryEntry[]): ChatConversationItem
 				turnSegments.set(entry.turnId, (turnSegments.get(entry.turnId) ?? 0) + 1);
 			}
 			const text = extractText(m.content);
-			const parsedUser = parseUserPrefixes(text);
+			const parsedUser = parseUserPrefixes(
+				text,
+				pendingAttachments?.map((attachment) => attachment.path),
+			);
 			const legacyPromptRef: PromptResourceRef | undefined =
 				parsedUser.skillName && parsedUser.skillType
 					? { kind: parsedUser.skillType, name: parsedUser.skillName }
