@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, nativeTheme } from "electron";
+import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import { isSpeechInputBuildEnabled } from "../shared/feature-flags.js";
 import { getWindowIconOverride } from "./app-icon/app-icon-service.js";
 import { setAppMonitorWindowVisible } from "./app-monitor/app-monitor-service.js";
@@ -10,6 +10,7 @@ import { isAppSelfNavigation } from "./main-window-navigation.js";
 import { openExternalUrl } from "./open-external.js";
 import { configureMainWindowMediaPermissions } from "./speech-input/media-permissions.js";
 import { attachUiZoom, getInitialTrafficLightPosition, getUiZoomFactor } from "./ui-zoom/ui-zoom-service.js";
+import { readWindowPlacement, rememberWindowPlacement } from "./window-placement.js";
 
 const isMac = process.platform === "darwin";
 const appRoot = app.isPackaged ? app.getAppPath() : process.cwd();
@@ -17,6 +18,23 @@ const resDir = app.isPackaged ? appRoot : join(appRoot, "dist");
 const buildDir = app.isPackaged ? join(process.resourcesPath, "build") : join(appRoot, "build");
 const devServerUrl = process.env.VETTA_DESKTOP_DEV_URL;
 const RESIZE_OBSERVER_DELIVERY_WARNING = "ResizeObserver loop completed with undelivered notifications.";
+const DEFAULT_WINDOW_SIZE = { width: 1280, height: 800 };
+const MIN_WINDOW_SIZE = { width: 380, height: 600 };
+
+function initialMainWindowBounds(): Pick<Electron.Rectangle, "width" | "height"> & Partial<Electron.Point> {
+	const saved = readWindowPlacement().mainBounds;
+	if (!saved) return DEFAULT_WINDOW_SIZE;
+
+	const { workArea } = screen.getDisplayMatching(saved);
+	const width = Math.max(MIN_WINDOW_SIZE.width, Math.min(saved.width, workArea.width));
+	const height = Math.max(MIN_WINDOW_SIZE.height, Math.min(saved.height, workArea.height));
+	return {
+		x: workArea.x + Math.min(Math.max(saved.x - workArea.x, 0), Math.max(workArea.width - width, 0)),
+		y: workArea.y + Math.min(Math.max(saved.y - workArea.y, 0), Math.max(workArea.height - height, 0)),
+		width,
+		height,
+	};
+}
 
 function isChromiumResizeObserverDiagnostic(message: string, line: number, sourceId: string): boolean {
 	return line === 0 && sourceId === "" && message === RESIZE_OBSERVER_DELIVERY_WARNING;
@@ -62,13 +80,12 @@ export function createWindow(): BrowserWindow {
 		rendererPath,
 	});
 
-	mainWindow = new BrowserWindow({
-		width: 1280,
-		height: 800,
+	const win = new BrowserWindow({
+		...initialMainWindowBounds(),
 		show: false,
 		// 最小尺寸：低于此值会过度收缩导致布局不可用。窄屏响应式在此宽度下仍生效。
-		minWidth: 380,
-		minHeight: 600,
+		minWidth: MIN_WINDOW_SIZE.width,
+		minHeight: MIN_WINDOW_SIZE.height,
 		icon: getWindowIconOverride() ?? iconPath[process.platform],
 		// macOS 不开 transparent：vibrancy 不需要它，只要下面的 backgroundColor 全透明即可。
 		// 透明窗口无法被系统做遮挡剔除，旁边或背后的窗口一变化就要连带整窗重新合成，
@@ -89,6 +106,12 @@ export function createWindow(): BrowserWindow {
 			webviewTag: false,
 		},
 	});
+	mainWindow = win;
+	const rememberBounds = () => {
+		if (!win.isMinimized()) rememberWindowPlacement({ mainBounds: win.getNormalBounds() });
+	};
+	win.on("move", rememberBounds);
+	win.on("resize", rememberBounds);
 	attachUiZoom(mainWindow.webContents);
 	if (isSpeechInputBuildEnabled()) {
 		configureMainWindowMediaPermissions(mainWindow.webContents.session, mainWindow.webContents);

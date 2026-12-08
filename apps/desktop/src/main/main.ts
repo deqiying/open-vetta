@@ -104,6 +104,7 @@ import {
 	setMainWindow,
 	showMainWindow,
 } from "./window-manager.js";
+import { flushWindowPlacement } from "./window-placement.js";
 import { initWindowsTaskbarIdentity } from "./windows-taskbar-identity.js";
 
 configureRemoteVideoEncoding(app.commandLine, process.platform, process.versions.chrome ?? "");
@@ -959,6 +960,7 @@ setQuitCleanup(async () => {
 	} catch (err) {
 		mainLog.warn("app monitor shutdown failed", err);
 	}
+	await flushWindowPlacement();
 	mainLog.info("quit cleanup finished");
 });
 
