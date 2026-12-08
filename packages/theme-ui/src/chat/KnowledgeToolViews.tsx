@@ -2,9 +2,9 @@ import type { JSX } from "react";
 
 function TagChip({ label, count }: { label: string; count?: number }): JSX.Element {
 	return (
-		<span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
-			<span className="icon-[mdi--tag-outline] h-3 w-3 opacity-70" />
-			{label}
+		<span className="conversation-detail-badge rounded-full border border-primary/25 bg-primary/10 text-primary" title={label}>
+			<span className="icon-[solar--tag-linear] size-3 shrink-0 opacity-70" />
+			<span className="truncate">{label}</span>
 			{count !== undefined && <span className="text-[10px] text-primary/60">{count}</span>}
 		</span>
 	);

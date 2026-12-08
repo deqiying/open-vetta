@@ -89,7 +89,7 @@ it("Runtime 恢复期间消息操作保持可用并立即接受点击", async ()
 	expect(onBranchNext).toHaveBeenCalledOnce();
 });
 
-it("已发送的成员 mention 复用输入框 Token 并使用深浅模式语义色", () => {
+it("发送后保留成员提及的名称、头像和语义色，正文尺寸可独立于输入框", () => {
 	const { container } = render(
 		<>
 			<TokenChip label="@Architect" title="composer-token" tone="member" />
@@ -117,9 +117,10 @@ it("已发送的成员 mention 复用输入框 Token 并使用深浅模式语义
 	);
 	const tokens = container.querySelectorAll<HTMLElement>("[data-inline-token='true']");
 	expect(tokens).toHaveLength(2);
-	expect(tokens[1]?.className).toBe(tokens[0]?.className);
-	expect(tokens[1]?.className).toContain("text-primary");
-	expect(tokens[1]?.className).not.toContain("sky-");
+	for (const token of tokens) {
+		expect(token.classList.contains("text-primary")).toBe(true);
+		expect(token.classList.contains("border-primary/30")).toBe(true);
+	}
 	expect(screen.getByText("请").tagName).toBe("STRONG");
 });
 

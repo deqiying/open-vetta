@@ -292,7 +292,7 @@ function StreamingToolOutput({ text }: { text: string }) {
 				<span className="text-[10.5px] font-medium text-muted-foreground/75">
 					{t("bashTerminalCard.outputTitle")}
 				</span>
-				<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+				<span className="conversation-detail-badge rounded-full bg-primary/10 text-primary">
 					<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/80" aria-hidden="true" />
 					{t("bashTerminalCard.outputLiveBadge")}
 				</span>
@@ -418,10 +418,14 @@ export function ToolCallBlockViewHost({
 						iconColorClass={projection.iconColorClass}
 					/>
 					{projection.skillName ? (
-						<ToolCall.SkillBadge>{projection.skillName}</ToolCall.SkillBadge>
+						<ToolCall.SkillBadge title={projection.skillName}>
+							<span className="truncate">{projection.skillName}</span>
+						</ToolCall.SkillBadge>
 					) : null}
 					{projection.mcpServer ? (
-						<ToolCall.Server>{`MCP · ${projection.mcpServer}`}</ToolCall.Server>
+						<ToolCall.Server title={projection.mcpServer}>
+							<span className="truncate">{`MCP · ${projection.mcpServer}`}</span>
+						</ToolCall.Server>
 					) : null}
 					<ToolCall.Name>{label.name}</ToolCall.Name>
 					{label.detail ? (

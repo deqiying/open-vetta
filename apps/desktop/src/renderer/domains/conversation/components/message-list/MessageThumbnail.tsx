@@ -28,7 +28,7 @@ export function MessageThumbnail({
 		>
 			<img src={src} alt={alt} className="h-full w-full object-cover" />
 			<span className="pointer-events-none absolute inset-0 bg-foreground/0 transition-colors group-hover:bg-foreground/10" />
-			<span className="pointer-events-none absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-foreground/45 px-1 text-[9px] font-medium leading-[1.4] text-background/90">
+			<span className="conversation-detail-badge pointer-events-none absolute bottom-1 right-1 rounded bg-foreground/45 text-background/90">
 				{badge}
 			</span>
 		</button>

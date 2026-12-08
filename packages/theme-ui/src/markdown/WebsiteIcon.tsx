@@ -25,12 +25,12 @@ function faviconUrl(href: string): string | null {
  */
 const ICON_BOX_CLASS = "relative inline-block h-3.5 w-3.5 shrink-0 align-text-bottom";
 
-function IconImage({ src }: { src: string }): JSX.Element {
+function IconImage({ src, boxClass }: { src: string; boxClass: string }): JSX.Element {
 	const [status, setStatus] = useState<"loading" | "loaded" | "failed">(() =>
 		(failedIcons.get(src) ?? 0) > Date.now() ? "failed" : "loading",
 	);
 	return (
-		<span aria-hidden="true" className={ICON_BOX_CLASS}>
+		<span aria-hidden="true" className={boxClass}>
 			{status !== "loaded" && <span className="icon-[solar--global-linear] block h-full w-full" />}
 			{status !== "failed" && (
 				<img
@@ -65,7 +65,12 @@ function IconImage({ src }: { src: string }): JSX.Element {
 }
 
 /** Decorative leaf shared by chat and file previews; navigation remains owned by the host. */
-export const WebsiteIcon = memo(function WebsiteIcon({ href }: { href: string }): JSX.Element | null {
+export const WebsiteIcon = memo(function WebsiteIcon({
+	href,
+	size = "preview",
+}: { href: string; size?: "badge" | "preview" }): JSX.Element | null {
+	const inBadge = size === "badge";
+	const boxClass = inBadge ? "relative block size-full" : ICON_BOX_CLASS;
 	const fallback = faviconUrl(href);
 	const host = useMarkdownHost();
 	const { ref, active } = useRichVisibility();
@@ -81,11 +86,11 @@ export const WebsiteIcon = memo(function WebsiteIcon({ href }: { href: string })
 	// The host already tried /favicon.ico; do not issue a second, credentialed browser request on failure.
 	const src = host ? (resolved?.key === fallback ? resolved.url : null) : fallback;
 	return fallback ? (
-		<span ref={ref}>
+		<span ref={ref} className={inBadge ? "conversation-inline-badge-icon" : undefined}>
 			{src ? (
-				<IconImage key={src} src={src} />
+				<IconImage key={src} src={src} boxClass={boxClass} />
 			) : (
-				<span aria-hidden="true" className={ICON_BOX_CLASS}>
+				<span aria-hidden="true" className={boxClass}>
 					<span className="icon-[solar--global-linear] block h-full w-full" />
 				</span>
 			)}

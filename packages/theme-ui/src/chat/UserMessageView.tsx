@@ -170,9 +170,9 @@ export function SkillBadgeView({
 
 export function SettingsAssistBadgeView({ label }: { label: string }): JSX.Element {
 	return (
-		<span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-0.5 text-[12px] font-medium text-primary">
-			<span className="icon-[solar--settings-linear] h-3 w-3" />
-			{label}
+		<span className="conversation-detail-badge rounded-lg bg-primary/10 text-primary" title={label}>
+			<span className="icon-[solar--settings-linear] size-3 shrink-0" />
+			<span className="truncate">{label}</span>
 		</span>
 	);
 }

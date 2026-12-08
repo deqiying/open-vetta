@@ -141,10 +141,17 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/domains/settings/components/OcrEngineSettings.test.tsx",
 		),
 	],
-	// The Chromium layout fixture is built by Vite in the test subprocess, outside the Vitest dependency graph.
+	// Chromium builds the fixture and its real styles with Vite, outside Vitest's dependency graph.
 	...[
 		"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
 		"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
+		"packages/theme-ui/src/styles.css",
+		"packages/theme-ui/src/chat/AskUserQuestionView.tsx",
+		"packages/theme-ui/src/chat/AssistantMessageView.tsx",
+		"packages/theme-ui/src/chat/EditDiffView.tsx",
+		"packages/theme-ui/src/chat/KnowledgeToolViews.tsx",
+		"packages/theme-ui/src/chat/MessageBlockSegmentsView.tsx",
+		"packages/theme-ui/src/chat/UserMessageView.tsx",
 	].map((source) => [
 		source,
 		desktopTests("src/renderer/domains/conversation/components/blocks/MarkdownLinkBadge.layout.test.ts"),

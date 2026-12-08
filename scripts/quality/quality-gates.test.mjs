@@ -570,11 +570,12 @@ describe("affected package selection", () => {
 		]);
 	});
 
-	it("selects the Chromium layout test for Markdown badge fixture changes", () => {
-		const plan = createImpactTestPlan([
-			"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
-			"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
-		]);
+	it.each([
+		["apps/desktop/scripts/markdown-link-icon.fixture.tsx", "apps/desktop/scripts/markdown-link-icon.node-test.mjs"],
+		["packages/theme-ui/src/styles.css"],
+		["packages/theme-ui/src/chat/KnowledgeToolViews.tsx"],
+	])("selects Chromium layout coverage for conversation badges (%s)", (...sources) => {
+		const plan = createImpactTestPlan(sources);
 		expect(plan.selectionErrors).toEqual([]);
 		expect(plan.targets).toMatchObject([
 			{

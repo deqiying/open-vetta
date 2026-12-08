@@ -289,7 +289,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 				<div className="flex items-center gap-2 bg-muted/20 px-3 py-1">
 					<span className="text-[11px] font-medium text-muted-foreground/75">{outputTitle}</span>
 					<span className="text-[11px] tabular-nums text-muted-foreground/50">· {linesLabel}</span>
-					<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+					<span className="conversation-detail-badge rounded-full bg-primary/10 text-primary">
 						<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/80" aria-hidden="true" />
 						{liveBadge}
 					</span>
@@ -324,7 +324,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 				<span className="text-[11px] font-medium text-muted-foreground/75">{outputTitle}</span>
 				<span className="text-[11px] tabular-nums text-muted-foreground/50">· {linesLabel}</span>
 				{failed && labels.outputErrorBadge ? (
-					<span className="rounded-full bg-destructive/15 px-1.5 py-px text-[10px] font-medium text-destructive">
+					<span className="conversation-detail-badge rounded-full bg-destructive/15 text-destructive">
 						{labels.outputErrorBadge}
 					</span>
 				) : null}

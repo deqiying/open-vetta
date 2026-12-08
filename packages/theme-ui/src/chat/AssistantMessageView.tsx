@@ -104,13 +104,14 @@ export interface ProcessSummaryChipsProps {
 export function ProcessSummaryChips({ chips, className }: ProcessSummaryChipsProps): JSX.Element | null {
 	if (chips.length === 0) return null;
 	return (
-		<span className={`flex shrink-0 items-center gap-1${className ? ` ${className}` : ""}`}>
+		<span className={`flex min-w-0 items-center gap-1${className ? ` ${className}` : ""}`}>
 			{chips.map((chip, index) => (
 				<span
 					key={`${chip.kind}-${index}-${chip.label}`}
-					className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-medium leading-4 ${foldChipClassName(chip.kind)}`}
+					title={chip.label}
+					className={`conversation-detail-badge rounded-full ${foldChipClassName(chip.kind)}`}
 				>
-					{chip.label}
+					<span className="truncate">{chip.label}</span>
 				</span>
 			))}
 		</span>

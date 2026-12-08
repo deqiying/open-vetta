@@ -49,9 +49,7 @@ import { splitStableMarkdownBlocks } from "./stable-blocks";
 
 /** 文件 / 链接 badge 的公共样式：半透明主题色底 + 主题色描边与文字。 */
 const LINK_BADGE_CLASS =
-	"inline-flex max-w-full items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 align-middle font-medium text-primary no-underline transition-colors hover:bg-primary/20";
-const FILE_LINK_BADGE_CLASS = `${LINK_BADGE_CLASS} cursor-pointer py-0 text-[0.9em] leading-[1.1]`;
-const URL_LINK_BADGE_CLASS = `${LINK_BADGE_CLASS} py-px text-[13px]`;
+	"conversation-inline-badge rounded-md border border-primary/25 bg-primary/10 text-primary no-underline transition-colors hover:bg-primary/20";
 
 const remarkPlugins = [remarkGfm, ...richRemarkPlugins];
 
@@ -300,12 +298,12 @@ export const MarkdownContent = memo(function MarkdownContent({
 					return (
 						<FileLinkBadge
 							path={kind.path}
-							className={FILE_LINK_BADGE_CLASS}
+							className={`${LINK_BADGE_CLASS} cursor-pointer`}
 							menuLabels={labelsRef.current.fileLink}
 							onOpen={(path) => onOpenFileRef.current(path)}
 							onReveal={onRevealFileRef.current ? (path) => onRevealFileRef.current?.(path) : undefined}
 						>
-							<span className={cn(getFileIconClassRef.current(fileName), "size-[1em] shrink-0")} />
+							<span className={cn(getFileIconClassRef.current(fileName), "conversation-inline-badge-icon")} />
 							<span className="truncate">{label}</span>
 						</FileLinkBadge>
 					);
@@ -314,11 +312,11 @@ export const MarkdownContent = memo(function MarkdownContent({
 					return (
 						<UrlLinkBadge
 							url={kind.url}
-							className={URL_LINK_BADGE_CLASS}
+							className={LINK_BADGE_CLASS}
 							menuLabels={labelsRef.current.urlLink}
 							onOpen={(...args) => onOpenUrlRef.current(...args)}
 						>
-							<WebsiteIcon href={kind.url} />
+							<WebsiteIcon href={kind.url} size="badge" />
 							<span className="truncate">{children}</span>
 						</UrlLinkBadge>
 					);
@@ -355,7 +353,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 				return typeof source === "string" ? <SvgPreview source={source} label={rich.svg} failed={rich.failed} live /> : null;
 			},
 			em: ({ children }) => <em className="italic">{children}</em>,
-			// 行内 token：与输入框里的胶囊同款（半透明主题色底 + 描边，align-middle 对齐正文）。
+			// 复用输入框胶囊的色调，但消息内尺寸跟随正文。
 			[INLINE_TOKEN_TAG]: ({ node }: { node?: HastElement }) => {
 				const properties = node?.properties ?? {};
 				const kind = String(properties["data-token-kind"] ?? "");
@@ -364,6 +362,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 				if (kind === "image") {
 					return (
 						<InlineTokenChip
+							density="prose"
 							icon="icon-[solar--gallery-linear]"
 							label={inlineTokensRef.current?.getImageLabel(value) ?? basename(value)}
 							title={basename(value)}
@@ -374,7 +373,8 @@ export const MarkdownContent = memo(function MarkdownContent({
 					const ability = inlineTokensRef.current?.getSkill?.(value);
 					return (
 						<InlineTokenChip
-							iconNode={<SkillTypeIcon icon={ability?.icon} className="h-3 w-3" />}
+							density="prose"
+							iconNode={<SkillTypeIcon icon={ability?.icon} className="size-full" />}
 							label={ability?.label ?? value}
 							title={value}
 						/>
@@ -384,6 +384,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 					const connector = inlineTokensRef.current?.getConnector?.(value);
 					return (
 						<InlineTokenChip
+							density="prose"
 							icon="icon-[solar--plug-circle-linear]"
 							iconUrl={connector?.iconUrl}
 							label={connector?.label ?? value}
@@ -397,13 +398,14 @@ export const MarkdownContent = memo(function MarkdownContent({
 					if (!member) return <>{`@${handle}`}</>;
 					return (
 						<InlineTokenChip
+							density="prose"
 							iconNode={
 								member.avatar ? (
 									<img
 										src={member.avatar}
 										alt=""
 										draggable={false}
-										className="h-3 w-3 rounded-full object-cover"
+										className="size-full rounded-full object-cover"
 									/>
 								) : undefined
 							}
@@ -417,6 +419,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 				const fileName = basename(value);
 				return (
 					<InlineTokenChip
+						density="prose"
 						asButton
 						icon={isDirectory ? "icon-[solar--folder-linear]" : getFileIconClassRef.current(fileName)}
 						label={fileName}

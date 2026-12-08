@@ -50,7 +50,7 @@ export function ToolCallGroupView({
 				aria-expanded={open}
 				className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/60"
 			>
-				<span className="flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded bg-muted px-1 text-[10px] font-medium tabular-nums text-muted-foreground/60">
+				<span className="conversation-detail-badge shrink-0 justify-center rounded bg-muted tabular-nums text-muted-foreground/60">
 					{blockCount}
 				</span>
 				<span

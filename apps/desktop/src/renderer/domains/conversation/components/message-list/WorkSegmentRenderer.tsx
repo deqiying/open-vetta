@@ -8,7 +8,7 @@ import {
 import { ProcessSummaryChips, ProcessSummaryMetrics } from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { SegmentShell } from "@vetta-org/theme-ui/chat/MessageBlockSegmentsView";
 import { ProgressGroup } from "@vetta-org/theme-ui/chat/ProgressGroupView";
-import { ToolCallDiffStats } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
+import { ToolCall, ToolCallDiffStats } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
 import { useAtomValue } from "jotai";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -140,14 +140,14 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 				<ProgressGroup.RowTrigger>
 					<span aria-hidden="true" className={`${semantic.icon} h-3.5 w-3.5 shrink-0 ${semantic.colorClass}`} />
 					{skillName ? (
-						<span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[10px] font-medium leading-4 text-primary">
-							{t("messageList.processSummary.skillChip", { name: skillName })}
-						</span>
+						<ToolCall.SkillBadge title={skillName}>
+							<span className="truncate">{t("messageList.processSummary.skillChip", { name: skillName })}</span>
+						</ToolCall.SkillBadge>
 					) : null}
 					{mcp ? (
-						<span className="shrink-0 rounded-full border border-border/60 bg-muted/70 px-1.5 py-px text-[10px] font-medium leading-4 text-foreground/80">
-							{t("messageList.processSummary.mcpChip", { server: mcp.server })}
-						</span>
+						<ToolCall.Server title={mcp.server}>
+							<span className="truncate">{t("messageList.processSummary.mcpChip", { server: mcp.server })}</span>
+						</ToolCall.Server>
 					) : null}
 					{prefix ? (
 						<span className="shrink-0 text-[12px] font-medium text-foreground/75">{prefix}</span>

@@ -130,11 +130,11 @@ export function ToolCallStatusIcon({
 
 export const ToolCallServer = createTextPrimitive(
 	"ToolCall.Server",
-	"shrink-0 rounded-full border border-border/60 bg-muted/70 px-1.5 py-px text-[10px] font-medium leading-4 text-foreground/80",
+	"conversation-detail-badge rounded-full border border-border/60 bg-muted/70 text-foreground/80",
 );
 export const ToolCallSkillBadge = createTextPrimitive(
 	"ToolCall.SkillBadge",
-	"shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[10px] font-medium leading-4 text-primary",
+	"conversation-detail-badge rounded-full border border-primary/25 bg-primary/10 text-primary",
 );
 export const ToolCallName = createTextPrimitive(
 	"ToolCall.Name",
