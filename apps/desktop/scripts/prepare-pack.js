@@ -44,13 +44,14 @@ const codingAgentDir = join(projectRoot, "..", "..", "packages", "coding-agent")
 const cliAppDir = join(projectRoot, "..", "cli-host");
 const runtimeCoreWindowsSandboxDir = join(projectRoot, "..", "..", "packages", "runtime-core", "sandbox", "bin");
 const runtimeCoreSandboxDir = join(projectRoot, "..", "..", "packages", "runtime-core", "sandbox", "linux");
+const cliLauncherSourceDir = join(projectRoot, "native", "cli-launcher");
 const cliAppCompileTargets = {
-	"darwin-arm64": { platformTag: "darwin-arm64", bunTarget: "bun-darwin-arm64", binaryName: "vetta" },
-	"darwin-x64": { platformTag: "darwin-x64", bunTarget: "bun-darwin-x64", binaryName: "vetta" },
-	"linux-arm64": { platformTag: "linux-arm64", bunTarget: "bun-linux-arm64", binaryName: "vetta" },
-	"linux-x64": { platformTag: "linux-x64", bunTarget: "bun-linux-x64", binaryName: "vetta" },
-	"win32-arm64": { platformTag: "win32-arm64", bunTarget: "bun-windows-arm64", binaryName: "vetta.exe" },
-	"win32-x64": { platformTag: "win32-x64", bunTarget: "bun-windows-x64", binaryName: "vetta.exe" },
+	"darwin-arm64": { platformTag: "darwin-arm64", goos: "darwin", goarch: "arm64", binaryName: "vetta" },
+	"darwin-x64": { platformTag: "darwin-x64", goos: "darwin", goarch: "amd64", binaryName: "vetta" },
+	"linux-arm64": { platformTag: "linux-arm64", goos: "linux", goarch: "arm64", binaryName: "vetta" },
+	"linux-x64": { platformTag: "linux-x64", goos: "linux", goarch: "amd64", binaryName: "vetta" },
+	"win32-arm64": { platformTag: "win32-arm64", goos: "windows", goarch: "arm64", binaryName: "vetta.exe" },
+	"win32-x64": { platformTag: "win32-x64", goos: "windows", goarch: "amd64", binaryName: "vetta.exe" },
 };
 const imGatewayTargetByPlatformTag = {
 	"darwin-arm64": { arch: "arm64", os: "darwin" },
@@ -518,8 +519,13 @@ if (!existsSync(bundledAgentRpcCli)) {
 // =============================================================================
 //
 // The agent-facing `vetta` command is @vetta/cli-host, not the desktop
-// executable. Stage it into Resources/cli-app/ so Desktop can write
-// ~/.vetta/agent/bin/vetta as a stable shim to this entry.
+// executable. Desktop writes ~/.vetta/agent/bin/vetta as a stable shim to
+// Resources/cli-app/bin/<platform>/vetta[.exe].
+//
+// That binary is a ~2 MB Go launcher (native/cli-launcher) that runs the
+// bundled CLI in Resources/coding-agent/dist/vetta-cli.mjs with Electron's own
+// Node (ELECTRON_RUN_AS_NODE=1). A Bun --compile binary would ship a second
+// ~100 MB JavaScript runtime next to Electron.
 const stagedCliAppDir = join(buildStageDir, "cli-app");
 rmSync(stagedCliAppDir, { recursive: true, force: true });
 mkdirSync(stagedCliAppDir, { recursive: true });
@@ -529,23 +535,37 @@ execFileSync(process.platform === "win32" ? "bun.exe" : "bun", ["run", "build"],
 	cwd: cliAppDir,
 	stdio: "inherit",
 });
+const bundledVettaCli = join(stagedCodingAgentDir, "dist", "vetta-cli.mjs");
+console.log(`[prepare-pack] bundling vetta CLI for Electron's Node -> ${bundledVettaCli}`);
+execFileSync(process.platform === "win32" ? "bun.exe" : "bun", [
+	join(cliAppDir, "scripts", "compile-standalone.mjs"),
+	"--runtime",
+	"node",
+	"--outfile",
+	bundledVettaCli,
+], {
+	cwd: projectRoot,
+	stdio: "inherit",
+});
+for (const required of [bundledVettaCli, join(stagedCodingAgentDir, "dist", "photon_rs_bg.wasm")]) {
+	if (!existsSync(required)) throw new Error(`[prepare-pack] bundled vetta CLI asset missing after stage: ${required}`);
+}
 for (const target of resolveCliAppCompileTargets()) {
 	const stagedCliAppBinDir = join(stagedCliAppDir, "bin", target.platformTag);
 	const stagedCliAppBinary = join(stagedCliAppBinDir, target.binaryName);
 	mkdirSync(stagedCliAppBinDir, { recursive: true });
-	console.log(`[prepare-pack] compiling vetta CLI (${target.platformTag}) -> ${stagedCliAppBinary}`);
-	execFileSync(process.platform === "win32" ? "bun.exe" : "bun", [
-		join(cliAppDir, "scripts", "compile-standalone.mjs"),
-		"--target",
-		target.bunTarget,
-		"--outfile",
-		stagedCliAppBinary,
-	], {
-		cwd: projectRoot,
-		stdio: "inherit",
-	});
+	console.log(`[prepare-pack] building vetta CLI launcher (${target.platformTag}) -> ${stagedCliAppBinary}`);
+	execFileSync(
+		process.platform === "win32" ? "go.exe" : "go",
+		["build", "-trimpath", "-ldflags", "-s -w", "-o", stagedCliAppBinary, "."],
+		{
+			cwd: cliLauncherSourceDir,
+			env: { ...process.env, CGO_ENABLED: "0", GOOS: target.goos, GOARCH: target.goarch },
+			stdio: "inherit",
+		},
+	);
 	if (!existsSync(stagedCliAppBinary)) {
-		throw new Error(`[prepare-pack] compiled cli-app binary missing after stage: ${stagedCliAppBinary}`);
+		throw new Error(`[prepare-pack] vetta CLI launcher missing after stage: ${stagedCliAppBinary}`);
 	}
 	try {
 		chmodSync(stagedCliAppBinary, 0o755);

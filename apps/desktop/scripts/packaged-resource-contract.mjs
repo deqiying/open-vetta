@@ -120,6 +120,31 @@ function findDebugSymbols(resourcesDir, header) {
 	return [...files].sort().map((file) => `package must not contain debug symbols: ${file}`);
 }
 
+/** `vetta` CLI 是 Go 启动器 + Electron-as-Node 运行的 bundle；超过这个体积说明又嵌进了一份 JS 运行时。 */
+export const CLI_LAUNCHER_MAX_BYTES = 16 * 1024 * 1024;
+export const CLI_BUNDLE_RELATIVE_PATH = "coding-agent/dist/vetta-cli.mjs";
+
+export function cliLauncherRelativePath(platformTag) {
+	return `cli-app/bin/${platformTag}/${platformTag.startsWith("win32-") ? "vetta.exe" : "vetta"}`;
+}
+
+function findCliLauncherViolations(resourcesDir, platformTag) {
+	const violations = [];
+	const launcher = cliLauncherRelativePath(platformTag);
+	const launcherPath = join(resourcesDir, ...launcher.split("/"));
+	if (!existsSync(launcherPath) || !statSync(launcherPath).isFile()) {
+		violations.push(`${platformTag} package is missing the vetta CLI launcher Resources/${launcher}`);
+	} else if (statSync(launcherPath).size > CLI_LAUNCHER_MAX_BYTES) {
+		violations.push(
+			`Resources/${launcher} is ${statSync(launcherPath).size} bytes; the vetta CLI must run on Electron's Node instead of embedding a JavaScript runtime`,
+		);
+	}
+	if (!existsSync(join(resourcesDir, ...CLI_BUNDLE_RELATIVE_PATH.split("/")))) {
+		violations.push(`${platformTag} package is missing the bundled vetta CLI Resources/${CLI_BUNDLE_RELATIVE_PATH}`);
+	}
+	return violations;
+}
+
 /** 带多平台预编译目录的依赖只能保留本次产物平台的那一份。 */
 function findForeignPrebuilds(resourcesDir, platformTag) {
 	const kept = resolvePrebuildDirNames([platformTag]);
@@ -139,7 +164,7 @@ function findForeignPrebuilds(resourcesDir, platformTag) {
 /**
  * 检查已打包产物的 Resources 目录。`speechNativeExpected` 由调用方按
  * VETTA_SPEECH_INPUT_ENABLED 与本次产物平台计算：只有启用语音的 win32-x64 为 true。
- * 传入 `platformTag` 时同时检查原生依赖没有混入其他平台的预编译二进制。
+ * 传入 `platformTag` 时同时检查原生依赖没有混入其他平台的预编译二进制，以及 `vetta` CLI 的启动器与 bundle。
  */
 export function findPackagedResourceViolations({ resourcesDir, speechNativeExpected, platformTag }) {
 	const violations = [];
@@ -170,7 +195,13 @@ export function findPackagedResourceViolations({ resourcesDir, speechNativeExpec
 		}
 	}
 	violations.push(...findDebugSymbols(resourcesDir, header));
-	if (platformTag) violations.push(...findForeignPrebuilds(resourcesDir, platformTag));
+	if (platformTag) {
+		violations.push(...findForeignPrebuilds(resourcesDir, platformTag));
+		// universal 不是发布目标：运行时按 darwin-<真实架构> 找启动器，这里不替它约定布局。
+		if (!platformTag.endsWith("-universal")) {
+			violations.push(...findCliLauncherViolations(resourcesDir, platformTag));
+		}
+	}
 	return violations;
 }
 

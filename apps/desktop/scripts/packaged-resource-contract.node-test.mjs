@@ -5,6 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { verifyPackagedResourcesForContext } from "./after-pack.mjs";
 import {
+	CLI_BUNDLE_RELATIVE_PATH,
+	CLI_LAUNCHER_MAX_BYTES,
+	cliLauncherRelativePath,
 	findForbiddenExtraResources,
 	findPackagedResourceViolations,
 	readAsarHeader,
@@ -48,7 +51,18 @@ function asarHeader({ sherpa }) {
  * 生成 electron-builder 的标准产物目录。Windows/Linux 是 <appOutDir>/resources，
  * macOS 是 <appOutDir>/Vetta.app/Contents/Resources。
  */
-function packagedApp(t, { platform = "win32", sherpaInAsar = false, sherpaUnpacked = false, extraDirs = [], asar = true } = {}) {
+const CLI_PLATFORM_TAGS = { win32: ["win32-x64", "win32-arm64"], darwin: ["darwin-arm64", "darwin-x64"], linux: ["linux-x64"] };
+
+function writeResource(resourcesDir, relativePath, content) {
+	const path = join(resourcesDir, ...relativePath.split("/"));
+	mkdirSync(join(path, ".."), { recursive: true });
+	writeFileSync(path, content);
+}
+
+function packagedApp(
+	t,
+	{ platform = "win32", sherpaInAsar = false, sherpaUnpacked = false, extraDirs = [], asar = true, cli = true } = {},
+) {
 	const root = mkdtempSync(join(tmpdir(), "vetta-resource-contract-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const appOutDir = join(root, "out");
@@ -62,6 +76,10 @@ function packagedApp(t, { platform = "win32", sherpaInAsar = false, sherpaUnpack
 		writeFileSync(join(unpacked, "sherpa-onnx.node"), "native");
 	}
 	for (const directory of extraDirs) mkdirSync(join(resourcesDir, directory), { recursive: true });
+	if (cli) {
+		for (const tag of CLI_PLATFORM_TAGS[platform]) writeResource(resourcesDir, cliLauncherRelativePath(tag), "launcher");
+		writeResource(resourcesDir, CLI_BUNDLE_RELATIVE_PATH, "// cli");
+	}
 	// cwd 指向空目录：不读取开发机上的 .env.*，保证用例确定。
 	const cwd = join(root, "env");
 	mkdirSync(cwd);
@@ -176,6 +194,35 @@ test("rejects debug symbols inside app.asar or app.asar.unpacked", (t) => {
 		"package must not contain debug symbols: main/index.pdb",
 		"package must not contain debug symbols: node_modules/@lydell/node-pty-win32-x64/conpty.pdb",
 	]);
+});
+
+test("requires the small vetta CLI launcher and its bundle in every release package", (t) => {
+	const complete = packagedApp(t);
+	assert.deepEqual(
+		findPackagedResourceViolations({
+			resourcesDir: complete.resourcesDir,
+			speechNativeExpected: false,
+			platformTag: "win32-x64",
+		}),
+		[],
+	);
+
+	const missing = packagedApp(t, { platform: "linux", cli: false });
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir: missing.resourcesDir, speechNativeExpected: false, platformTag: "linux-x64" }),
+		[
+			"linux-x64 package is missing the vetta CLI launcher Resources/cli-app/bin/linux-x64/vetta",
+			"linux-x64 package is missing the bundled vetta CLI Resources/coding-agent/dist/vetta-cli.mjs",
+		],
+	);
+});
+
+test("rejects a vetta CLI that embeds its own JavaScript runtime", (t) => {
+	const { resourcesDir } = packagedApp(t, { platform: "darwin" });
+	writeResource(resourcesDir, cliLauncherRelativePath("darwin-arm64"), Buffer.alloc(CLI_LAUNCHER_MAX_BYTES + 1));
+	const violations = findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false, platformTag: "darwin-arm64" });
+	assert.equal(violations.length, 1);
+	assert.match(violations[0], /cli-app\/bin\/darwin-arm64\/vetta is \d+ bytes; the vetta CLI must run on Electron's Node/);
 });
 
 test("reports a missing app.asar instead of passing an empty layout", (t) => {

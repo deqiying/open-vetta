@@ -4,7 +4,8 @@
 # (scripts/quality/mise-toolchain.test.mjs keeps them in sync):
 #   bun      -> package.json "packageManager"
 #   node     -> package.json "engines.node" (pinned to the LTS line matching @types/node)
-#   go       -> apps/im-gateway/go.mod and apps/ssh-helper/go.mod "go" directive
+#   go       -> apps/im-gateway/go.mod, apps/ssh-helper/go.mod and
+#               apps/desktop/native/cli-launcher/go.mod "go" directive
 #   java     -> .github/workflows/kotlin.yml "java-version" (Temurin)
 #   xcodegen -> apps/mobile/client-apple (macOS only)
 #

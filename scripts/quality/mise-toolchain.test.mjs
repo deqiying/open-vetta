@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * `mise.toml` 固定了本地开发工具链，但每个版本的事实源都在别处：
- * Bun 在 `package.json#packageManager`，Go 在两个 `go.mod`，JDK 在 Kotlin CI。
+ * Bun 在 `package.json#packageManager`，Go 在各 `go.mod`，JDK 在 Kotlin CI。
  * 只改一边不会有任何报错——开发者本地跑着与 CI 不同的工具链，问题要到 CI 才暴露。
  */
 const repositoryRoot = join(import.meta.dirname, "../..");
@@ -37,8 +37,12 @@ describe("mise.toml 工具链版本", () => {
 		expect(Number(node.split(".")[0])).toBeGreaterThanOrEqual(minimumMajor);
 	});
 
-	it("Go 与两个 Go 模块声明的 go 版本一致", () => {
-		for (const module of ["apps/im-gateway/go.mod", "apps/ssh-helper/go.mod"]) {
+	it("Go 与各 Go 模块声明的 go 版本一致", () => {
+		for (const module of [
+			"apps/im-gateway/go.mod",
+			"apps/ssh-helper/go.mod",
+			"apps/desktop/native/cli-launcher/go.mod",
+		]) {
 			expect(/^go\s+(\S+)/m.exec(read(module))?.[1], module).toBe(tools.get("go"));
 		}
 	});
