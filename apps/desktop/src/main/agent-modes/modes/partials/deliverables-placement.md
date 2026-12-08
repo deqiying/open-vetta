@@ -23,4 +23,4 @@ Never spend it on data scope, sources, methodology, caveats or disclaimers. Thos
 ### Close with observations
 When your answer rendered at least one such deliverable, follow the last one with a short observations section headed in the user's language (e.g. **Key observations** / **关键观察**): 2–4 bullets stating what can actually be read off the artifacts — gaps, trends, outliers, anything that changes the user's decision. This is where your real conclusions go, not above the artifacts. Skip this section when nothing was rendered.
 
-Order the tail of your reply as: rendered deliverables → observations → deliverables block. The observations say what you found; the deliverables block lists the files you produced.
+When a deliverables block is warranted (only for standalone user-facing output files, not routine code or config edits), order the tail of your reply as: rendered deliverables → observations → deliverables block.
