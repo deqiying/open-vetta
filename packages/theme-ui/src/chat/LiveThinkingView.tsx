@@ -1,5 +1,5 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** 默认可见行数；对话流里的思考块会传入更大的值。 */
 const DEFAULT_VISIBLE_LINES = 3;
@@ -18,6 +18,11 @@ const SCROLL_EASING = 0.14;
  * 重合成。只有切换会话、大段补齐这类大跳才值得缓动。
  */
 const SNAP_DISTANCE_PX = 48;
+/**
+ * 挂载时正文不超过这么多字才播入场过渡。刚开始思考时正文是逐字放出的，挂载时只有寥寥几个字；
+ * 切回正在运行的会话、滚回视野时已有大段内容，应当直接在位。
+ */
+const ENTRY_TRANSITION_MAX_CHARS = 40;
 
 function prefersReducedMotion(): boolean {
 	return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -29,6 +34,7 @@ function prefersReducedMotion(): boolean {
  */
 function useTrailingScrollToBottom(el: HTMLDivElement | null, text: string): boolean {
 	const [overflowing, setOverflowing] = useState(false);
+	const settledRef = useRef(false);
 
 	useEffect(() => {
 		if (!el) {
@@ -49,8 +55,12 @@ function useTrailingScrollToBottom(el: HTMLDivElement | null, text: string): boo
 			});
 			const delta = target - el.scrollTop;
 			// 只在第一帧决定要不要缓动：短距离直接落位；一旦开始缓动就走完，避免临近终点时突然跳一下。
-			if (reduced || (!easing && Math.abs(delta) <= SNAP_DISTANCE_PX) || Math.abs(delta) < 0.5) {
+			// 挂载后第一次定位也直接落到底部：切回正在运行的会话时窗口是重新挂载的，
+			// 从顶部缓慢滚下来就是一段重放。
+			const snap = reduced || !settledRef.current || (!easing && Math.abs(delta) <= SNAP_DISTANCE_PX);
+			if (snap || Math.abs(delta) < 0.5) {
 				el.scrollTop = target;
+				settledRef.current = true;
 				return;
 			}
 			easing = true;
@@ -90,15 +100,16 @@ export function LiveThinkingView({
 	visibleLines = DEFAULT_VISIBLE_LINES,
 }: LiveThinkingViewProps): JSX.Element {
 	const [el, setEl] = useState<HTMLDivElement | null>(null);
-	const [expanded, setExpanded] = useState(false);
+	const [expanded, setExpanded] = useState(() => text.length > ENTRY_TRANSITION_MAX_CHARS);
 	const setRef = useCallback((node: HTMLDivElement | null) => setEl(node), []);
 	const overflowing = useTrailingScrollToBottom(el, text);
 	const hasCustomContent = children !== undefined;
 
 	useEffect(() => {
+		if (expanded) return;
 		const frame = requestAnimationFrame(() => setExpanded(true));
 		return () => cancelAnimationFrame(frame);
-	}, []);
+	}, [expanded]);
 
 	const maskImage = overflowing
 		? `linear-gradient(to bottom, transparent 0, black ${FADE_SIZE}px, black calc(100% - ${FADE_SIZE}px), transparent 100%)`
