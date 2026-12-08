@@ -44,6 +44,10 @@ describe("compactWorkActivityText", () => {
 		expect(Array.from(preview)).toHaveLength(WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS);
 	});
 
+	it("尾部预算落在单词中间时从下一个完整单词开始", () => {
+		expect(compactWorkActivityText("configuration and run bun install.", 24)).toBe("…and run bun install.");
+	});
+
 	it("剥离单行思考摘要中的常见 Markdown 标记", () => {
 		expect(compactWorkActivityText("**Checking parser release history**\n- Inspect `events.ts`")).toBe(
 			"Checking parser release history Inspect events.ts",

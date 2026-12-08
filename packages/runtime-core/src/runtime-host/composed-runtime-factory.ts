@@ -56,7 +56,8 @@ export interface RuntimeResourceContext {
 	readonly operation: RuntimeAssemblyOperation;
 	readonly contextAppender: RuntimeSessionContextAppender;
 	/**
-	 * 投递由后台工作产生的上下文，并按 follow-up 语义唤醒或续跑 Session。
+	 * 投递由后台工作产生的上下文：活动 Turn 期间以非打断方式注入当前 Turn，
+	 * 空闲或错过本轮边界时按 continuation 语义唤醒 Session。
 	 * 调用方不能直接操作 Kernel 输入队列。
 	 */
 	deliverAsyncContext(records: readonly SessionContextRecord[]): Promise<void>;

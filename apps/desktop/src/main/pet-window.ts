@@ -41,6 +41,7 @@ import {
 } from "./pet/pet-widget-bounds.js";
 import { readPetConfigSync, writePetConfig } from "./pet-config-store.js";
 import { iconPath } from "./window-manager.js";
+import { readWindowPlacement, rememberWindowPlacement } from "./window-placement.js";
 
 const log = getAppLogger("pet-window");
 const appRoot = app.isPackaged ? app.getAppPath() : process.cwd();
@@ -115,10 +116,11 @@ function getStoredPetConfig(): PetConfig {
 }
 
 function getInitialBounds(): Electron.Rectangle {
-	const workArea = screen.getPrimaryDisplay().workArea;
+	const saved = readWindowPlacement().petPosition;
+	const { workArea } = saved ? screen.getDisplayNearestPoint(saved) : screen.getPrimaryDisplay();
 	const size = normalizePetSize(petConfig.size);
 	petContentSize = squarePetContent(size);
-	const initialScreen = initialPetVideoScreen(workArea, size, PET_SCREEN_EDGE_MARGIN);
+	const initialScreen = saved ?? initialPetVideoScreen(workArea, size, PET_SCREEN_EDGE_MARGIN);
 	return petWindowBoundsForScreen({ workArea, screen: initialScreen, content: petContentSize });
 }
 
@@ -657,6 +659,11 @@ export function movePetWindow(): void {
 }
 
 export function endPetWindowMove(): void {
+	const win = getLivePetWindow();
+	if (windowMoveSession && win) {
+		const { x, y } = win.getBounds();
+		rememberWindowPlacement({ petPosition: { x, y } });
+	}
 	windowMoveSession = undefined;
 	syncPetMousePassthroughForCursor();
 }

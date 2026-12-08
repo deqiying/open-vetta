@@ -43,6 +43,7 @@ export function slimAssistantEventForIpc<T extends AssistantMessageEvent>(event:
 }
 
 const MAX_TOOL_UPDATE_TEXT_CHARS = 16_384;
+const MAX_TOOL_UPDATE_ANSI_CHARS = 24_576;
 
 function extractToolUpdateText(partialResult: unknown): string | null {
 	if (typeof partialResult === "string") return partialResult;
@@ -59,13 +60,42 @@ function extractToolUpdateText(partialResult: unknown): string | null {
 	return parts.join("\n");
 }
 
+function extractToolUpdateAnsiOutput(partialResult: unknown): string | undefined {
+	if (!partialResult || typeof partialResult !== "object") return undefined;
+	const details = (partialResult as { details?: unknown }).details;
+	if (!details || typeof details !== "object") return undefined;
+	const ansiOutput = (details as { ansiOutput?: unknown }).ansiOutput;
+	return typeof ansiOutput === "string" && ansiOutput.length > 0 ? ansiOutput : undefined;
+}
+
+function capAnsiTail(value: string, maxChars: number): string {
+	if (value.length <= maxChars) return value;
+	const cutIndex = value.length - maxChars;
+	const tail = value.slice(cutIndex);
+	const lookbehindStart = Math.max(0, cutIndex - 64);
+	const prefix = value.slice(lookbehindStart, cutIndex);
+	const lastEsc = prefix.lastIndexOf("\u001b");
+	if (lastEsc === -1) return tail;
+	const between = prefix.slice(lastEsc + 1);
+	if (between.includes("m")) return tail;
+	if (between === "") return tail.replace(/^\[[0-9;:]*m/, "");
+	if (/^\[[0-9;:]*$/.test(between)) return tail.replace(/^[0-9;:]*m/, "");
+	return tail;
+}
+
 function slimToolUpdatePartial(partialResult: unknown): unknown {
 	const text = extractToolUpdateText(partialResult);
 	if (text === null) return partialResult;
 	const truncated =
 		text.length > MAX_TOOL_UPDATE_TEXT_CHARS ? text.slice(text.length - MAX_TOOL_UPDATE_TEXT_CHARS) : text;
 	if (typeof partialResult === "string") return truncated;
-	return { content: [{ type: "text", text: truncated }] };
+	const ansiOutput = extractToolUpdateAnsiOutput(partialResult);
+	return {
+		content: [{ type: "text", text: truncated }],
+		...(ansiOutput !== undefined
+			? { details: { ansiOutput: capAnsiTail(ansiOutput, MAX_TOOL_UPDATE_ANSI_CHARS) } }
+			: {}),
+	};
 }
 
 export function slimSessionEventForIpc(event: SessionEvent): SessionEvent {

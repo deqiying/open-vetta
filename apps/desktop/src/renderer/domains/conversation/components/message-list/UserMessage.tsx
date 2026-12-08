@@ -179,12 +179,12 @@ export const UserMessage = memo(function UserMessage({
 											<button
 												key={file}
 												type="button"
-												className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
+												className="conversation-detail-badge rounded-md bg-primary/10 text-primary transition-colors hover:bg-primary/20"
 												title={file}
 												onClick={() => setFilePreview({ name, path: file })}
 											>
-												<span className="icon-[solar--file-linear] h-3 w-3" />
-												{name}
+												<span className="icon-[solar--file-linear] size-3 shrink-0" />
+												<span className="truncate">{name}</span>
 											</button>
 										);
 									})}

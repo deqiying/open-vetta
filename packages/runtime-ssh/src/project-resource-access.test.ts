@@ -1,8 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createNodeResourceAccess } from "@vetta/runtime-node/host";
-import { createLoopbackSshConnection, formatLoopbackProjectUri } from "@vetta/ssh-transport/testing";
+import {
+	createLoopbackSshConnection,
+	createLoopbackTempDir,
+	formatLoopbackProjectUri,
+} from "@vetta/ssh-transport/testing";
 import { describe, expect, it } from "vitest";
 import { createProjectResourceAccess } from "./project-resource-access.js";
 
@@ -59,7 +62,7 @@ describe("路径运算认得远程项目的 URI", () => {
 
 describe("文件读取按路径归属分发（远端经回环 SSH）", () => {
 	function createRemoteProject(): string {
-		const root = realpathSync(mkdtempSync(join(tmpdir(), "vetta-remote-resources-")));
+		const root = createLoopbackTempDir("vetta-remote-resources-");
 		mkdirSync(join(root, ".agents/skills/deploy"), { recursive: true });
 		writeFileSync(join(root, "AGENTS.md"), "# 远端项目规则\n");
 		writeFileSync(join(root, ".agents/skills/deploy/SKILL.md"), "---\nname: deploy\n---\n");

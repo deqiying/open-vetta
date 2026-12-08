@@ -5,7 +5,7 @@ import {
 	prependPathCorrectionNotes,
 	resolveCommandExecutionContext,
 } from "./command-execution-context.js";
-import type { CommandToolExecutor } from "./command-tool.js";
+import { CommandExecutionError, type CommandToolExecutor } from "./command-tool.js";
 import { DEFAULT_COMMAND_BLOCK_UNTIL_SEC } from "./foreground-command-executor.js";
 import {
 	appendProtectedDirectoryWarning,
@@ -13,6 +13,7 @@ import {
 	snapshotDirectories,
 } from "./protected-directory-changes.js";
 import type { PathLiteralCorrection } from "./quoted-path-correction.js";
+import { buildAnsiOutputDetail, sanitizeTerminalOutput, stripTerminalOutput } from "./text-decoding.js";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateTail } from "./truncation.js";
 
 export interface BackgroundCommandExecutorOptions extends CommandExecutionContextOptions {
@@ -28,6 +29,8 @@ export interface BackgroundCommandToolDetails {
 	readonly backgroundTaskId?: string;
 	readonly autoPromoted?: boolean;
 	readonly pathCorrections?: readonly PathLiteralCorrection[];
+	/** 带 ANSI SGR 样式的展示文本，仅供 UI 卡片终端高亮，不替代面向模型的纯文本 content。 */
+	readonly ansiOutput?: string;
 }
 
 export function createBackgroundCommandToolExecutor(options: BackgroundCommandExecutorOptions): CommandToolExecutor {
@@ -126,13 +129,17 @@ function subscribeToTaskUpdates(
 	return service.subscribe((event) => {
 		if (event.type === "tasks_cleared" || !onUpdate || event.task.id !== taskId) return;
 		if (event.type !== "task_output" && event.type !== "task_ended") return;
-		const truncation = truncateTail(event.task.tail || "");
+		const terminalTail = sanitizeTerminalOutput(event.task.tail || "");
+		const plainTail = stripTerminalOutput(terminalTail);
+		const truncation = truncateTail(plainTail);
+		const ansiTruncation = terminalTail.includes("\u001b") ? truncateTail(terminalTail) : undefined;
 		onUpdate({
 			content: [{ type: "text", text: truncation.content || "" }],
 			details: {
 				backgroundTaskId: event.task.id,
 				fullOutputPath: event.task.outputFile,
 				...(pathCorrections.length > 0 ? { pathCorrections } : {}),
+				...(ansiTruncation ? { ansiOutput: ansiTruncation.content || "" } : {}),
 			} satisfies BackgroundCommandToolDetails,
 		});
 	});
@@ -145,7 +152,7 @@ function createAutoPromotedResult(
 	pathCorrections: readonly PathLiteralCorrection[],
 	protectedChanges: readonly string[],
 ): RuntimeToolResult {
-	const partial = (task.tail || "").trim() || "(no output yet)";
+	const partial = stripTerminalOutput(task.tail || "").trim() || "(no output yet)";
 	let text =
 		`Command still running after ${blockUntilSec}s; auto-promoted to background task ${task.id}.\n` +
 		`Command: ${command}\n` +
@@ -172,37 +179,62 @@ function createCompletedBackgroundResult(
 	pathCorrections: readonly PathLiteralCorrection[],
 	protectedChanges: readonly string[],
 ): RuntimeToolResult {
-	const truncation = truncateTail(fullOutput);
+	const terminalOutput = sanitizeTerminalOutput(fullOutput);
+	const plainFullOutput = stripTerminalOutput(terminalOutput);
+	const truncation = truncateTail(plainFullOutput);
 	let outputText = appendProtectedDirectoryWarning(truncation.content || "(no output)", protectedChanges);
 	const fullOutputPath = truncation.truncated ? task.outputFile : undefined;
-	let details: BackgroundCommandToolDetails | undefined;
-
-	if (truncation.truncated) {
-		details = {
-			truncation,
-			fullOutputPath,
-			...(pathCorrections.length > 0 ? { pathCorrections } : {}),
-		};
-		const startLine = truncation.totalLines - truncation.outputLines + 1;
-		const endLine = truncation.totalLines;
-		if (truncation.lastLinePartial) {
-			const lastLineSize = formatSize(Buffer.byteLength(fullOutput.split("\n").pop() || "", "utf-8"));
-			outputText += `\n\n[Showing last ${formatSize(truncation.outputBytes)} of line ${endLine} (line is ${lastLineSize}). Full output: ${fullOutputPath}]`;
-		} else if (truncation.truncatedBy === "lines") {
-			outputText += `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines}. Full output: ${fullOutputPath}]`;
-		} else {
-			outputText += `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Full output: ${fullOutputPath}]`;
-		}
-	} else if (pathCorrections.length > 0) {
-		details = { pathCorrections };
-	}
+	const truncationNotice = buildTruncationNotice(truncation, plainFullOutput, fullOutputPath);
+	if (truncationNotice) outputText += truncationNotice;
 
 	outputText = appendDetachedProcessNote(outputText, task);
 	outputText = prependPathCorrectionNotes(outputText, pathCorrections);
+
+	let ansiOutput: string | undefined;
+	if (terminalOutput.includes("\u001b")) {
+		const ansiTruncation = truncateTail(terminalOutput);
+		let formattedAnsi = appendProtectedDirectoryWarning(ansiTruncation.content || "(no output)", protectedChanges);
+		if (truncationNotice) formattedAnsi += truncationNotice;
+		formattedAnsi = appendDetachedProcessNote(formattedAnsi, task);
+		formattedAnsi = prependPathCorrectionNotes(formattedAnsi, pathCorrections);
+		ansiOutput = buildAnsiOutputDetail(formattedAnsi, Buffer.byteLength(outputText, "utf-8"));
+	}
+
+	const details: BackgroundCommandToolDetails | undefined =
+		truncation.truncated || pathCorrections.length > 0 || ansiOutput !== undefined
+			? {
+					...(truncation.truncated ? { truncation, fullOutputPath } : {}),
+					...(pathCorrections.length > 0 ? { pathCorrections } : {}),
+					...(ansiOutput !== undefined ? { ansiOutput } : {}),
+				}
+			: undefined;
+
 	if (task.exitCode !== 0 && task.exitCode !== undefined) {
-		throw new Error(`${outputText}\n\nCommand exited with code ${task.exitCode}`);
+		const errorMessage = `${outputText}\n\nCommand exited with code ${task.exitCode}`;
+		const errorDetails = ansiOutput
+			? { ...details, ansiOutput: `${ansiOutput}\n\nCommand exited with code ${task.exitCode}` }
+			: details;
+		throw new CommandExecutionError(errorMessage, errorDetails);
 	}
 	return { content: [{ type: "text", text: outputText }], details };
+}
+
+function buildTruncationNotice(
+	truncation: TruncationResult,
+	fullOutput: string,
+	fullOutputPath: string | undefined,
+): string {
+	if (!truncation.truncated) return "";
+	const startLine = truncation.totalLines - truncation.outputLines + 1;
+	const endLine = truncation.totalLines;
+	if (truncation.lastLinePartial) {
+		const lastLineSize = formatSize(Buffer.byteLength(fullOutput.split("\n").pop() || "", "utf-8"));
+		return `\n\n[Showing last ${formatSize(truncation.outputBytes)} of line ${endLine} (line is ${lastLineSize}). Full output: ${fullOutputPath}]`;
+	}
+	if (truncation.truncatedBy === "lines") {
+		return `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines}. Full output: ${fullOutputPath}]`;
+	}
+	return `\n\n[Showing lines ${startLine}-${endLine} of ${truncation.totalLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Full output: ${fullOutputPath}]`;
 }
 
 /** Tells the model that processes it left running were adopted, and how to manage them. */

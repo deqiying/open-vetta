@@ -12,6 +12,7 @@ import type { ActivityTabId } from "@domains/activity-panel/registry/types";
 import type { ConversationScenario } from "@vetta-org/plugin-sdk";
 import { memo, type ReactNode } from "react";
 import { ChatExportHost } from "../ChatExportHost";
+import { ChatContentBand } from "./ChatContentBand";
 
 export interface DefaultChatViewProps {
 	readonly children: ReactNode;
@@ -128,7 +129,7 @@ export function DefaultChatView({
 							}}
 						/>
 						{subHeader}
-						{children}
+						<ChatContentBand>{children}</ChatContentBand>
 						{/*
 						 * 底部面板住在消息列内部，宽度跟着消息列走、不伸到活动面板下方：
 						 * 活动面板是与消息流并列的一列，横穿它的底边会把两列看成一块。

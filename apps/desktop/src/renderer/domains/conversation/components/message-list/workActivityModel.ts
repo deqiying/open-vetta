@@ -1,35 +1,24 @@
 import type { ToolCallBlock } from "@shared/store/atoms";
+import { previewTextTail } from "@vetta-org/theme-ui/chat/text-preview-tail";
 import type { GroupBlock } from "./progressGroupModel";
 
-export const WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS = 80;
+export const WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS = 100;
 
 export type WorkGroupActivity = { type: "tool"; block: ToolCallBlock } | { type: "thinking"; preview: string };
 
-/** Strip lightweight inline Markdown syntax for single-line plain-text previews. */
-function stripInlineMarkdown(text: string): string {
-	return text
-		.replace(/^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+)/gm, "")
-		.replace(/\*\*([^*]+)\*\*/g, "$1")
-		.replace(/__([^_]+)__/g, "$1")
-		.replace(/`([^`]+)`/g, "$1")
-		.replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,!?:;])/g, "$1$2");
-}
-
-/** Collapse streamed prose into one stable-width line while retaining its latest content. */
+/** Collapse streamed prose into one line while retaining its latest readable content. */
 export function compactWorkActivityText(text: string, maxCharacters = WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS): string {
-	const normalized = stripInlineMarkdown(text).replace(/\s+/g, " ").trim();
-	if (!normalized || maxCharacters <= 0) return "";
-	const characters = Array.from(normalized);
-	if (characters.length <= maxCharacters) return normalized;
-	if (maxCharacters === 1) return "…";
-	return `…${characters.slice(-(maxCharacters - 1)).join("")}`;
+	return previewTextTail(text, maxCharacters);
 }
 
 /**
  * Select the activity that best answers “what is the agent doing now?”.
  * A still-running tool wins over later settled calls because tool calls may execute concurrently.
  */
-export function selectWorkGroupActivity(blocks: readonly GroupBlock[]): WorkGroupActivity | null {
+export function selectWorkGroupActivity(
+	blocks: readonly GroupBlock[],
+	liveThinkingId?: string | null,
+): WorkGroupActivity | null {
 	for (let index = blocks.length - 1; index >= 0; index--) {
 		const block = blocks[index];
 		if (block.type === "tool_call" && block.status === "pending") {
@@ -40,7 +29,9 @@ export function selectWorkGroupActivity(blocks: readonly GroupBlock[]): WorkGrou
 	for (let index = blocks.length - 1; index >= 0; index--) {
 		const block = blocks[index];
 		if (block.type === "tool_call") return { type: "tool", block };
-		const preview = compactWorkActivityText(block.text);
+		const preview = previewTextTail(block.text, WORK_ACTIVITY_PREVIEW_MAX_CHARACTERS, {
+			streaming: block.id === liveThinkingId,
+		});
 		if (preview) return { type: "thinking", preview };
 	}
 

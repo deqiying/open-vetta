@@ -64,12 +64,12 @@ async function executeRun(
 	emit({ type: "run_start" });
 
 	try {
-		let pendingInput = await takeInput(request, "steering", state, signal);
+		let pendingInputs = await takePreModelCallInputs(request, state, signal);
 		while (true) {
 			signal.throwIfAborted();
-			if (pendingInput) {
-				appendInput(state, pendingInput, emit);
-				pendingInput = undefined;
+			if (pendingInputs.length > 0) {
+				appendInputs(state, pendingInputs, emit);
+				pendingInputs = [];
 			}
 			if (request.limits.maxModelCalls !== undefined && state.modelCalls >= request.limits.maxModelCalls) {
 				finish("max_model_calls", state, emit);
@@ -146,7 +146,7 @@ async function executeRun(
 					state.messages = [...(recovery.contextMessages ?? recovery.messages ?? state.messages)];
 					state.recoveryAttempts += 1;
 					state.consecutiveRecoveryAttempts += 1;
-					pendingInput = await takeInput(request, "steering", state, signal);
+					pendingInputs = await takePreModelCallInputs(request, state, signal);
 					continue;
 				}
 				finish("failed", state, emit, error);
@@ -176,15 +176,17 @@ async function executeRun(
 					state.messages = [...(completed.contextMessages ?? completed.messages ?? state.messages)];
 					state.recoveryAttempts += 1;
 					state.consecutiveRecoveryAttempts += 1;
-					pendingInput = await takeInput(request, "steering", state, signal);
+					pendingInputs = await takePreModelCallInputs(request, state, signal);
 					continue;
 				}
 				state.consecutiveRecoveryAttempts = 0;
 
-				pendingInput =
-					(await takeInput(request, "steering", state, signal)) ??
-					(await takeInput(request, "continuation", state, signal));
-				if (pendingInput) continue;
+				pendingInputs = await takePreModelCallInputs(request, state, signal);
+				if (pendingInputs.length === 0) {
+					const continuation = await takeInput(request, "continuation", state, signal);
+					if (continuation) pendingInputs = [continuation];
+				}
+				if (pendingInputs.length > 0) continue;
 				finish("completed", state, emit);
 				return;
 			}
@@ -211,13 +213,30 @@ async function executeRun(
 				signal,
 			);
 			state.messages.push(...batch.results);
+			const nextInputs: PendingInput[] = [];
+			const contextInput = await takeInput(request, "context", state, signal);
+			if (contextInput) nextInputs.push(contextInput);
 			if (batch.steeringMessages && batch.steeringMessages.length > 0) {
-				pendingInput = { kind: "steering", messages: batch.steeringMessages };
+				nextInputs.push({ kind: "steering", messages: batch.steeringMessages });
 			}
+			pendingInputs = nextInputs;
 		}
 	} catch (error) {
 		finish(signal.aborted ? "aborted" : "failed", state, emit, error);
 	}
+}
+
+async function takePreModelCallInputs(
+	request: AgentTurnRequest,
+	state: RunState,
+	signal: AbortSignal,
+): Promise<PendingInput[]> {
+	const inputs: PendingInput[] = [];
+	const contextInput = await takeInput(request, "context", state, signal);
+	if (contextInput) inputs.push(contextInput);
+	const steeringInput = await takeInput(request, "steering", state, signal);
+	if (steeringInput) inputs.push(steeringInput);
+	return inputs;
 }
 
 async function takeInput(
@@ -226,7 +245,12 @@ async function takeInput(
 	state: RunState,
 	signal: AbortSignal,
 ): Promise<PendingInput | undefined> {
-	const collector = kind === "steering" ? request.takeSteeringMessages : request.takeContinuationMessages;
+	const collector =
+		kind === "steering"
+			? request.takeSteeringMessages
+			: kind === "context"
+				? request.takeContextMessages
+				: request.takeContinuationMessages;
 	if (!collector) return undefined;
 	const messages = await interruptible(
 		collector({ modelCallIndex: state.modelCalls, messages: [...state.messages], signal }),
@@ -235,10 +259,16 @@ async function takeInput(
 	return messages.length === 0 ? undefined : { kind, messages };
 }
 
-function appendInput(state: RunState, input: PendingInput, emit: (event: AgentExecutionEvent) => void): void {
-	for (const message of input.messages) {
-		state.messages.push(message);
-		emit({ type: "input_message", kind: input.kind, message });
+function appendInputs(
+	state: RunState,
+	inputs: readonly PendingInput[],
+	emit: (event: AgentExecutionEvent) => void,
+): void {
+	for (const input of inputs) {
+		for (const message of input.messages) {
+			state.messages.push(message);
+			emit({ type: "input_message", kind: input.kind, message });
+		}
 	}
 }
 

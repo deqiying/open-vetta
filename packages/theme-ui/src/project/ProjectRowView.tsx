@@ -1,5 +1,5 @@
 import { cn } from "@vetta-org/ui/utils";
-import { useId, type JSX, type Ref } from "react";
+import { type DragEvent, useId, type JSX, type Ref } from "react";
 import { RunningPulseDot } from "../sidebar/RunningPulseDot";
 import { WaitingPulseBadge } from "../sidebar/WaitingPulseBadge";
 import { PROJECT_TYPE_ICONS, type ProjectTypeIconKey, REMOTE_PROJECT_ICON } from "./types";
@@ -7,6 +7,7 @@ import { PROJECT_TYPE_ICONS, type ProjectTypeIconKey, REMOTE_PROJECT_ICON } from
 export interface ProjectRowViewProps {
 	badge?: string;
 	displayName: string;
+	draggable?: boolean;
 	expanded: boolean;
 	hasRunning: boolean;
 	/** 组内有会话正等着用户处理；优先于运行灯。 */
@@ -15,6 +16,8 @@ export interface ProjectRowViewProps {
 	loading?: boolean;
 	newSessionTitle: string;
 	onCollapse: () => void;
+	onDragEnd?: () => void;
+	onDragStart?: (event: DragEvent<HTMLElement>) => void;
 	onExpand: () => void;
 	onInteract?: () => void;
 	onNavigateProject: () => void;
@@ -30,6 +33,7 @@ export interface ProjectRowViewProps {
 export function ProjectRowView({
 	badge,
 	displayName,
+	draggable,
 	expanded,
 	hasRunning,
 	hasWaiting = false,
@@ -37,6 +41,8 @@ export function ProjectRowView({
 	loading = false,
 	newSessionTitle,
 	onCollapse,
+	onDragEnd,
+	onDragStart,
 	onExpand,
 	onInteract,
 	onNavigateProject,
@@ -52,6 +58,9 @@ export function ProjectRowView({
 	return (
 		<div
 			ref={rowRef}
+			draggable={draggable}
+			onDragStart={onDragStart}
+			onDragEnd={onDragEnd}
 			className={cn(
 				"group flex w-full items-center gap-2 rounded-lg px-2.5 py-[6px] text-left transition-colors duration-100",
 				isActive ? "bg-accent text-foreground" : "hover:bg-accent/50",

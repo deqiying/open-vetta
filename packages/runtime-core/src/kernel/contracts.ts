@@ -100,6 +100,11 @@ export interface TurnInputQueue {
 	takeFollowUps(): readonly UserMessage[];
 	takeSteeringInputs?(): readonly QueuedSessionInput[];
 	takeFollowUpInputs?(): readonly QueuedSessionInput[];
+	/**
+	 * 非打断式取出活动 Turn 期间到达的异步上下文（如后台任务 / 子代理通知）。
+	 * 仅在工具批次完成后或即将结束 Turn 前调用，不跳过同批剩余工具，也不进用户可见队列。
+	 */
+	takeAsyncContext?(): readonly SessionContextRecord[];
 	enqueueFollowUps(messages: readonly UserMessage[], options?: { readonly internal?: boolean }): void;
 }
 

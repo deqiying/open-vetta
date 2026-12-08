@@ -11,11 +11,13 @@ import {
 } from "./SessionRowMoreButton";
 import { SessionTitleMarquee } from "./SessionTitleMarquee";
 import { prepareSidebarSelection } from "./useActiveSessionAutoScroll";
+import type { VerticalDragItemProps } from "./useVerticalDragSort";
 
 export interface DefaultSessionRowViewProps {
 	active: boolean;
 	/** When false, context menu is ignored (e.g. claw filter). */
 	contextMenuEnabled: boolean;
+	drag?: VerticalDragItemProps;
 	label: string;
 	/** Optional source-specific icon, used by non-session conversation sources such as Agent Teams. */
 	iconClassName?: string;
@@ -54,6 +56,7 @@ export interface DefaultSessionRowViewProps {
 export const DefaultSessionRowView = memo(function DefaultSessionRowView({
 	active,
 	contextMenuEnabled,
+	drag,
 	label,
 	iconClassName,
 	trailingAvatarUrls,
@@ -89,8 +92,23 @@ export const DefaultSessionRowView = memo(function DefaultSessionRowView({
 				: pinned
 					? "icon-[solar--pin-linear] text-primary/80"
 					: iconClassName;
+	const effectiveDrag = renaming || nested ? undefined : drag;
 	return (
-		<div className="group/session-row relative">
+		<div
+			className={cn("group/session-row relative", effectiveDrag?.dragging && "opacity-40")}
+			draggable={effectiveDrag?.draggable}
+			onDragStart={effectiveDrag?.onDragStart}
+			onDragEnd={effectiveDrag?.onDragEnd}
+			onDragOver={effectiveDrag?.onDragOver}
+			onDrop={effectiveDrag?.onDrop}
+		>
+			{effectiveDrag?.dropPosition === "before" && (
+				<span
+					aria-hidden="true"
+					data-drop-indicator="before"
+					className="pointer-events-none absolute inset-x-1 -top-px z-30 h-px bg-primary"
+				/>
+			)}
 			<button
 				type="button"
 				data-session-active={active ? "true" : undefined}
@@ -177,6 +195,13 @@ export const DefaultSessionRowView = memo(function DefaultSessionRowView({
 					className="rounded-r-md"
 					label={moreLabel}
 					onOpen={onOpenContextMenu}
+				/>
+			)}
+			{effectiveDrag?.dropPosition === "after" && (
+				<span
+					aria-hidden="true"
+					data-drop-indicator="after"
+					className="pointer-events-none absolute inset-x-1 -bottom-px z-30 h-px bg-primary"
 				/>
 			)}
 		</div>

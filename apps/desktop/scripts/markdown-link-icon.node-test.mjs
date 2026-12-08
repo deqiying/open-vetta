@@ -18,7 +18,7 @@ const { chromium } = playwrightRequire("playwright");
  * 取到 favicon 与退回通用地球图标这两种状态必须占同一个盒、并与 label 共享垂直中心。
  * 同时验证文件标签不会撑高正文行距。jsdom 没有真实布局，使用隔离的浏览器测量。
  */
-test("Markdown website icons stay centered and inline file links fit the prose line", { timeout: 60_000 }, async () => {
+test("Conversation badges match within prose and tool cards without expanding text lines", { timeout: 60_000 }, async () => {
 	const directory = await mkdtemp(join(buildCache, ".vetta-markdown-link-icon-"));
 	let server;
 	let browser;
@@ -91,6 +91,7 @@ test("Markdown website icons stay centered and inline file links fit the prose l
 						icon: box(icon),
 						labelBox: box(link.querySelector("span.truncate")),
 						badge: box(link),
+						fontSize: Number.parseFloat(getComputedStyle(link).fontSize),
 					};
 				}),
 			),
@@ -114,13 +115,17 @@ test("Markdown website icons stay centered and inline file links fit the prose l
 				drift <= 1,
 				`${where}: 图标中心与文字中心相差 ${drift.toFixed(2)}px（图标 ${row.icon.top.toFixed(2)}+${row.icon.height}，文字 ${row.labelBox.top.toFixed(2)}+${row.labelBox.height}）`,
 			);
-			assert.equal(row.icon.height, 14, `${where}: 图标保持徽标的 14px 尺寸`);
+			assert.ok(Math.abs(row.icon.height - row.fontSize) < 0.1, `${where}: 图标跟随标签字号`);
 			assert.ok(
 				row.icon.top >= row.badge.top && row.icon.top + row.icon.height <= row.badge.top + row.badge.height,
 				`${where}: 图标不应溢出徽标`,
 			);
 		}
-		for (const { width, zoom } of [{ width: 520, zoom: 1 }, { width: 190, zoom: 1.25 }]) {
+		const differences = [];
+		for (const { width, zoom, processScale } of [
+			{ width: 520, zoom: 1, processScale: 0.85 },
+			{ width: 190, zoom: 1.25, processScale: 1.2 },
+		]) {
 			await page.locator("#host").evaluate(
 				(host, { width, zoom }) => {
 					host.style.width = `${width}px`;
@@ -128,6 +133,9 @@ test("Markdown website icons stay centered and inline file links fit the prose l
 				},
 				{ width, zoom },
 			);
+			await page.locator("#process-prose").evaluate((process, scale) => {
+				process.style.setProperty("--process-font-scale", String(scale));
+			}, processScale);
 			const fileLinks = page.locator("#file-links");
 			const badge = fileLinks.getByRole("button", { name: "updater.e2e.ts" });
 			const { badgeHeight, badgeCenter, textCenter, fontSize, proseFontSize, lineHeight } = await badge.evaluate((button) => {
@@ -150,6 +158,36 @@ test("Markdown website icons stay centered and inline file links fit the prose l
 			const drift = (badgeCenter - textCenter) / zoom;
 			assert.ok(Math.abs(drift) <= 3, `${where}: file badge center differs from the text by ${drift.toFixed(2)}px`);
 			assert.ok(fontSize < proseFontSize && fontSize >= proseFontSize * 0.8, `${where}: file label should be slightly smaller`);
+			for (const [id, count] of [["mixed-prose", 8], ["process-prose", 2]]) {
+				const layout = await page.locator(`#${id}`).evaluate((surface) => {
+					const [plain, ...rows] = surface.querySelectorAll(".markdown-body > p");
+					return {
+						plainHeight: plain.getBoundingClientRect().height,
+						badges: rows.map((row) => {
+							const badge = row.querySelector("a, button, [data-inline-token]");
+							const rect = badge.getBoundingClientRect();
+							const text = row.querySelector("strong").getBoundingClientRect();
+							return {
+								label: badge.textContent,
+								height: rect.height,
+								lineHeight: row.getBoundingClientRect().height,
+								drift: Math.abs(rect.top + rect.height / 2 - text.top - text.height / 2),
+							};
+						}),
+					};
+				});
+				assert.equal(layout.badges.length, count, `${where} ${id}: every badge kind is rendered`);
+				const fileHeight = layout.badges[0].height;
+				for (const badge of layout.badges) {
+					const label = `${where} ${id} ${badge.label}`;
+					if (Math.abs(badge.height - fileHeight) > 1) {
+						differences.push(`${label}: badge height ${badge.height}px differs from file badge ${fileHeight}px`);
+					}
+					if (Math.abs(badge.lineHeight - layout.plainHeight) > 1 || badge.drift / zoom > 3) {
+						differences.push(`${label}: line ${badge.lineHeight}px vs plain ${layout.plainHeight}px, center drift ${badge.drift}px`);
+					}
+				}
+			}
 		}
 		const longBadge = page.getByRole("button", { name: "quality-gates-and-a-very-long-test-filename.test.mjs" });
 		assert.ok(
@@ -164,6 +202,34 @@ test("Markdown website icons stay centered and inline file links fit the prose l
 			}),
 			"long file names truncate without overflowing a narrow list",
 		);
+		const longRows = await page.locator("#mixed-prose li").evaluateAll((rows) => rows.map((row) => {
+			const badge = row.querySelector("a, button");
+			const label = badge.lastElementChild;
+			return badge.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
+				label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === "ellipsis";
+		}));
+		if (longRows.length !== 2 || longRows.some((fits) => !fits)) {
+			differences.push("long website and reference labels must truncate inside the narrow list");
+		}
+		const detail = page.locator("#detail-badges");
+		const toolGroup = detail.getByRole("button", { name: "3 Inspect files" });
+		assert.equal(await toolGroup.getAttribute("aria-expanded"), "false");
+		await toolGroup.click();
+		await detail.getByText("Tool server", { exact: true }).waitFor({ state: "visible" });
+		assert.equal(await toolGroup.getAttribute("aria-expanded"), "true");
+		const detailLabels = [
+			"Skill summary", "MCP summary", "1 issue", "+2", "Tool skill", "Tool server", "Knowledge topic",
+			"Settings context", "Plan approved", "Image 1", "Terminal error", "Block edit", "Net 3", "Preferences", "Suggested",
+		];
+		const heights = await Promise.all(detailLabels.map((label) => detail.getByText(label, { exact: true }).evaluate(
+			(label) => (label.closest(".conversation-detail-badge") ?? label).getBoundingClientRect().height,
+		)));
+		if (Math.max(...heights) - Math.min(...heights) > 1) {
+			differences.push(`standalone badges must match: ${detailLabels.map((label, index) => `${label} ${heights[index]}px`).join(", ")}`);
+		}
+		await toolGroup.click();
+		assert.equal(await toolGroup.getAttribute("aria-expanded"), "false");
+		assert.equal(differences.length, 0, differences.join("\n"));
 	} finally {
 		await browser?.close();
 		if (server) await new Promise((resolve) => server.close(resolve));

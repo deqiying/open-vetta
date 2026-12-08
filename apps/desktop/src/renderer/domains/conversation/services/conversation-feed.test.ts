@@ -1111,5 +1111,63 @@ describe("conversation feed", () => {
 				streamingOutput: undefined,
 			});
 		});
+
+		it("tracks streamingAnsiOutput during tool.update and settles it into uiDetails.ansiOutput on end or cancel", () => {
+			const ansiLive = "\u001b[46m RUN \u001b[49m suite";
+			const ansiFinal = "\u001b[32m✓ passed\u001b[39m";
+			const running = reduce(
+				freshFeed(),
+				events(turnStarted("t1", 10), toolStart("c3", "bash", "vitest", 11), {
+					...base(12),
+					channel: "runtime",
+					source: "tool",
+					type: "tool.update",
+					toolCallId: "c3",
+					toolName: "bash",
+					partialResult: { content: [{ type: "text", text: " RUN  suite" }], details: { ansiOutput: ansiLive } },
+				}),
+			);
+			const runningAgent = running.items.at(-1);
+			if (runningAgent?.kind !== "agent") throw new Error("expected agent");
+			expect(runningAgent.blocks[0]).toMatchObject({
+				streamingOutput: " RUN  suite",
+				streamingAnsiOutput: ansiLive,
+			});
+
+			const finished = reduce(
+				running,
+				events({
+					...base(14),
+					channel: "runtime",
+					source: "tool",
+					type: "tool.end",
+					toolCallId: "c3",
+					toolName: "bash",
+					isError: false,
+					result: { content: [{ type: "text", text: "✓ passed" }], details: { ansiOutput: ansiFinal } },
+					startedAt: 11,
+					durationMs: 3,
+					phases: [],
+				}),
+			);
+			const finishedAgent = finished.items.at(-1);
+			if (finishedAgent?.kind !== "agent") throw new Error("expected agent");
+			expect(finishedAgent.blocks[0]).toMatchObject({
+				result: "✓ passed",
+				streamingOutput: undefined,
+				streamingAnsiOutput: undefined,
+				uiDetails: { ansiOutput: ansiFinal },
+			});
+
+			const cancelled = reduce(running, events(turnEnded("conversation.turn.cancelled", "t1", 15)));
+			const cancelledAgent = cancelled.items.at(-1);
+			if (cancelledAgent?.kind !== "agent") throw new Error("expected agent");
+			expect(cancelledAgent.blocks[0]).toMatchObject({
+				status: "cancelled",
+				result: " RUN  suite",
+				streamingAnsiOutput: undefined,
+				uiDetails: { ansiOutput: ansiLive },
+			});
+		});
 	});
 });

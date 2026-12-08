@@ -6,9 +6,22 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { AnsiTerminalText } from "./AnsiTerminalText";
+import {
+	type AnsiSegment,
+	hasAnsiEscape,
+	joinAnsiSegmentLines,
+	parseAnsiSegments,
+	sliceAnsiSegmentsByChars,
+	splitAnsiSegmentsByLine,
+	stripAnsiText,
+} from "./ansi-parser";
+
+export { stripAnsiText };
 
 export type BashTerminalStatus = "pending" | "success" | "error" | "cancelled";
 
@@ -202,12 +215,13 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 	const isStreaming = status === "pending" && Boolean(streamingOutput);
 	const failed = status === "error" || isError === true;
 	const activeOutput = isStreaming ? streamingOutput : status === "pending" ? undefined : result;
-	const lines = activeOutput ? splitLines(activeOutput) : [];
+	const plainOutput = useMemo(() => (activeOutput ? stripAnsiText(activeOutput) : ""), [activeOutput]);
+	const lines = useMemo(() => (activeOutput ? splitLines(plainOutput) : []), [activeOutput, plainOutput]);
 	const lineCount = lines.length;
 	const isLong = Boolean(
 		!isStreaming &&
-			result &&
-			(lineCount > OUTPUT_COLLAPSE_LINE_LIMIT || result.length > OUTPUT_COLLAPSE_CHAR_LIMIT),
+			activeOutput &&
+			(lineCount > OUTPUT_COLLAPSE_LINE_LIMIT || plainOutput.length > OUTPUT_COLLAPSE_CHAR_LIMIT),
 	);
 	const [userToggledExpanded, setUserToggledExpanded] = useState<boolean | null>(null);
 	const liveScrollRef = useRef<HTMLDivElement>(null);
@@ -227,6 +241,42 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 		container.scrollTop = container.scrollHeight;
 	}, [isStreaming, streamingOutput]);
 
+	const expanded = !autoCollapseLongOutput ? true : (userToggledExpanded ?? !isLong);
+	const showFull = !isLong || expanded;
+
+	const previewContent = useMemo((): { readonly text?: string; readonly segments?: readonly AnsiSegment[] } => {
+		if (!activeOutput || showFull) return { text: activeOutput };
+		if (!hasAnsiEscape(activeOutput)) {
+			if (failed) {
+				const tail = lines.slice(-OUTPUT_ERROR_TAIL_LINES).join("\n");
+				return { text: lineCount > OUTPUT_ERROR_TAIL_LINES ? `…\n${tail}` : tail };
+			}
+			if (lineCount > OUTPUT_PREVIEW_LINES) {
+				return { text: `${lines.slice(0, OUTPUT_PREVIEW_LINES).join("\n")}\n…` };
+			}
+			return { text: `${activeOutput.slice(0, OUTPUT_COLLAPSE_CHAR_LIMIT)}…` };
+		}
+
+		const parsed = parseAnsiSegments(activeOutput);
+		const segmentLines = splitAnsiSegmentsByLine(parsed);
+		if (failed) {
+			const tailSegments = joinAnsiSegmentLines(segmentLines.slice(-OUTPUT_ERROR_TAIL_LINES));
+			return {
+				segments:
+					segmentLines.length > OUTPUT_ERROR_TAIL_LINES
+						? [{ text: "…\n", style: null }, ...tailSegments]
+						: tailSegments,
+			};
+		}
+		if (segmentLines.length > OUTPUT_PREVIEW_LINES) {
+			const headSegments = joinAnsiSegmentLines(segmentLines.slice(0, OUTPUT_PREVIEW_LINES));
+			return { segments: [...headSegments, { text: "\n…", style: null }] };
+		}
+		return {
+			segments: [...sliceAnsiSegmentsByChars(parsed, OUTPUT_COLLAPSE_CHAR_LIMIT), { text: "…", style: null }],
+		};
+	}, [activeOutput, failed, lineCount, lines, showFull]);
+
 	if (!activeOutput) return null;
 
 	const outputTitle = labels.outputTitle ?? "Output";
@@ -239,7 +289,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 				<div className="flex items-center gap-2 bg-muted/20 px-3 py-1">
 					<span className="text-[11px] font-medium text-muted-foreground/75">{outputTitle}</span>
 					<span className="text-[11px] tabular-nums text-muted-foreground/50">· {linesLabel}</span>
-					<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+					<span className="conversation-detail-badge rounded-full bg-primary/10 text-primary">
 						<span className="vetta-live-dot h-1.5 w-1.5 rounded-full bg-primary/80" aria-hidden="true" />
 						{liveBadge}
 					</span>
@@ -255,30 +305,18 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 					}}
 					className="max-h-[240px] overflow-auto border-t border-border/30 px-3 py-2 font-mono text-[12px] leading-[1.55]"
 				>
-					<pre className="m-0 min-w-0 whitespace-pre-wrap break-words text-foreground/75">{activeOutput}</pre>
+					<pre className="m-0 min-w-0 whitespace-pre-wrap break-words text-foreground/75">
+						<AnsiTerminalText text={activeOutput} />
+					</pre>
 				</div>
 			</div>
 		);
 	}
 
-	const expanded = !autoCollapseLongOutput ? true : (userToggledExpanded ?? !isLong);
 	const expandFullLabel = labels.expandOutput
 		? labels.expandOutput(lineCount)
 		: `Show full output (${lineCount} lines)`;
 	const collapseFullLabel = labels.collapseOutput ?? "Collapse output";
-	const showFull = !isLong || expanded;
-
-	const previewText = (() => {
-		if (showFull) return activeOutput;
-		if (failed) {
-			const tail = lines.slice(-OUTPUT_ERROR_TAIL_LINES).join("\n");
-			return lineCount > OUTPUT_ERROR_TAIL_LINES ? `…\n${tail}` : tail;
-		}
-		if (lineCount > OUTPUT_PREVIEW_LINES) {
-			return `${lines.slice(0, OUTPUT_PREVIEW_LINES).join("\n")}\n…`;
-		}
-		return `${activeOutput.slice(0, OUTPUT_COLLAPSE_CHAR_LIMIT)}…`;
-	})();
 
 	return (
 		<div className="border-t border-border/40">
@@ -286,7 +324,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 				<span className="text-[11px] font-medium text-muted-foreground/75">{outputTitle}</span>
 				<span className="text-[11px] tabular-nums text-muted-foreground/50">· {linesLabel}</span>
 				{failed && labels.outputErrorBadge ? (
-					<span className="rounded-full bg-destructive/15 px-1.5 py-px text-[10px] font-medium text-destructive">
+					<span className="conversation-detail-badge rounded-full bg-destructive/15 text-destructive">
 						{labels.outputErrorBadge}
 					</span>
 				) : null}
@@ -299,7 +337,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 							failed ? "text-destructive/85" : "text-foreground/75"
 						}`}
 					>
-						{activeOutput}
+						<AnsiTerminalText text={activeOutput} />
 					</pre>
 				</div>
 			) : (
@@ -309,7 +347,7 @@ export function BashTerminalResult({ children }: { readonly children?: ReactNode
 							failed ? "text-destructive/80" : "text-muted-foreground/70"
 						}`}
 					>
-						{previewText}
+						<AnsiTerminalText text={previewContent.text} segments={previewContent.segments} />
 					</pre>
 				</div>
 			)}
@@ -400,7 +438,9 @@ export function BashTerminalBackgroundTaskTail({
 					ref={tailRef}
 					className="max-h-[180px] overflow-auto border-t border-border/40 px-3 py-2 font-mono text-[12px] leading-[1.55]"
 				>
-					<pre className="m-0 min-w-0 whitespace-pre-wrap break-words text-foreground/75">{tail}</pre>
+					<pre className="m-0 min-w-0 whitespace-pre-wrap break-words text-foreground/75">
+						<AnsiTerminalText text={tail} />
+					</pre>
 				</div>
 			) : null}
 			<div className="flex items-center gap-1.5 border-t border-border/40 px-3 py-1.5 text-[10px] italic text-muted-foreground/55">

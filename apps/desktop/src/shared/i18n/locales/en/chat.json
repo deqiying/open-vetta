@@ -463,6 +463,12 @@
 	"chatExport": {
 		"defaultSessionName": "Vetta Session"
 	},
+	"contentWidth": {
+		"leftHandle": "Resize conversation content (left)",
+		"rightHandle": "Resize conversation content (right)",
+		"value": "{{width}} pixels",
+		"hint": "Drag or use the arrow keys to resize the conversation. Double-click to reset."
+	},
 	"chatView": {
 		"defaultSessionTitle": "Vetta Session",
 		"bottomPanelButton": {

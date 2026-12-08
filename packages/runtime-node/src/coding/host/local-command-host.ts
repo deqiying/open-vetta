@@ -12,6 +12,7 @@ import type {
 	DetachedProcessRegistry,
 } from "../shared/background-command-host.js";
 import type { ForegroundCommandExecutorOptions } from "../shared/foreground-command-executor.js";
+import { createTerminalOutputStreamNormalizer } from "../shared/text-decoding.js";
 import { isProcessGroupAlive, isSameProcessGroup, watchDetachedProcessGroup } from "./detached-process-group.js";
 import { killNodeProcessTree } from "./process-tree.js";
 
@@ -154,11 +155,23 @@ function createBackgroundProcessOperations(
 				windowsHide: true,
 			});
 			const decoder = new TextDecoder();
+			const streamNormalizer = options.normalizeOutput ? undefined : createTerminalOutputStreamNormalizer("ansi");
 			// Output goes to the command task, then to the adopted group once the shell is gone.
 			let deliverOutput = request.onOutput;
 			const onData = (data: Buffer): void => {
 				const decoded = decoder.decode(data, { stream: true });
-				const text = (options.normalizeOutput?.(decoded) ?? decoded).replaceAll("\r", "");
+				const text = streamNormalizer
+					? streamNormalizer.push(decoded)
+					: (options.normalizeOutput?.(decoded) ?? decoded).replaceAll("\r", "");
+				if (text) deliverOutput(text);
+			};
+			const flushDecoded = (): void => {
+				const trailingDecoded = decoder.decode();
+				const text = streamNormalizer
+					? streamNormalizer.push(trailingDecoded) + streamNormalizer.flush()
+					: trailingDecoded
+						? (options.normalizeOutput?.(trailingDecoded) ?? trailingDecoded).replaceAll("\r", "")
+						: "";
 				if (text) deliverOutput(text);
 			};
 			let settled = false;
@@ -175,6 +188,7 @@ function createBackgroundProcessOperations(
 					processGroupId === undefined ||
 					!isProcessGroupAlive(processGroupId)
 				) {
+					flushDecoded();
 					cleanup();
 					request.onExit(exitCode ?? undefined);
 					return;
@@ -182,6 +196,7 @@ function createBackgroundProcessOperations(
 				// Stragglers that exit right after the shell are not worth a task of their own.
 				const grace = setTimeout(() => {
 					if (stopping || !isProcessGroupAlive(processGroupId)) {
+						flushDecoded();
 						cleanup();
 						request.onExit(exitCode ?? undefined);
 						return;

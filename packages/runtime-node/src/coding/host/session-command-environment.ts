@@ -1,8 +1,6 @@
-import stripAnsi from "strip-ansi";
 import { createNodeCommandToolEnvironment, type NodeCommandToolEnvironment } from "../node-tool-environment.js";
 import type { DetachedProcessRegistry } from "../shared/background-command-host.js";
 import type { ForegroundCommandOperations } from "../shared/foreground-command-executor.js";
-import { sanitizeBinaryOutput } from "../shared/text-decoding.js";
 import {
 	createNodeBackgroundCommandHost,
 	createNodeForegroundCommandHost,
@@ -46,7 +44,7 @@ export function createNodeHostSessionCommandEnvironment(
 		foregroundCommand,
 		backgroundCommandHost: createNodeBackgroundCommandHost({
 			resolveShell: options.resolveShell,
-			normalizeOutput: options.normalizeOutput ?? ((value) => sanitizeBinaryOutput(stripAnsi(value))),
+			normalizeOutput: options.normalizeOutput,
 			detachedProcessRegistry: options.detachedProcessRegistry,
 		}),
 	});

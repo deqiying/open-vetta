@@ -1,5 +1,5 @@
 import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
-import { BashTerminal } from "@vetta-org/theme-ui/chat/BashTerminalCard";
+import { BashTerminal, stripAnsiText } from "@vetta-org/theme-ui/chat/BashTerminalCard";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import { CopyIconButton } from "./shared/CopyIconButton";
@@ -136,7 +136,9 @@ function BackgroundTaskTail({ task, tail }: { task: BgTask; tail?: string }): JS
 export function BashTerminalCard({
 	command,
 	result,
+	ansiResult,
 	streamingOutput,
+	streamingAnsiOutput,
 	status,
 	isError,
 	startedAt,
@@ -147,7 +149,9 @@ export function BashTerminalCard({
 }: {
 	command: string;
 	result: string | undefined;
+	ansiResult?: string | undefined;
 	streamingOutput?: string | undefined;
+	streamingAnsiOutput?: string | undefined;
 	status: ToolStatus;
 	isError: boolean | undefined;
 	startedAt: number | undefined;
@@ -158,7 +162,13 @@ export function BashTerminalCard({
 }): JSX.Element {
 	const { t } = useTranslation("chat");
 	const { autoCollapseLongCommandOutput } = useAtomValue(chatDisplayPreferencesAtom);
-	const outputState = resolveBashOutputState({ result, streamingOutput, status, runInBackground, backgroundTask });
+	const outputState = resolveBashOutputState({
+		result: ansiResult ?? result,
+		streamingOutput: streamingAnsiOutput ?? streamingOutput,
+		status,
+		runInBackground,
+		backgroundTask,
+	});
 	const copyableOutput = outputState.liveStreamingOutput ?? outputState.displayResult;
 
 	return (
@@ -211,7 +221,7 @@ export function BashTerminalCard({
 						<BashTerminal.CopyAction>
 							<CopyIconButton
 								showLabel
-								getText={() => copyableOutput}
+								getText={() => stripAnsiText(copyableOutput)}
 								label={t("bashTerminalCard.copyOutput")}
 							/>
 						</BashTerminal.CopyAction>

@@ -1,6 +1,7 @@
 import { Button } from "@vetta-org/ui/button";
 import type { JSX, ReactNode } from "react";
 import { useEffect, useRef } from "react";
+import { AnsiTerminalText } from "../chat/AnsiTerminalText";
 
 export type BackgroundTaskStatus = "running" | "completed" | "failed" | "killed";
 
@@ -247,7 +248,7 @@ function BashTaskCard({
 					ref={tailRef}
 					className="mt-1 max-h-[140px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border/40 bg-background/40 px-2 py-1.5 font-mono text-[10px] leading-relaxed text-muted-foreground"
 				>
-					{task.tail}
+					<AnsiTerminalText text={task.tail} />
 				</pre>
 			)}
 		</WorkCard>

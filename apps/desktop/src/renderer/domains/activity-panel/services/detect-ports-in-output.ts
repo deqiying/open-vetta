@@ -9,15 +9,18 @@
  * 摆一个转不通的端口给用户比少认一个更糟。
  */
 const ADDRESS_PATTERN = /(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5})\b/gi;
+const ANSI_ESCAPE_PATTERN =
+	/\u001b(?:\[[0-9:;<=>?]*[\x20-\x2f]*[\x40-\x7e]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[\x40-\x5f])/g;
 
 /** 一次最多认这么多个：跑歪的日志不该把候选列表刷满。 */
 const MAX_PORTS = 20;
 
 /** 输出里出现过的端口号，按出现顺序去重。 */
 export function detectPortsInOutput(text: string): number[] {
+	const plain = text.includes("\u001b") ? text.replace(ANSI_ESCAPE_PATTERN, "") : text;
 	const ports: number[] = [];
 	const seen = new Set<number>();
-	for (const match of text.matchAll(ADDRESS_PATTERN)) {
+	for (const match of plain.matchAll(ADDRESS_PATTERN)) {
 		const port = Number.parseInt(match[1] ?? "", 10);
 		if (!Number.isInteger(port) || port <= 0 || port > 65535 || seen.has(port)) continue;
 		seen.add(port);

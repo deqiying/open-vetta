@@ -124,4 +124,41 @@ describe("slimSessionEventForIpc", () => {
 		expect(text.length).toBe(16_384);
 		expect(decodeSessionEvent(slimed)).toBe(slimed);
 	});
+
+	it("preserves capped details.ansiOutput on tool.update while still stripping other large details", () => {
+		const ansiPrefix = "\u001b[32m".repeat(5_000);
+		const updateEvent: SessionEvent = {
+			schemaVersion: 1,
+			sessionId: "session-1",
+			eventId: "event-4",
+			timestamp: 13,
+			source: "tool",
+			type: "tool.update",
+			toolCallId: "call-3",
+			toolName: "bash",
+			partialResult: {
+				content: [{ type: "text", text: "RUN v3.2.6" }],
+				details: {
+					ansiOutput: `${ansiPrefix}\u001b[46m RUN \u001b[49m v3.2.6`,
+					huge: "x".repeat(50_000),
+				},
+			},
+		};
+
+		const slimed = slimSessionEventForIpc(updateEvent);
+		if (slimed.channel === "assistant" || slimed.type !== "tool.update") {
+			throw new Error("expected tool.update");
+		}
+		const partial = slimed.partialResult as {
+			content: Array<{ text: string }>;
+			details?: Record<string, unknown>;
+		};
+		expect(partial.content).toEqual([{ type: "text", text: "RUN v3.2.6" }]);
+		expect(partial.details).toBeDefined();
+		expect("huge" in (partial.details ?? {})).toBe(false);
+		const ansiOutput = String(partial.details?.ansiOutput ?? "");
+		expect(ansiOutput).toContain("\u001b[46m RUN \u001b[49m v3.2.6");
+		expect(ansiOutput.length).toBeLessThanOrEqual(24_576);
+		expect(ansiOutput.startsWith("[32m") || ansiOutput.startsWith("32m")).toBe(false);
+	});
 });

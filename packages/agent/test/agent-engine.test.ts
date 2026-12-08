@@ -501,6 +501,127 @@ describe("runAgentTurn", () => {
 		expect(events).toContainEqual({ type: "input_message", kind: "steering", message: steering });
 	});
 
+	it("drains non-interrupting context after a tool batch finishes without skipping sibling tools", async () => {
+		const executions: string[] = [];
+		const contexts: Message[][] = [];
+		const notification: Message = {
+			role: "user",
+			content: "<task-notification>b1 done</task-notification>",
+			timestamp: 2,
+		};
+		let pendingNotification: Message[] = [];
+		const tool = typedTool(async (value) => {
+			executions.push(value);
+			if (value === "one") pendingNotification = [notification];
+		});
+		const run = runAgentTurn({
+			...request([]),
+			resolveTools: async () => [tool],
+			resolveModelCall: scriptedResolver(
+				[
+					successResponse(
+						assistant(
+							[toolCall("first", "typed", { value: "one" }), toolCall("second", "typed", { value: "two" })],
+							"toolUse",
+						),
+					),
+					successResponse(assistant([{ type: "text", text: "observed notification" }])),
+				],
+				(context) => contexts.push([...context.messages]),
+			),
+			takeContextMessages: async () => pendingNotification.splice(0),
+		});
+		const events = await collect(run.events);
+		const result = await run.result;
+
+		expect(result).toMatchObject({ status: "completed", modelCalls: 2, toolCalls: 2 });
+		expect(executions).toEqual(["one", "two"]);
+		expect(contexts[1]?.slice(-3)).toMatchObject([
+			{ role: "toolResult", toolCallId: "first", isError: false },
+			{ role: "toolResult", toolCallId: "second", isError: false },
+			notification,
+		]);
+		expect(events).toContainEqual({ type: "input_message", kind: "context", message: notification });
+	});
+
+	it("drains context arriving during a text-only response before finishing the turn", async () => {
+		const notification: Message = {
+			role: "user",
+			content: "<task-notification>late</task-notification>",
+			timestamp: 2,
+		};
+		const contexts: Message[][] = [];
+		let pendingNotification: Message[] = [];
+		let callCount = 0;
+		const run = runAgentTurn({
+			...request([]),
+			resolveModelCall: scriptedResolver(
+				[
+					successResponse(assistant([{ type: "text", text: "first" }])),
+					successResponse(assistant([{ type: "text", text: "second" }])),
+				],
+				(context) => {
+					contexts.push([...context.messages]);
+					callCount += 1;
+					if (callCount === 1) pendingNotification = [notification];
+				},
+			),
+			takeContextMessages: async () => pendingNotification.splice(0),
+		});
+		const events = await collect(run.events);
+
+		await expect(run.result).resolves.toMatchObject({ status: "completed", modelCalls: 2 });
+		expect(contexts[1]?.slice(-2)).toEqual([assistant([{ type: "text", text: "first" }]), notification]);
+		expect(events).toContainEqual({ type: "input_message", kind: "context", message: notification });
+	});
+
+	it("injects both context and steering together when both arrive during a tool batch", async () => {
+		const notification: Message = {
+			role: "user",
+			content: "<task-notification>bg</task-notification>",
+			timestamp: 2,
+		};
+		const steering: Message = { role: "user", content: "steer now", timestamp: 3 };
+		const contexts: Message[][] = [];
+		let pendingContext: Message[] = [];
+		let pendingSteering: Message[] = [];
+		const tool = typedTool(async (value) => {
+			if (value === "one") {
+				pendingContext = [notification];
+				pendingSteering = [steering];
+			}
+		});
+		const run = runAgentTurn({
+			...request([]),
+			resolveTools: async () => [tool],
+			resolveModelCall: scriptedResolver(
+				[
+					successResponse(
+						assistant(
+							[toolCall("first", "typed", { value: "one" }), toolCall("second", "typed", { value: "two" })],
+							"toolUse",
+						),
+					),
+					successResponse(assistant([{ type: "text", text: "handled both" }])),
+				],
+				(context) => contexts.push([...context.messages]),
+			),
+			takeContextMessages: async () => pendingContext.splice(0),
+			takeSteeringMessages: async () => pendingSteering.splice(0),
+		});
+		const events = await collect(run.events);
+
+		await expect(run.result).resolves.toMatchObject({ status: "completed", modelCalls: 2 });
+		expect(contexts[1]?.slice(-4)).toMatchObject([
+			{ role: "toolResult", toolCallId: "first", isError: false },
+			{ role: "toolResult", toolCallId: "second", isError: true },
+			notification,
+			steering,
+		]);
+		expect(events).toContainEqual({ type: "input_message", kind: "context", message: notification });
+		expect(events).toContainEqual({ type: "input_message", kind: "steering", message: steering });
+	});
+
 	it("takes continuation input only after a natural stop", async () => {
 		const continuation = { role: "user", content: "continue", timestamp: 2 } as const;
 		const continuationBatches: Message[][] = [[continuation], []];

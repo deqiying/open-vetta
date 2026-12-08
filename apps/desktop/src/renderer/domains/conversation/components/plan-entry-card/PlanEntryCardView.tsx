@@ -35,7 +35,7 @@ export function PlanEntryCardView({ outline, labels, onOpen }: PlanEntryCardView
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="flex items-center gap-2">
 						<span className="truncate text-[13px] font-medium text-foreground">{labels.title}</span>
-						<PlanStatusBadge tone="approved" label={labels.approved} />
+						<PlanStatusBadge tone="approved" label={labels.approved} className="conversation-detail-badge" />
 					</span>
 					{labels.stepCount ? (
 						<span className="truncate text-[11px] text-muted-foreground">{labels.stepCount}</span>

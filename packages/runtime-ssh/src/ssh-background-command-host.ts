@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { createWriteStream, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-	BackgroundCommandHost,
-	BackgroundCommandOutputStore,
-	BackgroundCommandProcess,
-	BackgroundCommandProcessOperations,
-	SpawnBackgroundCommandProcessOptions,
+import {
+	type BackgroundCommandHost,
+	type BackgroundCommandOutputStore,
+	type BackgroundCommandProcess,
+	type BackgroundCommandProcessOperations,
+	createTerminalOutputStreamNormalizer,
+	type SpawnBackgroundCommandProcessOptions,
 } from "@vetta/runtime-node/coding";
 import { type SshConnection, type SshHelperClient, SshHelperClosedError } from "@vetta/ssh-transport";
 
@@ -91,6 +92,7 @@ function superviseThroughHelper(
 	};
 
 	void (async () => {
+		const normalizer = createTerminalOutputStreamNormalizer("ansi");
 		try {
 			const started = await initialHelper.call<HelperTaskStatus>("proc.spawn", {
 				command: options.command,
@@ -115,9 +117,14 @@ function superviseThroughHelper(
 					if (error instanceof SshHelperClosedError) continue;
 					throw error;
 				}
-				if (read.data) options.onOutput(read.data);
+				if (read.data) {
+					const normalized = normalizer.push(read.data);
+					if (normalized) options.onOutput(normalized);
+				}
 				offset = read.nextOffset;
 				if (read.status.state === "live" || read.data) continue;
+				const trailing = normalizer.flush();
+				if (trailing) options.onOutput(trailing);
 				if (read.status.state === "exited") options.onExit(read.status.exitCode);
 				// 进程不见了又没留下退出码：主机重启或被外部杀掉，结局不可知（ADR-0124）。
 				else options.onError(new Error("The remote task ended without reporting an exit status."));
@@ -153,7 +160,11 @@ function runOnChannel(
 ): BackgroundCommandProcess {
 	const controller = new AbortController();
 	const decoder = new TextDecoder();
-	const emit = (chunk: Uint8Array): void => onOutput(decoder.decode(chunk, { stream: true }));
+	const normalizer = createTerminalOutputStreamNormalizer("ansi");
+	const emit = (chunk: Uint8Array): void => {
+		const normalized = normalizer.push(decoder.decode(chunk, { stream: true }));
+		if (normalized) onOutput(normalized);
+	};
 
 	connection
 		.exec(command, {
@@ -165,7 +176,11 @@ function runOnChannel(
 			onStderr: emit,
 			signal: controller.signal,
 		})
-		.then((result) => onExit(result.exitCode))
+		.then((result) => {
+			const trailing = normalizer.push(decoder.decode()) + normalizer.flush();
+			if (trailing) onOutput(trailing);
+			onExit(result.exitCode);
+		})
 		.catch((error: unknown) => {
 			// 主动停止不是故障，不该在日志里冒出一条错误。
 			if (controller.signal.aborted) {

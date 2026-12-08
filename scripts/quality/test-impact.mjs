@@ -141,10 +141,17 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/domains/settings/components/OcrEngineSettings.test.tsx",
 		),
 	],
-	// The Chromium layout fixture is built by Vite in the test subprocess, outside the Vitest dependency graph.
+	// Chromium builds the fixture and its real styles with Vite, outside Vitest's dependency graph.
 	...[
 		"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
 		"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
+		"packages/theme-ui/src/styles.css",
+		"packages/theme-ui/src/chat/AskUserQuestionView.tsx",
+		"packages/theme-ui/src/chat/AssistantMessageView.tsx",
+		"packages/theme-ui/src/chat/EditDiffView.tsx",
+		"packages/theme-ui/src/chat/KnowledgeToolViews.tsx",
+		"packages/theme-ui/src/chat/MessageBlockSegmentsView.tsx",
+		"packages/theme-ui/src/chat/UserMessageView.tsx",
 	].map((source) => [
 		source,
 		desktopTests("src/renderer/domains/conversation/components/blocks/MarkdownLinkBadge.layout.test.ts"),
@@ -170,6 +177,14 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"apps/desktop/e2e/fixtures/app-frame-layout.tsx",
 		"apps/desktop/scripts/app-frame-layout.node-test.mjs",
 	].map((source) => [source, desktopTests("src/renderer/root-layout/AppFrame.layout.test.ts")]),
+	// The width fixture and its real Electron runner are loaded only in a subprocess.
+	...[
+		"apps/desktop/e2e/fixtures/conversation-content-width.tsx",
+		"apps/desktop/scripts/conversation-content-width.node-test.mjs",
+	].map((source) => [
+		source,
+		desktopTests("src/renderer/domains/conversation/components/chat-view/ChatContentBand.layout.test.ts"),
+	]),
 	["apps/desktop/src/renderer/remote-desktop-host.ts", desktopTests("src/renderer/remote-desktop-host.test.ts")],
 	// 编译脚本由子进程执行，声明只参与类型检查；两者均由 CLI 构建合同测试验收。
 	...[

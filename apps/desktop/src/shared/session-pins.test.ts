@@ -3,6 +3,7 @@ import {
 	mergeSessionPins,
 	parseSessionPins,
 	removeSessionPins,
+	reorderSessionPins,
 	serializeSessionPins,
 	sessionPinsFromSnapshot,
 	setSessionPinned,
@@ -89,5 +90,35 @@ describe("session pins", () => {
 			["two", 4],
 		]);
 		expect(mergeSessionPins(current, new Map([["one", 1]]))).toBe(current);
+	});
+
+	it("reorders a pinned subset by reassigning existing timestamps without disturbing other pins", () => {
+		const current = new Map([
+			["p1", 300],
+			["other-project", 250],
+			["p2", 200],
+			["p3", 100],
+		]);
+
+		const reordered = reorderSessionPins(current, ["p3", "p1", "p2"]);
+		expect(reordered.get("p3")).toBe(300);
+		expect(reordered.get("p1")).toBe(200);
+		expect(reordered.get("p2")).toBe(100);
+		expect(reordered.get("other-project")).toBe(250);
+
+		// 再次按相同顺序重排返回原引用，避免无意义写盘。
+		expect(reorderSessionPins(reordered, ["p3", "p1", "p2"])).toBe(reordered);
+		expect(reorderSessionPins(reordered, ["p3"])).toBe(reordered);
+	});
+
+	it("breaks duplicate timestamps when reordering while keeping all values positive", () => {
+		const tied = new Map([
+			["a", 1],
+			["b", 1],
+		]);
+
+		const reordered = reorderSessionPins(tied, ["b", "a"]);
+		expect(reordered.get("b")!).toBeGreaterThan(reordered.get("a")!);
+		expect(reordered.get("a")!).toBeGreaterThan(0);
 	});
 });

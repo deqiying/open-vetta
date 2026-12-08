@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+	CommandExecutionError,
 	type CommandSpawnHook,
 	type CommandToolExecutor,
 	CommandToolInputSchema,
@@ -317,5 +318,62 @@ describe("runtime command registration", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it("keeps plain text in content for models while preserving SGR styles in details.ansiOutput on success and failure", async () => {
+		const rawColored = "\u001b[2J\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[32mok\u001b[39m\r\n";
+		const updates: Array<{ text: string; ansiOutput?: string }> = [];
+		const okRuntime = createRuntimeRegistration("bash", "C:/workspace", {
+			operations: createOperations(rawColored, 0),
+		});
+
+		const okResult = await okRuntime.tool.execute({
+			sessionId: "session-1",
+			turnId: "turn-1",
+			toolCallId: "ansi-ok",
+			input: { command: "vitest", timeout: 10 },
+			signal: new AbortController().signal,
+			onUpdate: (update) => {
+				const first = update.content[0];
+				const details = update.details as { ansiOutput?: string } | undefined;
+				updates.push({
+					text: first?.type === "text" ? first.text : "",
+					ansiOutput: details?.ansiOutput,
+				});
+			},
+		});
+
+		expect(okResult.content).toEqual([{ type: "text", text: " RUN  ok\n" }]);
+		expect((okResult.details as { ansiOutput?: string } | undefined)?.ansiOutput).toBe(
+			"\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[32mok\u001b[39m\n",
+		);
+		expect(updates).toEqual([
+			{
+				text: " RUN  ok\n",
+				ansiOutput: "\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[32mok\u001b[39m\n",
+			},
+		]);
+
+		const failRuntime = createRuntimeRegistration("bash", "C:/workspace", {
+			operations: createOperations("\u001b[31mFAIL suite\u001b[39m", 1),
+		});
+		let caught: unknown;
+		try {
+			await failRuntime.tool.execute({
+				sessionId: "session-1",
+				turnId: "turn-1",
+				toolCallId: "ansi-fail",
+				input: { command: "vitest", timeout: 10 },
+				signal: new AbortController().signal,
+			});
+		} catch (error) {
+			caught = error;
+		}
+
+		expect(caught).toBeInstanceOf(CommandExecutionError);
+		expect((caught as Error).message).toBe("FAIL suite\n\nCommand exited with code 1");
+		expect((caught as CommandExecutionError).details).toMatchObject({
+			ansiOutput: "\u001b[31mFAIL suite\u001b[39m\n\nCommand exited with code 1",
+		});
 	});
 });

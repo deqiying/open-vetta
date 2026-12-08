@@ -6,6 +6,7 @@ import { SCHEDULE_SESSION_MARKER } from "../../../shared/scheduled-session";
 import {
 	parseSessionPins,
 	removeSessionPins,
+	reorderSessionPins,
 	type SessionPins,
 	sessionPinsFromSnapshot,
 	setSessionPinned,
@@ -143,6 +144,18 @@ export const removePinnedSessionsAtom = atom(null, (get, set, paths: Iterable<st
 			// 同上：失败时保留乐观值。
 		});
 });
+export const reorderPinnedSessionsAtom = atom(null, (get, set, orderedPaths: readonly string[]) => {
+	const current = get(pinnedSessionPathsAtom);
+	const next = reorderSessionPins(current, orderedPaths);
+	if (next === current) return;
+	set(pinnedSessionPathsAtom, new Map(next));
+	void window.vetta.sessionPins
+		?.reorder(orderedPaths)
+		.then((snapshot) => set(pinnedSessionPathsAtom, sessionPinsFromSnapshot(snapshot)))
+		.catch(() => {
+			// 主进程写入失败时保留乐观值；下一次广播会把它校正回来。
+		});
+});
 
 /** 旧版本把置顶存在 localStorage；首次同步时交给主进程，之后删掉。 */
 const LEGACY_SIDEBAR_SESSION_PINS_STORAGE_KEY = "vetta-sidebar-session-pins";
@@ -269,8 +282,8 @@ export const defaultConversationFilterAtom = atom(
 );
 /** 侧栏会话的分组方式：按项目分区，或把对话与项目会话平铺成一个列表。 */
 export type SidebarSessionGrouping = "project" | "flat";
-/** 侧栏会话的排序依据：最近回复时间（活跃会话靠前）或创建时间。 */
-export type SidebarSessionSort = "updated" | "created";
+/** 侧栏会话的排序依据：最近回复时间（活跃会话靠前）、创建时间或手动排序。 */
+export type SidebarSessionSort = "updated" | "created" | "manual";
 
 export interface SidebarSessionView {
 	grouping: SidebarSessionGrouping;
@@ -288,7 +301,7 @@ export function parseSidebarSessionView(value: unknown): SidebarSessionView {
 	if (input.schemaVersion !== SIDEBAR_SESSION_VIEW_SCHEMA_VERSION) return DEFAULT_SIDEBAR_SESSION_VIEW;
 	return {
 		grouping: input.grouping === "flat" ? "flat" : "project",
-		sort: input.sort === "created" ? "created" : "updated",
+		sort: input.sort === "created" || input.sort === "manual" ? input.sort : "updated",
 	};
 }
 
@@ -320,6 +333,159 @@ export const sidebarSessionViewAtom = atom(
 		const next = { ...get(sidebarSessionViewStateAtom), ...patch };
 		persistSidebarSessionView(next);
 		set(sidebarSessionViewStateAtom, next);
+	},
+);
+
+/**
+ * 侧栏未置顶会话的手动排序表：按列表作用域分桶存储稳定键顺序
+ * （如 `project:<cwd>`、`default`、`claw`、`flat`），与 `sidebarSessionViewAtom`
+ * 同属本机 UI 视图偏好，同步落盘到 localStorage，首屏零闪烁。
+ */
+export type SidebarSessionManualOrders = Readonly<Record<string, readonly string[]>>;
+
+export const SIDEBAR_SESSION_MANUAL_ORDER_STORAGE_KEY = "vetta-sidebar-session-manual-order";
+const SIDEBAR_SESSION_MANUAL_ORDER_SCHEMA_VERSION = 1;
+
+function dedupeNonEmptyStrings(items: readonly unknown[]): string[] {
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const item of items) {
+		if (typeof item !== "string" || item.length === 0 || seen.has(item)) continue;
+		seen.add(item);
+		result.push(item);
+	}
+	return result;
+}
+
+export function parseSidebarSessionManualOrders(value: unknown): Record<string, string[]> {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+	const input = value as { schemaVersion?: unknown; orders?: unknown };
+	if (input.schemaVersion !== SIDEBAR_SESSION_MANUAL_ORDER_SCHEMA_VERSION) return {};
+	if (typeof input.orders !== "object" || input.orders === null || Array.isArray(input.orders)) return {};
+	const result: Record<string, string[]> = {};
+	for (const [scopeKey, rawList] of Object.entries(input.orders as Record<string, unknown>)) {
+		if (!scopeKey || !Array.isArray(rawList)) continue;
+		const keys = dedupeNonEmptyStrings(rawList);
+		if (keys.length > 0) result[scopeKey] = keys;
+	}
+	return result;
+}
+
+function loadSidebarSessionManualOrders(): Record<string, string[]> {
+	try {
+		const raw = localStorage.getItem(SIDEBAR_SESSION_MANUAL_ORDER_STORAGE_KEY);
+		return raw ? parseSidebarSessionManualOrders(JSON.parse(raw) as unknown) : {};
+	} catch {
+		return {};
+	}
+}
+
+function persistSidebarSessionManualOrders(orders: SidebarSessionManualOrders): void {
+	try {
+		localStorage.setItem(
+			SIDEBAR_SESSION_MANUAL_ORDER_STORAGE_KEY,
+			JSON.stringify({ schemaVersion: SIDEBAR_SESSION_MANUAL_ORDER_SCHEMA_VERSION, orders }),
+		);
+	} catch {
+		// 隐私模式或配额不足时保留当前内存态。
+	}
+}
+
+/**
+ * 将重排后的可见子集回填到完整作用域顺序表里：
+ * - 先把当前列表尚未入表的新会话按展示顺序补到前面（与 manual 排序规则一致）；
+ * - 再只替换 `orderedSubsetKeys` 命中的槽位，保留折叠态/标签筛选未露出项的相对位置。
+ */
+export function applyScopedManualSessionOrder(
+	existingOrder: readonly string[],
+	baselineKeys: readonly string[],
+	orderedSubsetKeys: readonly string[],
+): string[] {
+	const existing = dedupeNonEmptyStrings(existingOrder);
+	const existingSet = new Set(existing);
+	const baseline = dedupeNonEmptyStrings(baselineKeys);
+	const unrecorded = baseline.filter((key) => !existingSet.has(key));
+	const base = [...unrecorded, ...existing];
+	const subset = dedupeNonEmptyStrings(orderedSubsetKeys);
+	if (subset.length < 2) return base;
+
+	const baseIndex = new Map(base.map((key, index) => [key, index]));
+	const slots: number[] = [];
+	const matched: string[] = [];
+	for (const key of subset) {
+		const index = baseIndex.get(key);
+		if (index === undefined) continue;
+		slots.push(index);
+		matched.push(key);
+	}
+	if (slots.length < 2) return base;
+
+	slots.sort((left, right) => left - right);
+	const next = [...base];
+	for (let i = 0; i < slots.length; i++) {
+		next[slots[i]!] = matched[i]!;
+	}
+	return next;
+}
+
+const sidebarSessionManualOrderStateAtom = atom<Record<string, string[]>>(loadSidebarSessionManualOrders());
+
+export const sidebarSessionManualOrderAtom = atom((get) => get(sidebarSessionManualOrderStateAtom));
+
+export const reorderManualSessionsAtom = atom(
+	null,
+	(
+		get,
+		set,
+		input: {
+			scopeKey: string;
+			baselineKeys: readonly string[];
+			orderedSubsetKeys: readonly string[];
+		},
+	) => {
+		const current = get(sidebarSessionManualOrderStateAtom);
+		const existing = current[input.scopeKey] ?? [];
+		const nextScopeOrder = applyScopedManualSessionOrder(existing, input.baselineKeys, input.orderedSubsetKeys);
+		const next = { ...current, [input.scopeKey]: nextScopeOrder };
+		persistSidebarSessionManualOrders(next);
+		set(sidebarSessionManualOrderStateAtom, next);
+		// 从「回复时间 / 创建时间」拖动未置顶会话时，自动切到「手动排序」使新顺序立即生效且持久。
+		if (get(sidebarSessionViewStateAtom).sort !== "manual") {
+			set(sidebarSessionViewAtom, { sort: "manual" });
+		}
+	},
+);
+
+/** 删除会话或移除项目时清理手动排序表中的失效条目。 */
+export const pruneManualSessionOrderAtom = atom(
+	null,
+	(get, set, input: { sessionPaths?: Iterable<string>; scopeKeys?: Iterable<string> }) => {
+		const current = get(sidebarSessionManualOrderStateAtom);
+		const removedKeys = new Set<string>();
+		if (input.sessionPaths) {
+			for (const path of input.sessionPaths) {
+				removedKeys.add(path);
+				removedKeys.add(`conversation:${path}`);
+			}
+		}
+		const removedScopes = new Set(input.scopeKeys ?? []);
+		if (removedKeys.size === 0 && removedScopes.size === 0) return;
+
+		let changed = false;
+		const next: Record<string, string[]> = {};
+		for (const [scopeKey, keys] of Object.entries(current)) {
+			if (removedScopes.has(scopeKey)) {
+				changed = true;
+				continue;
+			}
+			const filtered = removedKeys.size > 0 ? keys.filter((key) => !removedKeys.has(key)) : keys;
+			if (filtered.length !== keys.length) changed = true;
+			if (filtered.length > 0) next[scopeKey] = filtered;
+			else if (keys.length > 0) changed = true;
+		}
+		if (!changed) return;
+		persistSidebarSessionManualOrders(next);
+		set(sidebarSessionManualOrderStateAtom, next);
 	},
 );
 

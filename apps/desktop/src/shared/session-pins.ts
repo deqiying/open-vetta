@@ -77,6 +77,53 @@ export function mergeSessionPins(current: SessionPins, incoming: SessionPins): S
 	return next ?? current;
 }
 
+/**
+ * 按新顺序重排指定子集的置顶会话：
+ * - 只重分配这批路径原本持有的 `pinnedAt` 降序时间戳，不扰动其他项目/工作空间的置顶；
+ * - 严格保持递减且全为正数，避免时钟抬高导致后续新置顶排不到前面；
+ * - 顺序未变化时返回原引用，便于调用方跳过落盘与广播。
+ */
+export function reorderSessionPins(current: SessionPins, orderedPaths: readonly string[]): SessionPins {
+	const requested: string[] = [];
+	const seen = new Set<string>();
+	for (const path of orderedPaths) {
+		if (!path || seen.has(path) || !current.has(path)) continue;
+		seen.add(path);
+		requested.push(path);
+	}
+	if (requested.length < 2) return current;
+
+	const currentOrder = [...requested].sort((left, right) => (current.get(right) ?? 0) - (current.get(left) ?? 0));
+	const timestamps = currentOrder.map((path) => current.get(path)!);
+	const alreadyStrictlyOrdered =
+		currentOrder.every((path, index) => path === requested[index]) &&
+		timestamps.every((value, index) => index === 0 || value < timestamps[index - 1]!);
+	if (alreadyStrictlyOrdered) return current;
+
+	// 保证严格递减：若存在历史相同时间戳则依次减 1，必要时整体平移保持为正数。
+	const reassigned = [...timestamps];
+	for (let i = 1; i < reassigned.length; i++) {
+		reassigned[i] = Math.min(reassigned[i]!, reassigned[i - 1]! - 1);
+	}
+	const minValue = reassigned[reassigned.length - 1]!;
+	if (minValue <= 0) {
+		const shift = 1 - minValue;
+		for (let i = 0; i < reassigned.length; i++) reassigned[i] = reassigned[i]! + shift;
+	}
+
+	const next = new Map(current);
+	let changed = false;
+	for (let i = 0; i < requested.length; i++) {
+		const path = requested[i]!;
+		const value = reassigned[i]!;
+		if (next.get(path) !== value) {
+			next.set(path, value);
+			changed = true;
+		}
+	}
+	return changed ? next : current;
+}
+
 function readPinEntries(entries: readonly unknown[]): Map<string, number> {
 	const pins = new Map<string, number>();
 	for (const entry of entries) {

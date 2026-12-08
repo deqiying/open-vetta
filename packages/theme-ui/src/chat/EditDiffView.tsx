@@ -33,17 +33,17 @@ export function DiffPreviewView({
 			<div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/50">
 				<span className="font-medium text-muted-foreground/60">diff</span>
 				{modeBadge !== undefined && (
-					<span className="rounded bg-violet-500/10 px-1.5 py-0.5 font-medium text-violet-600 dark:text-violet-400">
+					<span className="conversation-detail-badge rounded bg-primary/10 text-primary">
 						{modeBadge}
 					</span>
 				)}
-				<span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">
+				<span className="conversation-detail-badge rounded bg-emerald-500/15 text-emerald-400">
 					+{statsAdded}
 				</span>
-				<span className="rounded bg-red-500/10 px-1.5 py-0.5 font-medium text-red-600 dark:text-red-400">
+				<span className="conversation-detail-badge rounded bg-destructive/15 text-destructive">
 					-{statsRemoved}
 				</span>
-				<span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground/60">{netLabel}</span>
+				<span className="conversation-detail-badge rounded bg-muted text-muted-foreground/60">{netLabel}</span>
 			</div>
 			<div className="max-h-[420px] overflow-auto rounded-md bg-muted/25 py-2 font-mono text-[11px] leading-[1.5]">
 				{lines.map((line, index) => (
@@ -83,16 +83,16 @@ export function AnchorEditsFallbackView({
 	return (
 		<div className="space-y-3">
 			<div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/50">
-				<span className="rounded bg-violet-500/10 px-1.5 py-0.5 font-medium text-violet-600 dark:text-violet-400">
+				<span className="conversation-detail-badge rounded bg-primary/10 text-primary">
 					{badge}
 				</span>
-				<span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground/60">×{items.length}</span>
+				<span className="conversation-detail-badge rounded bg-muted text-muted-foreground/60">×{items.length}</span>
 			</div>
 			{items.map((item, index) => (
 				<div key={`${index}-${item.anchorLabel}`} className="space-y-1.5">
 					<div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/50">
-						<span className="rounded bg-violet-500/10 px-1.5 py-0.5 font-mono font-medium text-violet-600 dark:text-violet-400">
-							{item.anchorLabel}
+						<span className="conversation-detail-badge rounded bg-primary/10 font-mono text-primary" title={item.anchorLabel}>
+							<span className="truncate">{item.anchorLabel}</span>
 						</span>
 						<span className="text-muted-foreground/60">{item.actionLabel}</span>
 					</div>

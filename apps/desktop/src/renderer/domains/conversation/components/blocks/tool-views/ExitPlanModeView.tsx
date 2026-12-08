@@ -38,7 +38,7 @@ export function ExitPlanModeView({ block }: { block: ExitPlanModeBlock }): JSX.E
 		<div className="rounded-xl border border-border/50 bg-card/40 px-3.5 pb-3 pt-3">
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<span className="text-[12px] font-medium text-foreground">{t("planMode.toolCard.title")}</span>
-				<PlanStatusBadge tone={DECISION_TONE[state]} label={label} />
+				<PlanStatusBadge tone={DECISION_TONE[state]} label={label} className="conversation-detail-badge" />
 			</div>
 			<MarkdownContent text={plan} className="text-[13px]" />
 		</div>

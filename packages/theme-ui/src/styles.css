@@ -8,6 +8,40 @@
 /* 会话消息流的上下渐隐：两层 mask 把滚动条槽位排除在渐隐之外。 */
 @import "./chat/message-feed-fade.css";
 
+/* Badge geometry is shared; each surface keeps its own semantics, colors and actions. */
+.conversation-inline-badge,
+.conversation-detail-badge {
+	box-sizing: border-box;
+	display: inline-flex;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	align-items: center;
+	gap: 0.25rem;
+	padding-block: 0;
+	padding-inline: 0.375rem;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.conversation-inline-badge {
+	vertical-align: middle;
+	font-size: 0.9em;
+	line-height: 1.1;
+}
+
+.conversation-inline-badge-icon {
+	inline-size: 1em;
+	block-size: 1em;
+	flex: none;
+}
+
+.conversation-detail-badge {
+	block-size: 1.8em;
+	flex-wrap: nowrap;
+	font-size: calc(10px * var(--vetta-font-scale, 1));
+	line-height: 1.2;
+}
+
 @keyframes pulse {
 	0%,
 	100% {

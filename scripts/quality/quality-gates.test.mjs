@@ -570,11 +570,12 @@ describe("affected package selection", () => {
 		]);
 	});
 
-	it("selects the Chromium layout test for Markdown badge fixture changes", () => {
-		const plan = createImpactTestPlan([
-			"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
-			"apps/desktop/scripts/markdown-link-icon.node-test.mjs",
-		]);
+	it.each([
+		["apps/desktop/scripts/markdown-link-icon.fixture.tsx", "apps/desktop/scripts/markdown-link-icon.node-test.mjs"],
+		["packages/theme-ui/src/styles.css"],
+		["packages/theme-ui/src/chat/KnowledgeToolViews.tsx"],
+	])("selects Chromium layout coverage for conversation badges (%s)", (...sources) => {
+		const plan = createImpactTestPlan(sources);
 		expect(plan.selectionErrors).toEqual([]);
 		expect(plan.targets).toMatchObject([
 			{
@@ -583,6 +584,23 @@ describe("affected package selection", () => {
 				relatedSources: [],
 			},
 		]);
+	});
+
+	it("selects the isolated Electron test for either conversation resize fixture input", () => {
+		for (const source of [
+			"apps/desktop/e2e/fixtures/conversation-content-width.tsx",
+			"apps/desktop/scripts/conversation-content-width.node-test.mjs",
+		]) {
+			const plan = createImpactTestPlan([source]);
+			expect(plan.selectionErrors).toEqual([]);
+			expect(plan.targets).toMatchObject([
+				{
+					key: "desktop",
+					directTests: ["src/renderer/domains/conversation/components/chat-view/ChatContentBand.layout.test.ts"],
+					relatedSources: [],
+				},
+			]);
+		}
 	});
 
 	it("accepts deleted files when covered by valid explicit regression test mappings", () => {
@@ -946,6 +964,8 @@ describe("CI unit test coverage", () => {
 		expect(workflow).toContain("os: [ubuntu-latest, windows-latest]");
 		expect(workflow).toContain("fetch-depth: 0");
 		expect(workflow).toContain("command -v rg >/dev/null || { sudo apt-get update");
+		expect(workflow).toContain("command -v fd >/dev/null || command -v fdfind >/dev/null");
+		expect(workflow).toContain("fd-find");
 		expect(workflow).toContain("Get-Command rg -ErrorAction SilentlyContinue");
 		expect(workflow).toContain("bun run test:changed --base");
 	});

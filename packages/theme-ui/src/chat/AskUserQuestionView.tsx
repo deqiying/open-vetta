@@ -130,8 +130,8 @@ function QuestionBody({
 		<div className="rounded-lg border border-border/60 bg-background/40 p-2">
 			<div className="mb-2 flex flex-col gap-1">
 				{showHeader && question.header && (
-					<span className="self-start rounded bg-muted px-1.5 py-0.5 text-[10px] leading-5 text-muted-foreground">
-						{question.header}
+					<span className="conversation-detail-badge self-start rounded bg-muted text-muted-foreground" title={question.header}>
+						<span className="truncate">{question.header}</span>
 					</span>
 				)}
 				<span className="break-words text-[12px] leading-5 text-foreground/90">{question.question}</span>
@@ -157,9 +157,10 @@ function QuestionBody({
 									{opt.badges.map((b) => (
 										<span
 											key={b}
-											className="whitespace-nowrap rounded-full bg-primary/15 px-1 text-[9px] leading-4 text-primary"
+											title={b}
+											className="conversation-detail-badge rounded-full bg-primary/15 text-primary"
 										>
-											{b}
+											<span className="truncate">{b}</span>
 										</span>
 									))}
 								</div>

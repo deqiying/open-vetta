@@ -42,6 +42,16 @@ export interface CommandToolExecutor {
 	execute(request: CommandToolExecutorRequest): Promise<RuntimeToolResult>;
 }
 
+export class CommandExecutionError extends Error {
+	readonly details?: unknown;
+
+	constructor(message: string, details?: unknown) {
+		super(message);
+		this.name = "CommandExecutionError";
+		this.details = details;
+	}
+}
+
 export interface CreateCommandToolOptions {
 	readonly name: CommandToolName;
 	readonly description: string;

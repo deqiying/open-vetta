@@ -86,6 +86,7 @@ export type {
 	SpawnBackgroundCommandOptions,
 } from "./shared/background-command-service.js";
 export {
+	CommandExecutionError,
 	type CommandToolExecutor,
 	type CommandToolExecutorRequest,
 	type CommandToolInput,
@@ -117,7 +118,16 @@ export {
 	type ToolPathHost,
 	type ToolPathSyntax,
 } from "./shared/path-resolution.js";
-export { decodeTextBuffer, sanitizeBinaryOutput } from "./shared/text-decoding.js";
+export {
+	buildAnsiOutputDetail,
+	createTerminalOutputStreamNormalizer,
+	decodeTextBuffer,
+	sanitizeBinaryOutput,
+	sanitizeTerminalOutput,
+	sliceTerminalOutputTail,
+	stripTerminalOutput,
+	type TerminalOutputStreamNormalizer,
+} from "./shared/text-decoding.js";
 export {
 	collectToolProcess,
 	spawnLocalToolProcess,

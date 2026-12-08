@@ -127,6 +127,52 @@ describe("ProjectService", () => {
 		expect(fixture.getConfig().archivedProjects).toEqual([]);
 		expect(fixture.createDirectory).not.toHaveBeenCalled();
 	});
+
+	it("reorders a visible subset while preserving other workspaces' slots and concurrent additions", async () => {
+		const fixture = createFixture({
+			projects: [
+				{ path: "C:\\workspace\\a", name: "a" },
+				{ path: "C:\\workspace\\other-space-1", name: "other-space-1" },
+				{ path: "C:\\workspace\\b", name: "b" },
+				{ path: "C:\\workspace\\other-space-2", name: "other-space-2" },
+				{ path: "C:\\workspace\\batch-1", name: "batch-1" },
+			],
+		});
+
+		await fixture.service.reorder(["C:\\workspace\\batch-1", "C:\\workspace\\a", "C:\\workspace\\b"]);
+
+		expect(fixture.getConfig().projects.map((p) => p.path)).toEqual([
+			"C:\\workspace\\batch-1",
+			"C:\\workspace\\other-space-1",
+			"C:\\workspace\\a",
+			"C:\\workspace\\other-space-2",
+			"C:\\workspace\\b",
+		]);
+		expect(fixture.broadcastChanged.mock.calls.length).toBe(1);
+
+		// 顺序未变化时不写盘也不广播。
+		await fixture.service.reorder(["c:/workspace/batch-1", "c:/workspace/a", "c:/workspace/b"]);
+		expect(fixture.broadcastChanged.mock.calls.length).toBe(1);
+	});
+
+	it("reorders remote ssh projects with case-sensitive matching alongside local projects", async () => {
+		const fixture = createFixture({
+			projects: [
+				{ path: "ssh://build-01/srv/App", name: "App" },
+				{ path: "ssh://build-01/srv/app", name: "app" },
+				{ path: "C:\\workspace\\local", name: "local" },
+			],
+		});
+
+		await fixture.service.reorder(["C:\\workspace\\local", "ssh://build-01/srv/app", "ssh://build-01/srv/App"]);
+
+		expect(fixture.getConfig().projects.map((p) => p.path)).toEqual([
+			"C:\\workspace\\local",
+			"ssh://build-01/srv/app",
+			"ssh://build-01/srv/App",
+		]);
+		expect(fixture.broadcastChanged.mock.calls.length).toBe(1);
+	});
 });
 
 describe("ProjectService 与远程项目", () => {

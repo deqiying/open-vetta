@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { getVettaHomePath } from "@vetta/action-rpc";
 import { atomicWriteJSON } from "@vetta/toolkit/atomic-write";
 import {
+	reorderSessionPins as applySessionPinsReorder,
 	emptySessionPins,
 	mergeSessionPins,
 	parseSessionPins,
@@ -74,6 +75,10 @@ export function pinSession(input: { path: string; pinned: boolean }, filePath = 
 
 export function forgetSessionPins(paths: readonly string[], filePath = DEFAULT_PATH): SessionPins {
 	return commit(filePath, removeSessionPins(snapshot(filePath), paths));
+}
+
+export function reorderSessionPins(orderedPaths: readonly string[], filePath = DEFAULT_PATH): SessionPins {
+	return commit(filePath, applySessionPinsReorder(snapshot(filePath), orderedPaths));
 }
 
 /** 旧版本把置顶存在渲染进程的 localStorage 里；首次启动时由渲染进程交上来合并。 */

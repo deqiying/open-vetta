@@ -1,6 +1,7 @@
 import { type Static, Type } from "@sinclair/typebox";
 import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
 import type { BackgroundCommandService, BackgroundCommandStatus } from "@vetta/runtime-tools";
+import stripAnsi from "strip-ansi";
 import { truncateBackgroundTaskOutputTail } from "../../output-truncation.js";
 import { TASK_OUTPUT_TOOL_DESCRIPTION } from "./description.js";
 
@@ -45,10 +46,11 @@ export function createTaskOutputTool(options: TaskOutputToolOptions): RuntimeToo
 			}
 
 			const fromStart = request.input.from_start ?? false;
-			const chunk = options.backgroundService.readOutput(task.id, {
+			const rawChunk = options.backgroundService.readOutput(task.id, {
 				fromStart,
 				advanceCursor: true,
 			});
+			const chunk = rawChunk ? stripAnsi(rawChunk) : "";
 			const statusLine =
 				task.status === "running"
 					? `Task ${task.id} is running (started ${new Date(task.startedAt).toISOString()})`

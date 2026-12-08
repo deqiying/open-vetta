@@ -4,7 +4,8 @@ import {
 } from "@shared/components/message-feed/useMessageFeedScrollModel";
 import { activityPanelResizingAtom, type ChatConversationItem } from "@shared/store/atoms";
 import { useAtomValue } from "jotai";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
+import { ChatContentLayoutContext } from "../components/chat-view/chat-content-width";
 
 interface MessageListScrollModelInput {
 	isStreaming: boolean;
@@ -30,11 +31,13 @@ export function useMessageListScrollModel({
 	onInitialTargetHandled,
 }: MessageListScrollModelInput): MessageListScrollModel {
 	const activityPanelResizing = useAtomValue(activityPanelResizingAtom);
+	const contentLayout = useContext(ChatContentLayoutContext);
 	const feed = useMessageFeedScrollModel({
 		active: isStreaming,
 		items: messages,
 		resetKey: sessionId,
-		layoutResizing: activityPanelResizing,
+		layoutResizing: activityPanelResizing || contentLayout?.resizing,
+		rememberVisibleItem: contentLayout !== null,
 		initialTargetKey,
 		getItemKey: getMessageKey,
 		onInitialTargetHandled,

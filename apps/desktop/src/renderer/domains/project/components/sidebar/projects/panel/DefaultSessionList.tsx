@@ -1,11 +1,17 @@
 import type { DefaultConversationFilter } from "@shared/store/atoms";
 import { DefaultSessionListView } from "@vetta-org/theme-ui/project/DefaultSessionListView";
 import { DefaultSessionRowView } from "@vetta-org/theme-ui/project/DefaultSessionRowView";
-import { memo, useCallback } from "react";
+import type {
+	VerticalDragHandlers,
+	VerticalDragItemProps,
+	VerticalDropPosition,
+} from "@vetta-org/theme-ui/project/useVerticalDragSort";
+import { memo, useCallback, useMemo } from "react";
 import {
 	type DefaultSessionListItemView,
 	useDefaultSessionListModel,
 } from "../../../../hooks/useDefaultSessionListModel";
+import { useSidebarSessionDrag } from "../../../../hooks/useSidebarSessionDrag";
 import type { SidebarConversationInfo } from "../../../../services/sidebar-conversation-projection";
 import type { SidebarConversationOrigin } from "../../../../services/sidebar-flat-conversations";
 
@@ -15,6 +21,9 @@ import type { SidebarConversationOrigin } from "../../../../services/sidebar-fla
  * 三个箭头函数每次渲染都换引用，下游 DefaultSessionRowView 的 memo 会全部落空。
  */
 const DefaultSessionRow = memo(function DefaultSessionRow({
+	dragHandlers,
+	dragging,
+	dropPosition,
 	item,
 	contextMenuEnabled,
 	moreLabel,
@@ -24,6 +33,9 @@ const DefaultSessionRow = memo(function DefaultSessionRow({
 	onSelect,
 	onToggleGroup,
 }: {
+	dragHandlers?: VerticalDragHandlers;
+	dragging: boolean;
+	dropPosition: VerticalDropPosition | null;
 	item: DefaultSessionListItemView;
 	contextMenuEnabled: boolean;
 	moreLabel: string;
@@ -44,11 +56,24 @@ const DefaultSessionRow = memo(function DefaultSessionRow({
 		() => (groupTaskId ? onToggleGroup(groupTaskId) : onSelect(session)),
 		[groupTaskId, onSelect, onToggleGroup, session],
 	);
+	const drag = useMemo<VerticalDragItemProps | undefined>(() => {
+		if (!dragHandlers || item.renaming || item.nested) return undefined;
+		return {
+			draggable: true,
+			dragging,
+			dropPosition,
+			onDragStart: (event) => dragHandlers.onDragStart(event, item.key),
+			onDragEnd: dragHandlers.onDragEnd,
+			onDragOver: (event) => dragHandlers.onDragOver(event, item.key),
+			onDrop: (event) => dragHandlers.onDrop(event, item.key),
+		};
+	}, [dragHandlers, dragging, dropPosition, item.key, item.nested, item.renaming]);
 
 	return (
 		<DefaultSessionRowView
 			active={item.active}
 			contextMenuEnabled={contextMenuEnabled && !groupTaskId}
+			drag={drag}
 			groupCount={item.groupCount}
 			groupExpanded={item.groupExpanded}
 			nested={item.nested}
@@ -91,12 +116,20 @@ export const DefaultSessionList = memo(function DefaultSessionList(
 	props: DefaultSessionListProps,
 ): JSX.Element {
 	const model = useDefaultSessionListModel(props);
+	const renderedRows = model.showAll ? model.sessions : model.visibleSessions;
+	const sessionDrag = useSidebarSessionDrag({
+		scopeKey: model.sessionScopeKey,
+		rows: renderedRows,
+		unpinnedBaselineKeys: model.unpinnedBaselineKeys,
+		scrollParent: props.scrollParent,
+	});
 
 	return (
 		<DefaultSessionListView
 			className={props.className}
 			hasMore={model.hasMore}
 			labels={model.labels}
+			listDragProps={sessionDrag.containerProps}
 			loading={props.loading}
 			onEmptyAction={model.actions.emptyAction}
 			onToggleShowAll={model.actions.toggleShowAll}
@@ -108,6 +141,9 @@ export const DefaultSessionList = memo(function DefaultSessionList(
 			renderSession={(item) => (
 				<DefaultSessionRow
 					key={item.key}
+					dragHandlers={sessionDrag.handlers}
+					dragging={sessionDrag.draggingKey === item.key}
+					dropPosition={sessionDrag.getDropPosition(item.key)}
 					item={item}
 					contextMenuEnabled={model.contextMenuEnabled}
 					moreLabel={model.labels.more}

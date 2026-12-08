@@ -1,10 +1,8 @@
 import type { RuntimeConfigurationSnapshotSource } from "@vetta/runtime-core/configuration";
 import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
-import stripAnsi from "strip-ansi";
 import { createNodeCodingToolEnvironment, type NodeCodingToolEnvironment } from "../node-tool-environment.js";
 import type { BackgroundCommandService } from "../shared/background-command-service.js";
 import type { CommandToolExecutor } from "../shared/command-tool.js";
-import { sanitizeBinaryOutput } from "../shared/text-decoding.js";
 import type { EditPathPolicy } from "../tools/edit/index.js";
 import type { ReadToolOptions } from "../tools/read/index.js";
 import type { WritePathPolicy } from "../tools/write/index.js";
@@ -55,7 +53,7 @@ export function createNodeHostCodingToolEnvironment(
 		foregroundCommand,
 		backgroundCommandHost: createNodeBackgroundCommandHost({
 			resolveShell: options.resolveShell,
-			normalizeOutput: options.normalizeBackgroundOutput ?? ((value) => sanitizeBinaryOutput(stripAnsi(value))),
+			normalizeOutput: options.normalizeBackgroundOutput,
 		}),
 		backgroundService: options.backgroundService,
 		commandExecutor: options.commandExecutor,

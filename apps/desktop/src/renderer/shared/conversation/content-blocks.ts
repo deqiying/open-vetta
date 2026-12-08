@@ -53,6 +53,8 @@ export interface ToolCallUiDetails {
 	planReview?: PlanReviewResolution;
 	knowledge?: KnowledgeToolUiDetails;
 	toolSearch?: ToolSearchUiDetails;
+	/** 命令输出带 ANSI SGR 样式的展示文本，仅供桌面卡片渲染终端高亮。 */
+	ansiOutput?: string;
 }
 
 /** exit_plan_mode 的审批结论；`plan` 是用户批准的定稿（可能与模型提交的不同）。 */
@@ -108,6 +110,8 @@ export interface ToolCallBlock {
 	result?: string;
 	/** 运行中由 `tool.update` 推送的实时增量输出，仅存在于运行期内存，与终态 `result` 严格隔离。 */
 	streamingOutput?: string;
+	/** 运行中由 `tool.update` 推送的带 ANSI 样式实时输出，仅存在于运行期内存。 */
+	streamingAnsiOutput?: string;
 	imagePreview?: ToolImagePreview;
 	imagePreviews?: ToolImagePreview[];
 	audioPreviews?: ToolAudioPreview[];

@@ -463,6 +463,12 @@
 	"chatExport": {
 		"defaultSessionName": "Vetta 会话"
 	},
+	"contentWidth": {
+		"leftHandle": "调整会话内容宽度（左侧）",
+		"rightHandle": "调整会话内容宽度（右侧）",
+		"value": "{{width}} 像素",
+		"hint": "拖动或按方向键调整会话宽度，双击恢复默认"
+	},
 	"chatView": {
 		"defaultSessionTitle": "Vetta 会话",
 		"bottomPanelButton": {

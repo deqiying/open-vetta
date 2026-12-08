@@ -1,28 +1,30 @@
 import { describe, expect, test } from "vitest";
-import { advanceThinkingExcerpt, formatThinkingExcerpt, settledThinkingExcerpt } from "./thinking-excerpt";
+import { advanceThinkingExcerpt, thinkingExcerpt } from "./thinking-excerpt";
 
 describe("thinking excerpt", () => {
-	test("consumes only complete blocks and reports the newest one", () => {
+	test("advances the update watermark only in complete 24-code-point batches", () => {
 		const text = "abcdefghij".repeat(5);
-		expect(advanceThinkingExcerpt(text.slice(0, 23), 0, 24)).toBeNull();
-		expect(advanceThinkingExcerpt(text, 0, 24)).toEqual({ start: 24, end: 48 });
-		expect(advanceThinkingExcerpt(text, 48, 24)).toBeNull();
+		expect(advanceThinkingExcerpt(text.slice(0, 23), 0)).toBe(0);
+		expect(advanceThinkingExcerpt(text, 0)).toBe(48);
+		expect(advanceThinkingExcerpt(text, 48)).toBe(48);
 	});
 
-	test("counts code points, so emoji and CJK never split a block mid-character", () => {
-		const text = "😀".repeat(3);
-		expect(advanceThinkingExcerpt(text, 0, 3)).toEqual({ start: 0, end: 6 });
-		expect(advanceThinkingExcerpt("思考".repeat(6), 0, 12)).toEqual({ start: 0, end: 12 });
+	test("counts code points, not UTF-16 units, when advancing the watermark", () => {
+		expect(advanceThinkingExcerpt("😀".repeat(3), 0, 3)).toBe(6);
+		expect(advanceThinkingExcerpt("思考".repeat(6), 0, 12)).toBe(12);
 	});
 
-	test("formats a single readable line without markdown markers", () => {
-		expect(formatThinkingExcerpt("**Checking**\n\n- `events.ts`", false)).toBe("Checking - events.ts");
-		expect(formatThinkingExcerpt("next step", true)).toBe("…next step");
-		expect(formatThinkingExcerpt("  \n ", true)).toBe("");
+	test("hides a growing final word, then shows it when delimited or when thinking ends", () => {
+		expect(thinkingExcerpt("Check the configu", true)).toBe("Check the");
+		expect(thinkingExcerpt("Check the configuration ", true)).toBe("Check the configuration");
+		expect(thinkingExcerpt("Check `events.ts`", true)).toBe("Check events.ts");
+		expect(thinkingExcerpt("Check the **configuration**", true)).toBe("Check the configuration");
+		expect(thinkingExcerpt("Check the configuration", false)).toBe("Check the configuration");
 	});
 
-	test("shows the tail of finished thinking, including a partial block", () => {
-		expect(settledThinkingExcerpt("short thought", 24)).toBe("short thought");
-		expect(settledThinkingExcerpt(`${"x".repeat(30)}final words\n`, 11)).toBe("…final words");
+	test("lets the preview retain 72 graphemes independently of commit cadence", () => {
+		const text = "思考".repeat(37);
+		expect(thinkingExcerpt(text, true)).toBe(`…${text.slice(-71)}`);
+		expect(thinkingExcerpt(text, false)).toBe(`…${text.slice(-71)}`);
 	});
 });

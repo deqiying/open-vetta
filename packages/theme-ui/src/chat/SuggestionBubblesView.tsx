@@ -21,7 +21,7 @@ export function SuggestionBubblesView({
 	onSend,
 }: SuggestionBubblesViewProps): JSX.Element {
 	return (
-		<div className="mx-auto w-full max-w-3xl px-5">
+		<div className="mx-auto w-full max-w-[var(--conversation-content-width,var(--container-3xl,48rem))] px-5">
 			<div className="w-full">
 				<AnimatePresence initial={false}>
 					{suggestions.length > 0 && (
