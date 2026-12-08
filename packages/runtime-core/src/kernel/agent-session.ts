@@ -12,6 +12,7 @@ import type {
 	SessionSendOptions,
 	SessionSendResult,
 	SessionStreamingBehavior,
+	TurnInputQueue,
 	TurnResult,
 	TurnSessionIdentity,
 } from "./contracts.js";
@@ -43,22 +44,23 @@ export class AgentSession {
 	private readonly identity: MutableTurnSessionIdentity;
 	private readonly pipeline: TurnPipeline;
 	private readonly inputQueue: SessionInputQueue;
+	private readonly turnInputQueue: TurnInputQueue;
 	private readonly onQueueOperation: CreateAgentSessionOptions["onQueueOperation"];
 	private readonly onQueueOperationError: CreateAgentSessionOptions["onQueueOperationError"];
 	private currentState: AgentSessionState = "idle";
 	private activeController: AbortController | undefined;
 	private activeTurn: Promise<SessionSendResult> | undefined;
 	private activeQueueOperation: { readonly id: string; readonly operation: SessionQueueOperation } | undefined;
-	private continuationRequested = false;
+	private emptyContinuationRequested = false;
 	private continuationDrain: Promise<void> | undefined;
 	private inputRequestPreparer: RuntimeInputRequestPreparer | undefined;
 	private readonly continuationContext: SessionContextRecord[] = [];
 	private readonly nextTurnContext: SessionContextRecord[] = [];
 	private contextWrite: Promise<void> = Promise.resolve();
-	private readonly continuationWaiters: Array<{
-		resolve(): void;
-		reject(error: unknown): void;
-	}> = [];
+	private readonly continuationContextWaiters: ContinuationWaiter[] = [];
+	private readonly emptyContinuationWaiters: ContinuationWaiter[] = [];
+	/** 已在当前活动 Turn 内被消费的异步上下文等待方；随本轮结果一起 settle。 */
+	private readonly activeTurnContinuationWaiters: ContinuationWaiter[] = [];
 
 	private constructor(options: CreateAgentSessionOptions) {
 		this.identity = new MutableTurnSessionIdentity(options.id);
@@ -68,6 +70,14 @@ export class AgentSession {
 			followUpMode: options.followUpMode,
 			onChange: options.onQueueChange,
 		});
+		this.turnInputQueue = {
+			takeSteering: () => this.inputQueue.takeSteering(),
+			takeFollowUps: () => this.inputQueue.takeFollowUps(),
+			takeSteeringInputs: () => this.inputQueue.takeSteeringInputs(),
+			takeFollowUpInputs: () => this.inputQueue.takeFollowUpInputs(),
+			takeAsyncContext: () => this.takePendingContinuationContextForActiveTurn(),
+			enqueueFollowUps: (messages, enqueueOptions) => this.inputQueue.enqueueFollowUps(messages, enqueueOptions),
+		};
 		this.onQueueOperation = options.onQueueOperation;
 		this.onQueueOperationError = options.onQueueOperationError;
 	}
@@ -226,11 +236,12 @@ export class AgentSession {
 	}
 
 	/**
-	 * 请求一次异步续跑。
+	 * 请求投递异步上下文或续跑。
 	 *
-	 * 与显式 continue 不同：活动 Turn 期间到达的多个请求会合并，并在当前 Turn
-	 * 完成后串行启动一次 continuation。后台任务和子代理通知使用该入口唤醒
-	 * 空闲 Session，避免绕过 Session 的并发状态机。
+	 * 活动 Turn 期间到达的上下文会优先在当前 Turn 的安全边界以非打断方式注入，
+	 * 避免等本轮结束后另起新 Turn；空闲或错过当前 Turn 边界的请求仍会合并，
+	 * 并在 Turn 结束后串行启动一次 continuation。后台任务和子代理通知使用该入口，
+	 * 避免绕过 Session 的并发状态机。
 	 */
 	requestContinuation(context: readonly SessionContextRecord[] = []): Promise<void> {
 		if (this.currentState === "closed" || this.currentState === "closing") {
@@ -240,10 +251,14 @@ export class AgentSession {
 			return Promise.reject(continuationCancelledError());
 		}
 		if (this.currentState === "recovery_required") return Promise.reject(turnPersistenceError());
-		this.continuationRequested = true;
-		this.continuationContext.push(...context);
 		const completion = new Promise<void>((resolve, reject) => {
-			this.continuationWaiters.push({ resolve, reject });
+			if (context.length > 0) {
+				this.continuationContext.push(...context);
+				this.continuationContextWaiters.push({ resolve, reject });
+			} else {
+				this.emptyContinuationRequested = true;
+				this.emptyContinuationWaiters.push({ resolve, reject });
+			}
 		});
 		this.scheduleRequestedContinuations();
 		return completion;
@@ -466,14 +481,19 @@ export class AgentSession {
 		const controller = new AbortController();
 		this.activeController = controller;
 		const turn = input
-			? this.pipeline.run(this.identity, input, controller.signal, this.inputQueue)
+			? this.pipeline.run(this.identity, input, controller.signal, this.turnInputQueue)
 			: retrying
-				? this.pipeline.retry(this.identity, controller.signal, this.inputQueue)
-				: this.pipeline.continue(this.identity, controller.signal, this.inputQueue, continuationContext);
+				? this.pipeline.retry(this.identity, controller.signal, this.turnInputQueue)
+				: this.pipeline.continue(this.identity, controller.signal, this.turnInputQueue, continuationContext);
 		this.activeTurn = turn;
 
 		try {
 			const result = await turn;
+			if (result.status === "cancelled") {
+				this.rejectActiveTurnContinuationWaiters(continuationCancelledError());
+			} else {
+				this.resolveActiveTurnContinuationWaiters();
+			}
 			// pause-on-terminal（ADR-0060）：aborted/failed 收尾时冻结残留队列，
 			// 避免它们在下一个不相干的 turn 里被自然停止点突然消费。
 			if (result.status !== "completed" && this.inputQueue.pendingCount > 0) {
@@ -481,6 +501,7 @@ export class AgentSession {
 			}
 			return result;
 		} catch (error) {
+			this.rejectActiveTurnContinuationWaiters(error);
 			if (error instanceof KernelError && error.code === KERNEL_ERROR_CODES.TURN_PERSISTENCE) {
 				this.currentState = "recovery_required";
 			}
@@ -503,19 +524,26 @@ export class AgentSession {
 		const abort = () => {
 			if (this.activeController !== controller) return;
 			this.currentState = "cancelling";
+			this.rejectContinuationWaiters(continuationCancelledError());
 			controller.abort(signal?.reason);
 		};
 		signal?.addEventListener("abort", abort, { once: true });
 		if (signal?.aborted) abort();
-		const turn = this.pipeline.runRequest(this.identity, request, controller.signal, this.inputQueue, preparer);
+		const turn = this.pipeline.runRequest(this.identity, request, controller.signal, this.turnInputQueue, preparer);
 		this.activeTurn = turn;
 		try {
 			const result = await turn;
+			if (result.status === "cancelled") {
+				this.rejectActiveTurnContinuationWaiters(continuationCancelledError());
+			} else {
+				this.resolveActiveTurnContinuationWaiters();
+			}
 			if (result.status !== "completed" && result.status !== "handled" && this.inputQueue.pendingCount > 0) {
 				this.inputQueue.pause();
 			}
 			return result;
 		} catch (error) {
+			this.rejectActiveTurnContinuationWaiters(error);
 			if (error instanceof KernelError && error.code === KERNEL_ERROR_CODES.TURN_PERSISTENCE) {
 				this.currentState = "recovery_required";
 			}
@@ -593,14 +621,29 @@ export class AgentSession {
 		});
 	}
 
+	private hasPendingContinuation(): boolean {
+		return this.continuationContext.length > 0 || this.emptyContinuationRequested;
+	}
+
+	private takePendingContinuationContextForActiveTurn(): readonly SessionContextRecord[] {
+		if (this.currentState !== "running" || this.continuationContext.length === 0) return [];
+		const records = this.continuationContext.splice(0);
+		this.activeTurnContinuationWaiters.push(...this.continuationContextWaiters.splice(0));
+		return records;
+	}
+
 	private async drainRequestedContinuations(): Promise<void> {
-		while (this.continuationRequested && this.currentState === "idle") {
-			this.continuationRequested = false;
-			const waiters = this.continuationWaiters.splice(0);
+		while (this.hasPendingContinuation() && this.currentState === "idle") {
+			this.emptyContinuationRequested = false;
+			const waiters = [...this.continuationContextWaiters.splice(0), ...this.emptyContinuationWaiters.splice(0)];
 			const context = this.continuationContext.splice(0);
 			try {
-				await this.startTurn(undefined, context);
-				for (const waiter of waiters) waiter.resolve();
+				const result = await this.startTurn(undefined, context);
+				if (result.status === "cancelled") {
+					for (const waiter of waiters) waiter.reject(continuationCancelledError());
+				} else {
+					for (const waiter of waiters) waiter.resolve();
+				}
 			} catch (error) {
 				for (const waiter of waiters) waiter.reject(error);
 			}
@@ -621,7 +664,7 @@ export class AgentSession {
 	}
 
 	private scheduleRequestedContinuations(): void {
-		if (!this.continuationRequested || this.continuationDrain) return;
+		if (!this.hasPendingContinuation() || this.continuationDrain) return;
 		if (this.currentState === "closed" || this.currentState === "closing") {
 			this.rejectContinuationWaiters(sessionClosedError());
 			return;
@@ -630,15 +673,29 @@ export class AgentSession {
 		this.continuationDrain = this.drainRequestedContinuations();
 		void this.continuationDrain.then(() => {
 			this.continuationDrain = undefined;
-			if (this.continuationRequested) this.scheduleRequestedContinuations();
+			if (this.hasPendingContinuation()) this.scheduleRequestedContinuations();
 		});
 	}
 
-	private rejectContinuationWaiters(error: unknown): void {
-		this.continuationRequested = false;
-		this.continuationContext.length = 0;
-		for (const waiter of this.continuationWaiters.splice(0)) waiter.reject(error);
+	private resolveActiveTurnContinuationWaiters(): void {
+		for (const waiter of this.activeTurnContinuationWaiters.splice(0)) waiter.resolve();
 	}
+
+	private rejectActiveTurnContinuationWaiters(error: unknown): void {
+		for (const waiter of this.activeTurnContinuationWaiters.splice(0)) waiter.reject(error);
+	}
+
+	private rejectContinuationWaiters(error: unknown): void {
+		this.emptyContinuationRequested = false;
+		this.continuationContext.length = 0;
+		for (const waiter of this.continuationContextWaiters.splice(0)) waiter.reject(error);
+		for (const waiter of this.emptyContinuationWaiters.splice(0)) waiter.reject(error);
+	}
+}
+
+interface ContinuationWaiter {
+	resolve(): void;
+	reject(error: unknown): void;
 }
 
 function continuationCancelledError(): KernelError {

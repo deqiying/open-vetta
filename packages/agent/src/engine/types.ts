@@ -114,7 +114,7 @@ export interface AgentToolPhase {
 	readonly atMs: number;
 }
 
-export type AgentPendingInputKind = "steering" | "continuation";
+export type AgentPendingInputKind = "steering" | "continuation" | "context";
 
 export interface AgentInputCollectionContext {
 	readonly modelCallIndex: number;
@@ -167,6 +167,8 @@ export interface AgentTurnRequest {
 	readonly toolPolicy: AgentToolPolicy;
 	readonly checkpoint?: AgentCheckpointHandler;
 	readonly takeSteeringMessages?: AgentInputCollector;
+	/** Non-interrupting context drained after a tool batch completes or before the turn finishes. */
+	readonly takeContextMessages?: AgentInputCollector;
 	readonly takeContinuationMessages?: AgentInputCollector;
 	readonly limits: AgentRunLimits;
 	readonly signal: AbortSignal;

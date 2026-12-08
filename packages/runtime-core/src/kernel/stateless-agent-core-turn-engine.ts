@@ -361,8 +361,14 @@ export class StatelessAgentCoreTurnEngine implements TurnEnginePort {
 			takeSteeringMessages: inputQueue
 				? async () =>
 						inputQueue.takeSteeringInputs
-							? this.consumeQueuedInputs(inputQueue.takeSteeringInputs(), request, identities)
+							? this.consumeQueuedInputs(inputQueue.takeSteeringInputs(), request, identities, eventDelivery)
 							: [...inputQueue.takeSteering()]
+				: undefined,
+			takeContextMessages: inputQueue?.takeAsyncContext
+				? async ({ signal }) => {
+						const records = inputQueue.takeAsyncContext?.() ?? [];
+						return this.consumeAsyncContext(records, request, identities, eventDelivery, signal);
+					}
 				: undefined,
 			takeContinuationMessages:
 				inputQueue || request.snapshot.continuationPolicy
@@ -389,17 +395,39 @@ export class StatelessAgentCoreTurnEngine implements TurnEnginePort {
 							// internal：这是内部控制信号，不该出现在面向用户的队列投影里。
 							inputQueue.enqueueFollowUps(policyMessages, { internal: true });
 							return inputQueue.takeFollowUpInputs
-								? this.consumeQueuedInputs(inputQueue.takeFollowUpInputs(), request, identities)
+								? this.consumeQueuedInputs(inputQueue.takeFollowUpInputs(), request, identities, eventDelivery)
 								: [...inputQueue.takeFollowUps()];
 						}
 					: undefined,
 		};
 	}
 
+	private async consumeAsyncContext(
+		records: readonly SessionContextRecord[],
+		request: TurnEngineRequest,
+		identities: WeakMap<object, RuntimeMessageEnvelope>,
+		eventDelivery: AgentEventDeliveryBarrier,
+		signal: AbortSignal,
+	): Promise<Message[]> {
+		if (records.length === 0) return [];
+		// 先等已发出的 assistant/toolResult 事件完成落盘，避免 context.appended 与其并发写库造成版本冲突或乱序。
+		await eventDelivery.waitForCurrentDelivery(signal);
+		signal.throwIfAborted();
+		await request.appendQueuedContext?.(records);
+		return records
+			.filter(({ modelVisible }) => modelVisible)
+			.map((record) => {
+				const message = contextRecordToUserMessage(record);
+				identities.set(message, { kind: "context", record, timestamp: message.timestamp });
+				return message;
+			});
+	}
+
 	private async consumeQueuedInputs(
 		inputs: readonly QueuedSessionInput[],
 		request: TurnEngineRequest,
 		identities: WeakMap<object, RuntimeMessageEnvelope>,
+		eventDelivery: AgentEventDeliveryBarrier,
 	): Promise<Message[]> {
 		const preparedInputs = await Promise.all(
 			inputs.map(async (input): Promise<QueuedSessionInput | undefined> => {
@@ -426,7 +454,11 @@ export class StatelessAgentCoreTurnEngine implements TurnEnginePort {
 			}
 		}
 		const context = admittedInputs.flatMap((input) => input.context ?? []);
-		if (context.length > 0) await request.appendQueuedContext?.(context);
+		if (context.length > 0) {
+			await eventDelivery.waitForCurrentDelivery(request.signal);
+			request.signal.throwIfAborted();
+			await request.appendQueuedContext?.(context);
+		}
 		return admittedInputs.flatMap((input) => {
 			const contextMessages = (input.context ?? []).map((record) => {
 				const message = contextRecordToUserMessage(record);
@@ -706,6 +738,7 @@ class AgentEventProjector {
 	}
 
 	private startTurn(): TurnEngineEvent[] {
+		if (this.turnStarted) return [];
 		this.turnStarted = true;
 		return [
 			{ type: "execution_observation", observation: { type: "turn.start" } },
