@@ -7,7 +7,7 @@ import { MessageLayout } from "@vetta-org/theme-ui/chat/MessageLayoutView";
 import { MessageVisual } from "@vetta-org/theme-ui/chat/MessageVisualView";
 import { SettingsAssistBadgeView, UserMessage as UserMessagePrimitive } from "@vetta-org/theme-ui/chat/UserMessageView";
 import { useSetAtom } from "jotai";
-import { memo, useMemo } from "react";
+import { createContext, memo, useContext, useMemo, useState } from "react";
 import type { MouseEventHandler, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSkillTokenMeta } from "../../hooks/useSkillTokenMeta";
@@ -24,6 +24,13 @@ export interface UserMessageProps {
 	children?: ReactNode;
 	onContextMenu?: MouseEventHandler<HTMLDivElement>;
 	onActionsVisibleChange?: (visible: boolean) => void;
+}
+
+const UserMessageBubbleHostContext = createContext<HTMLDivElement | null>(null);
+
+/** Bubble-side anchor host for status marks (e.g. delivery failed) that stay centred on the bubble itself. */
+export function useUserMessageBubbleHost(): HTMLDivElement | null {
+	return useContext(UserMessageBubbleHostContext);
 }
 
 /** Content recipe only. Commands and their UI are composed by the owning extension. */
@@ -64,6 +71,7 @@ export const UserMessage = memo(function UserMessage({
 		[membersById, projection.imageIndexByPath, projection.inlineTokenAnnotations, resolveSkillMeta, t],
 	);
 	const setFilePreview = useSetAtom(filePreviewAtom);
+	const [bubbleHost, setBubbleHost] = useState<HTMLDivElement | null>(null);
 	const hasSettingsAssistBadge = projection.settingsAssistTabId.length > 0;
 	const settingsLabel = hasSettingsAssistBadge
 		? t(
@@ -123,10 +131,11 @@ export const UserMessage = memo(function UserMessage({
 								</div>
 							) : null}
 							{projection.appshot ? <AppshotCard data={projection.appshot} /> : null}
-							{/* Side actions centre on the bubble alone, not on images, appshots or file badges around it;
-							    without a bubble they fall back to centring on the whole message. */}
+							{/* The bubble wrapper is the anchor for side status marks (e.g. failed-send indicator),
+							    while footer actions render below the whole message card (bubble + file badges). */}
 							{hasBubble ? (
 								<div
+									ref={setBubbleHost}
 									className={`relative flex max-w-full flex-col items-end ${hasThumbnails || hasAppshot || hasSettingsAssistBadge ? "mt-2" : ""}`}
 								>
 									{projection.displayText && !attachmentOnly ? (
@@ -160,7 +169,6 @@ export const UserMessage = memo(function UserMessage({
 											{"\u2026"}
 										</MessageVisual.OutgoingBubble>
 									) : null}
-									{children}
 								</div>
 							) : null}
 							{hasFileBadges ? (
@@ -182,7 +190,9 @@ export const UserMessage = memo(function UserMessage({
 									})}
 								</div>
 							) : null}
-							{hasBubble ? null : children}
+							<UserMessageBubbleHostContext.Provider value={bubbleHost}>
+								{children}
+							</UserMessageBubbleHostContext.Provider>
 						</MessageLayout.OutgoingContent>
 					</UserMessagePrimitive.Frame>
 				</MessageLayout.Outgoing>

@@ -14,7 +14,10 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CopyButton } from "../components/message-list/MessageActions";
-import { UserMessage as UserMessageContent } from "../components/message-list/UserMessage";
+import {
+	UserMessage as UserMessageContent,
+	useUserMessageBubbleHost,
+} from "../components/message-list/UserMessage";
 import { projectUserMessage } from "../components/message-list/userMessageProjection";
 import { useUserMessageContextMenu, useUserMessageCopyAction } from "../hooks/userMessageMenu";
 import { useFailureRecoveryEntry } from "./failure-recovery";
@@ -36,9 +39,6 @@ interface UserMessageState {
 	readonly projection: Projection;
 	readonly hovered: boolean;
 	readonly pinned: boolean;
-	/** A status mark occupies the slot beside the bubble; actions move out past it. */
-	readonly statusShown: boolean;
-	readonly setStatusShown: (shown: boolean) => void;
 	readonly offer: (name: keyof UserMessageMenuCommands, command: (() => unknown) | undefined) => void;
 	readonly pin: (reason: string, pinned: boolean) => void;
 	readonly setPending: (pending: boolean) => void;
@@ -64,7 +64,6 @@ function UserMessageRoot({ children }: { readonly children?: ReactNode }) {
 	const [hovered, setHovered] = useState(false);
 	const [pins, setPins] = useState<ReadonlySet<string>>(() => new Set());
 	const [pending, setPending] = useState(false);
-	const [statusShown, setStatusShown] = useState(false);
 	const [commands, setCommands] = useState<UserMessageMenuCommands>({});
 	const offer = useCallback((name: keyof UserMessageMenuCommands, command: (() => unknown) | undefined) => {
 		setCommands((previous) => (previous[name] === command ? previous : { ...previous, [name]: command }));
@@ -95,14 +94,12 @@ function UserMessageRoot({ children }: { readonly children?: ReactNode }) {
 						projection,
 						hovered,
 						pinned: pins.size > 0,
-						statusShown,
-						setStatusShown,
 						offer,
 						pin,
 						setPending,
 					}
 				: null,
-		[message, projection, row.isLastUserMessage, hovered, pins, statusShown, offer, pin],
+		[message, projection, row.isLastUserMessage, hovered, pins, offer, pin],
 	);
 	if (!message || !state) return null;
 	return (
@@ -121,14 +118,11 @@ function UserMessageRoot({ children }: { readonly children?: ReactNode }) {
 	);
 }
 
-/** Actions beside the bubble, on its left: shown on hover, or while an action needs attention. */
+/** Actions below the message card, right-aligned: shown on hover, or while an action needs attention. */
 function UserMessageActions({ children }: { readonly children?: ReactNode }) {
-	const { hovered, pinned, statusShown } = useUserMessageState("UserMessage.Actions");
+	const { hovered, pinned } = useUserMessageState("UserMessage.Actions");
 	return (
-		<MessageLayout.Footer
-			asChild
-			className={`absolute right-full top-1/2 mt-0 -translate-y-1/2 ${statusShown ? "mr-8" : "mr-1.5"}`}
-		>
+		<MessageLayout.Footer asChild>
 			<div
 				data-user-message-actions=""
 				className={`flex-col items-end gap-0.5 transition-opacity duration-150 focus-within:pointer-events-auto focus-within:opacity-100 [&:not(:has(>:not(:empty)))]:hidden ${hovered || pinned ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`}
@@ -256,16 +250,13 @@ const UserMessageDeleteCommand = withCommands(function DeleteCommand({ commands 
  */
 function UserMessageDeliveryStatus() {
 	const { t } = useTranslation("chat");
-	const { message, setStatusShown } = useUserMessageState("UserMessage.DeliveryStatus");
+	const { message } = useUserMessageState("UserMessage.DeliveryStatus");
+	const bubbleHost = useUserMessageBubbleHost();
 	const recovery = useFailureRecoveryEntry("user-message", message.id);
-	useLayoutEffect(() => {
-		setStatusShown(recovery.offered);
-		return () => setStatusShown(false);
-	}, [recovery.offered, setStatusShown]);
 	if (!recovery.offered) return null;
 	const label = recovery.pending ? t("messageList.deliveryFailed.resending") : t("messageList.deliveryFailed.label");
-	return (
-		<div className="absolute right-full top-1/2 mr-1.5 -translate-y-1/2">
+	const badge = (
+		<div data-user-message-delivery-status="" className="absolute right-full top-1/2 mr-1.5 -translate-y-1/2">
 			<UserMessagePrimitive.DeliveryFailedAction
 				disabled={recovery.pending}
 				aria-busy={recovery.pending || undefined}
@@ -275,6 +266,7 @@ function UserMessageDeliveryStatus() {
 			/>
 		</div>
 	);
+	return bubbleHost ? createPortal(badge, bubbleHost) : badge;
 }
 
 /** Parts for `<Conversation.UserMessage>` templates (ADR-0147). */
