@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MessageFeedRoot, MessageFeedVirtualList } from "./MessageFeedView";
-import { MessageFeedLayoutTopInset } from "./MessageFeedLayoutView";
+import { MessageFeedLayout, MessageFeedLayoutTopInset } from "./MessageFeedLayoutView";
+import { MessageListFooter } from "./MessageListFooterView";
+import { SuggestionBubblesView } from "./SuggestionBubblesView";
 
 const captured = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }));
 
@@ -14,6 +16,17 @@ vi.mock("react-virtuoso", () => ({
 
 beforeEach(() => {
 	captured.props = undefined;
+});
+
+function ignoreSuggestion() {}
+
+it.each([
+	["message rows", <MessageFeedLayout.List />],
+	["status footer", <MessageListFooter.Root />],
+	["suggested replies", <SuggestionBubblesView suggestions={[]} sendTooltip="Send" onSend={ignoreSuggestion} />],
+] as const)("%s accepts the host content width without changing the default", (_name, part) => {
+	const markup = renderToStaticMarkup(<MessageFeedRoot>{part}</MessageFeedRoot>);
+	expect(markup).toContain("max-w-[var(--conversation-content-width,var(--container-3xl,48rem))]");
 });
 
 it("uses per-item estimates as the only initial size source for dynamic rows", () => {

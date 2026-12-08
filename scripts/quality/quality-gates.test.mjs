@@ -586,6 +586,23 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("selects the isolated Electron test for either conversation resize fixture input", () => {
+		for (const source of [
+			"apps/desktop/e2e/fixtures/conversation-content-width.tsx",
+			"apps/desktop/scripts/conversation-content-width.node-test.mjs",
+		]) {
+			const plan = createImpactTestPlan([source]);
+			expect(plan.selectionErrors).toEqual([]);
+			expect(plan.targets).toMatchObject([
+				{
+					key: "desktop",
+					directTests: ["src/renderer/domains/conversation/components/chat-view/ChatContentBand.layout.test.ts"],
+					relatedSources: [],
+				},
+			]);
+		}
+	});
+
 	it("accepts deleted files when covered by valid explicit regression test mappings", () => {
 		const plan = createImpactTestPlan([
 			"packages/runtime-node/src/coding/shared/anchors.ts",

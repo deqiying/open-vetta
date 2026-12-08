@@ -32,7 +32,7 @@ export const MessageFeedLayoutVirtualizer = createFeedLayoutPart(
 	// position:absolute; top:0; height:100%，会盖住 padding，滚到顶时第一条消息仍从窗口顶边开始，被顶栏和渐隐挡住。
 	// 留白在列表 Header（MessageFeedLayoutTopInset）。滚到顶时第一条消息从顶栏下沿再留一点空隙开始，不必等到渐隐完全结束。
 	// 列表底部留白见 MessageFeedLayoutList。
-	"message-feed-fade min-h-0 flex-1 pt-4",
+	"message-feed-fade min-h-0 flex-1 pt-4 [scrollbar-gutter:var(--conversation-scrollbar-gutter,auto)]",
 	{ overflowX: "hidden" },
 );
 export const MessageFeedLayoutLeftRail = createFeedLayoutPart(
@@ -58,7 +58,7 @@ export const MessageFeedLayoutList = forwardRef<HTMLDivElement, ComponentPropsWi
 				className={cn(
 					// 不加 overflow-hidden：宽表要能用负 margin 探出阅读栏。
 					// 真正的横向裁剪由外层 Virtualizer（overflowX: hidden）在视口边界完成。
-					"mx-auto flex max-w-3xl flex-col px-5 pb-8",
+					"mx-auto flex max-w-[var(--conversation-content-width,var(--container-3xl,48rem))] flex-col px-5 pb-8",
 					className,
 				)}
 				style={style}

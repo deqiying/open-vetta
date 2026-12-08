@@ -108,6 +108,38 @@ describe("useMessageFeedScrollModel", () => {
 		expect(element.scrollTop).toBe(800);
 	});
 
+	it("restores a reader to the first visible message after reopening at another width", () => {
+		vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+		const items = Array.from({ length: 10 }, (_, index) => ({ id: `message-${index}` }));
+		const setup = () => renderHook(() => useMessageFeedScrollModel({
+			active: false,
+			items,
+			resetKey: "item-anchor-after-resize",
+			rememberVisibleItem: true,
+		}));
+		const feed = setup();
+		const scroller = document.createElement("div");
+		scroller.dataset.virtuosoScroller = "true";
+		scroller.getBoundingClientRect = () => new DOMRect(0, 100, 600, 400);
+		for (const [index, top] of [[1, 0], [2, 60], [3, 140]]) {
+			const row = document.createElement("div");
+			row.dataset.itemIndex = String(index);
+			row.dataset.index = String(index);
+			row.getBoundingClientRect = () => new DOMRect(0, top, 600, 80);
+			scroller.append(row);
+		}
+		act(() => feed.result.current.scrollerRef(scroller));
+		act(() => {
+			scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+			scroller.dispatchEvent(new Event("scrollend"));
+		});
+		feed.unmount();
+		const reopened = setup();
+		expect(reopened.result.current.initialTopMostItemIndex).toEqual({ index: 2, align: "start" });
+		expect(reopened.result.current.restoreStateFrom).toBeUndefined();
+		expect(reopened.result.current.followOutput).toBe(false);
+	});
+
 	it("navigates an arbitrary feed item model without a chat message dependency", () => {
 		const scrollToIndex = vi.fn();
 		const { result } = renderHook(() =>

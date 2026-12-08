@@ -18,6 +18,7 @@ const PERSISTENT_TOOL_PRESENTATION_HEIGHT = 180;
 
 interface InferredHeightCacheEntry {
 	readonly revision: string;
+	readonly width: number;
 	readonly height: number;
 }
 
@@ -60,8 +61,8 @@ function estimateTextLineCount(text: string, width = DEFAULT_MESSAGE_COLUMN_WIDT
 	return lines;
 }
 
-function estimateTextHeight(text: string): number {
-	const lineCount = estimateTextLineCount(text);
+function estimateTextHeight(text: string, width: number): number {
+	const lineCount = estimateTextLineCount(text, width);
 	const paragraphSpacing = Math.min(160, (text.match(/\n\s*\n/g)?.length ?? 0) * 6);
 	return lineCount * TEXT_LINE_HEIGHT + paragraphSpacing;
 }
@@ -76,10 +77,14 @@ function estimateToolCallHeight(
 	return PERSISTENT_TOOL_PRESENTATION_HEIGHT;
 }
 
-function estimateAgentBlockHeight(block: ContentBlock, persistentToolCallIds: ReadonlySet<string>): number {
+function estimateAgentBlockHeight(
+	block: ContentBlock,
+	persistentToolCallIds: ReadonlySet<string>,
+	width: number,
+): number {
 	switch (block.type) {
 		case "text":
-			return 8 + estimateTextHeight(block.text);
+			return 8 + estimateTextHeight(block.text, width);
 		case "thinking":
 			return 44;
 		case "tool_call":
@@ -88,14 +93,14 @@ function estimateAgentBlockHeight(block: ContentBlock, persistentToolCallIds: Re
 			// Tool results are represented by their tool-call row and are not rendered separately.
 			return 0;
 		case "error":
-			return 56 + Math.min(320, estimateTextHeight(block.text));
+			return 56 + Math.min(320, estimateTextHeight(block.text, width));
 		case "compaction":
 			// The summary stays folded until the user opens the step.
 			return COLLAPSED_TOOL_CALL_HEIGHT;
 	}
 }
 
-function estimateAgentBlocksHeight(item: Extract<ChatConversationItem, { kind: "agent" }>): number {
+function estimateAgentBlocksHeight(item: Extract<ChatConversationItem, { kind: "agent" }>, width: number): number {
 	const persistentToolCallIds = new Set(
 		item.toolCallPresentations?.map((presentation) => presentation.toolCallId) ?? [],
 	);
@@ -108,18 +113,19 @@ function estimateAgentBlocksHeight(item: Extract<ChatConversationItem, { kind: "
 	return segments.reduce((total, segment) => {
 		if (segment.type === "tool_group") return total + COLLAPSED_TOOL_GROUP_HEIGHT;
 		if (segment.type === "progress_divider") return total + PROGRESS_DIVIDER_HEIGHT;
-		return total + estimateAgentBlockHeight(segment.block, persistentToolCallIds);
+		return total + estimateAgentBlockHeight(segment.block, persistentToolCallIds, width);
 	}, 0);
 }
 
-function inferMessageItemHeight(item: ChatConversationItem): number {
+function inferMessageItemHeight(item: ChatConversationItem, width: number): number {
 	const revision = itemRevision(item);
 	const cached = inferredHeightCache.get(item);
-	if (cached?.revision === revision) return cached.height;
+	if (cached?.revision === revision && cached.width === width) return cached.height;
 
 	let height: number;
 	if (item.kind === "user") {
-		const textHeight = Math.min(USER_COLLAPSED_LINE_COUNT, estimateTextLineCount(item.text)) * TEXT_LINE_HEIGHT;
+		const textHeight =
+			Math.min(USER_COLLAPSED_LINE_COUNT, estimateTextLineCount(item.text, width)) * TEXT_LINE_HEIGHT;
 		const imagesHeight = (item.images?.length ?? 0) > 0 ? 88 : 0;
 		const appshotHeight = item.appshot ? 176 : 0;
 		const fileCount = (item.mentionedFiles?.length ?? 0) + (item.attachments?.length ?? 0);
@@ -128,16 +134,16 @@ function inferMessageItemHeight(item: ChatConversationItem): number {
 		height = 44 + textHeight + imagesHeight + appshotHeight + fileBadgesHeight + settingsBadgeHeight;
 	} else if (item.kind === "agent") {
 		const blocksHeight =
-			item.blocks.length > 0 ? estimateAgentBlocksHeight(item) : estimateTextHeight(item.text ?? "");
+			item.blocks.length > 0 ? estimateAgentBlocksHeight(item, width) : estimateTextHeight(item.text ?? "", width);
 		const turnChangesHeight = item.turnFileChanges ? 48 : 0;
 		height = 72 + blocksHeight + turnChangesHeight;
 	} else {
 		const summary = "summary" in item.event && typeof item.event.summary === "string" ? item.event.summary : "";
-		height = 56 + Math.min(240, estimateTextHeight(summary));
+		height = 56 + Math.min(240, estimateTextHeight(summary, width));
 	}
 
 	const estimate = clampHeight(height);
-	inferredHeightCache.set(item, { revision, height: estimate });
+	inferredHeightCache.set(item, { revision, width, height: estimate });
 	return estimate;
 }
 
@@ -212,8 +218,8 @@ function itemRevision(item: ChatConversationItem): string {
 	return revision;
 }
 
-function measurementKey(scope: string | null | undefined, item: ChatConversationItem): string {
-	return `${scope ?? "pending"}\u001f${conversationItemRenderKey(item)}\u001f${itemRevision(item)}`;
+function measurementKey(scope: string | null | undefined, item: ChatConversationItem, bandWidth?: number): string {
+	return `${scope ?? "pending"}\u001f${bandWidth ?? "fixed"}\u001f${conversationItemRenderKey(item)}\u001f${itemRevision(item)}`;
 }
 
 function cacheMeasuredHeight(key: string, height: number): void {
@@ -229,21 +235,28 @@ function cacheMeasuredHeight(key: string, height: number): void {
 export function buildMessageHeightEstimates(
 	items: readonly ChatConversationItem[],
 	scope: string | null | undefined,
+	bandWidth?: number | null,
 ): number[] {
-	return items.map((item) => measuredHeightCache.get(measurementKey(scope, item)) ?? inferMessageItemHeight(item));
+	// The list's px-5 padding takes 40px from the measured outer band.
+	const proseWidth = bandWidth == null ? DEFAULT_MESSAGE_COLUMN_WIDTH : Math.max(1, bandWidth - 40);
+	return items.map((item) => {
+		const measured = bandWidth === null ? undefined : measuredHeightCache.get(measurementKey(scope, item, bandWidth));
+		return measured ?? inferMessageItemHeight(item, proseWidth);
+	});
 }
 
 export function createMessageItemSizeRecorder(
 	items: readonly ChatConversationItem[],
 	scope: string | null | undefined,
+	bandWidth?: number | null,
 ): SizeFunction {
 	return (element, field) => {
 		const size = element[field];
-		if (field !== "offsetHeight" || size <= 0) return size;
+		if (field !== "offsetHeight" || size <= 0 || bandWidth === null) return size;
 		// `data-index` is the position in `items`; `data-item-index` is the list's anchored index.
 		const index = Number.parseInt(element.dataset.index ?? "", 10);
 		const item = Number.isInteger(index) ? items[index] : undefined;
-		if (item) cacheMeasuredHeight(measurementKey(scope, item), size);
+		if (item) cacheMeasuredHeight(measurementKey(scope, item, bandWidth), size);
 		return size;
 	};
 }

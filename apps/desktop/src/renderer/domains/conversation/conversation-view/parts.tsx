@@ -11,9 +11,10 @@ import type { ChatConversationItem } from "@shared/store/chat-atoms";
 import type { Usage } from "@vetta/ai/protocol";
 import { MessageFeed } from "@vetta-org/theme-ui/chat/MessageFeedView";
 import { MessageFeedLayout } from "@vetta-org/theme-ui/chat/MessageFeedLayoutView";
-import { memo, type ReactNode, useCallback, useMemo, useRef } from "react";
+import { memo, type ReactNode, useCallback, useContext, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ListRange, SizeFunction } from "react-virtuoso";
+import { ChatContentLayoutContext } from "../components/chat-view/chat-content-width";
 import { buildMessageHeightEstimates, createMessageItemSizeRecorder } from "../components/message-list/message-height-estimates";
 import { collectAgentUsages } from "../components/message-list/message-list-derived";
 import { ModelSwitchBoundary } from "../components/message-list/MessageItem";
@@ -115,9 +116,13 @@ export function ConversationMessages({ children }: { readonly children?: ReactNo
 		model;
 	const diagnosticsEnabled = perfMessageScrollEnabled();
 	const virtualizerKey = useMessageVirtualizerKey(feedKey, messages);
-	const heightEstimates = useMemo(() => buildMessageHeightEstimates(messages, feedKey), [messages, feedKey]);
+	const measurementWidth = useContext(ChatContentLayoutContext)?.measurementWidth;
+	const heightEstimates = useMemo(
+		() => buildMessageHeightEstimates(messages, feedKey, measurementWidth),
+		[messages, feedKey, measurementWidth],
+	);
 	const itemSize = useMemo<SizeFunction>(() => {
-		const measure = createMessageItemSizeRecorder(messages, feedKey);
+		const measure = createMessageItemSizeRecorder(messages, feedKey, measurementWidth);
 		if (!diagnosticsEnabled) return measure;
 		return (element, field) => {
 			const measured = measure(element, field);
@@ -127,7 +132,7 @@ export function ConversationMessages({ children }: { readonly children?: ReactNo
 			if (estimated !== undefined) perfMessageScrollRecordItemSize(index, estimated, measured);
 			return measured;
 		};
-	}, [diagnosticsEnabled, heightEstimates, messages, feedKey]);
+	}, [diagnosticsEnabled, heightEstimates, messages, feedKey, measurementWidth]);
 	const handleRangeChanged = useCallback(
 		(range: ListRange) => {
 			if (diagnosticsEnabled) perfMessageScrollRecordRange(range);

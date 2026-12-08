@@ -16,10 +16,12 @@ const SCROLL_SETTLE_DELAY_MS = 180;
 const SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD_PX = 500;
 const INITIAL_TAIL_LOCATION: IndexLocationWithAlign = { index: "LAST", align: "end" };
 
+type FeedPosition = { readonly snapshot: StateSnapshot } | { readonly itemIndex: number };
+
 interface CachedFeedState {
 	readonly itemIdentity: string | null;
 	readonly itemCount: number;
-	readonly snapshot: StateSnapshot;
+	readonly position: FeedPosition;
 }
 
 interface InitialViewportSelection {
@@ -34,32 +36,44 @@ function readCachedFeedState(
 	key: string | null | undefined,
 	itemCount: number,
 	itemIdentity: string | null,
-): StateSnapshot | undefined {
+	rememberVisibleItem: boolean,
+): FeedPosition | undefined {
 	if (!key || itemCount === 0) return undefined;
 	const cached = feedStateCache.get(key);
-	return cached?.itemCount === itemCount && cached.itemIdentity === itemIdentity ? cached.snapshot : undefined;
+	if (cached?.itemCount !== itemCount || cached.itemIdentity !== itemIdentity) return undefined;
+	return "itemIndex" in cached.position === rememberVisibleItem ? cached.position : undefined;
 }
 
 function cacheFeedState(
 	key: string | null | undefined,
 	itemCount: number,
 	itemIdentity: string | null,
-	snapshot: StateSnapshot,
+	position: FeedPosition,
 ): void {
 	if (!key || itemCount === 0) return;
 	feedStateCache.delete(key);
 	feedStateCache.set(key, {
 		itemIdentity,
 		itemCount,
-		snapshot: {
-			scrollTop: snapshot.scrollTop,
-			ranges: snapshot.ranges.map((range) => ({ ...range })),
-		},
+		position,
 	});
 	while (feedStateCache.size > MAX_CACHED_FEED_STATES) {
 		const oldestKey = feedStateCache.keys().next().value;
 		if (oldestKey === undefined) break;
 		feedStateCache.delete(oldestKey);
+	}
+}
+
+function findVisibleFeedIndex(scroller: HTMLElement | null): number | undefined {
+	if (!scroller) return undefined;
+	const viewport = scroller.getBoundingClientRect();
+	for (const item of scroller.querySelectorAll<HTMLElement>("[data-virtuoso-scroller] [data-item-index]")) {
+		if (item.closest("[data-virtuoso-scroller]") !== scroller) continue;
+		const bounds = item.getBoundingClientRect();
+		if (bounds.bottom > viewport.top && bounds.top < viewport.bottom) {
+			const index = Number(item.dataset.index);
+			if (Number.isInteger(index)) return index;
+		}
 	}
 }
 
@@ -95,6 +109,8 @@ export interface MessageFeedScrollModelInput<T> {
 	readonly items: readonly T[];
 	readonly resetKey?: string | null;
 	readonly layoutResizing?: boolean;
+	/** For freely resizable content, remember a visible item instead of width-dependent pixel ranges. */
+	readonly rememberVisibleItem?: boolean;
 	readonly initialTargetKey?: string | null;
 	readonly getItemKey?: (item: T) => string | null;
 	readonly onInitialTargetHandled?: () => void;
@@ -107,6 +123,7 @@ export function useMessageFeedScrollModel<T>({
 	items,
 	resetKey,
 	layoutResizing = false,
+	rememberVisibleItem = false,
 	initialTargetKey,
 	getItemKey,
 	onInitialTargetHandled,
@@ -118,11 +135,16 @@ export function useMessageFeedScrollModel<T>({
 	if (initialViewportSelectionRef.current === null || initialViewportSelectionRef.current.resetKey !== resetKey) {
 		// Virtuoso 的 restoreStateFrom 是初始化输入。会话先以空列表挂载、随后再补齐历史时，
 		// 不应在中途注入旧快照或改写初始索引，否则会覆盖正在进行的底部定位。
-		const snapshot = readCachedFeedState(resetKey, items.length, itemIdentity);
+		const position = readCachedFeedState(resetKey, items.length, itemIdentity, rememberVisibleItem);
 		initialViewportSelectionRef.current = {
 			resetKey,
-			snapshot,
-			initialTopMostItemIndex: snapshot === undefined ? INITIAL_TAIL_LOCATION : undefined,
+			snapshot: position && "snapshot" in position ? position.snapshot : undefined,
+			initialTopMostItemIndex:
+				position && "itemIndex" in position
+					? { index: position.itemIndex, align: "start" }
+					: position
+						? undefined
+						: INITIAL_TAIL_LOCATION,
 		};
 	}
 	const { initialTopMostItemIndex, snapshot: restoreStateFrom } = initialViewportSelectionRef.current;
@@ -137,7 +159,7 @@ export function useMessageFeedScrollModel<T>({
 	const layoutResizingRef = useRef(layoutResizing);
 	const previousLayoutResizingRef = useRef(layoutResizing);
 	layoutResizingRef.current = layoutResizing;
-	const shouldInitiallyFollowBottom = !initialTargetKey && restoreStateFrom === undefined;
+	const shouldInitiallyFollowBottom = !initialTargetKey && initialTopMostItemIndex === INITIAL_TAIL_LOCATION;
 	const [followOutputState, setFollowOutputState] = useState(() => ({
 		resetKey,
 		enabled: shouldInitiallyFollowBottom,
@@ -169,6 +191,8 @@ export function useMessageFeedScrollModel<T>({
 	const stateKeyRef = useRef(resetKey);
 	const stateItemCountRef = useRef(items.length);
 	const stateItemIdentityRef = useRef(itemIdentity);
+	const rememberVisibleItemRef = useRef(rememberVisibleItem);
+	rememberVisibleItemRef.current = rememberVisibleItem;
 	stateKeyRef.current = resetKey;
 	stateItemCountRef.current = items.length;
 	stateItemIdentityRef.current = itemIdentity;
@@ -193,9 +217,19 @@ export function useMessageFeedScrollModel<T>({
 			feedStateCache.delete(key);
 			return;
 		}
+		if (rememberVisibleItemRef.current) {
+			if (layoutResizingRef.current) return;
+			const itemIndex = findVisibleFeedIndex(scrollerElementRef.current);
+			if (itemIndex !== undefined) cacheFeedState(key, itemCount, identity, { itemIndex });
+			return;
+		}
 		const handle = virtuosoRef.current;
 		if (!handle || typeof handle.getState !== "function") return;
-		handle.getState((snapshot) => cacheFeedState(key, itemCount, identity, snapshot));
+		handle.getState(({ scrollTop, ranges }) =>
+			cacheFeedState(key, itemCount, identity, {
+				snapshot: { scrollTop, ranges: ranges.map((range) => ({ ...range })) },
+			}),
+		);
 	}, []);
 	const updateScrollToBottomVisibility = useCallback(() => {
 		visibilityAnimationFrameRef.current = null;
@@ -217,7 +251,7 @@ export function useMessageFeedScrollModel<T>({
 
 	const tickLerp = useCallback((now: number) => {
 		const element = scrollerElementRef.current;
-		if (!element || !shouldFollowBottomRef.current) {
+		if (!element || !shouldFollowBottomRef.current || layoutResizingRef.current) {
 			lerpAnimationFrameRef.current = null;
 			lastGlideAtRef.current = null;
 			return;
@@ -267,7 +301,7 @@ export function useMessageFeedScrollModel<T>({
 
 	const onAtBottomChange = useCallback(
 		(atBottom: boolean) => {
-			if (!atBottom) return;
+			if (!atBottom || layoutResizingRef.current) return;
 			if (browsingHistoryRef.current && lastUserScrollDirectionRef.current !== "down") return;
 			browsingHistoryRef.current = false;
 			lastUserScrollDirectionRef.current = null;
@@ -396,7 +430,7 @@ export function useMessageFeedScrollModel<T>({
 			skipNextLerpRef.current = false;
 			return;
 		}
-		if (shouldFollowBottomRef.current) startFollowingBottom();
+		if (shouldFollowBottomRef.current && !layoutResizingRef.current) startFollowingBottom();
 	}, [active, items, startFollowingBottom]);
 
 	const previousItemCountRef = useRef(items.length);

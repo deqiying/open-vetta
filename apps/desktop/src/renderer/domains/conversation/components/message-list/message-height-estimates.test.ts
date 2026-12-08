@@ -118,6 +118,24 @@ describe("message height estimates", () => {
 		expect(changedEstimate).toBeLessThan(200);
 	});
 
+	it("does not reuse row sizes across different widths or record a transient drag size", () => {
+		const scope = "resized-conversation";
+		const text = "A long reply that wraps at different positions. ".repeat(24);
+		const item = createConversationAgentMessage({ id: "resize-agent", text, blocks: [] });
+		const row = document.createElement("div");
+		row.dataset.index = "0";
+		Object.defineProperty(row, "offsetHeight", { value: 1_320 });
+
+		const [narrowEstimate] = buildMessageHeightEstimates([item], scope, 600);
+		const [wideEstimate] = buildMessageHeightEstimates([item], scope, 1100);
+		expect(wideEstimate).toBeLessThan(narrowEstimate);
+		createMessageItemSizeRecorder([item], scope, 600)(row, "offsetHeight");
+		createMessageItemSizeRecorder([item], scope, null)(row, "offsetHeight");
+		expect(buildMessageHeightEstimates([item], scope, 600)).toEqual([1_320]);
+		expect(buildMessageHeightEstimates([item], scope, 1100)).toEqual([wideEstimate]);
+		expect(buildMessageHeightEstimates([item], scope)[0]).not.toBe(1_320);
+	});
+
 	it("keeps the latest measured height for the next render of the same message revision", () => {
 		const item = createConversationAgentMessage({
 			id: "anchor-agent",

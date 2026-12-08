@@ -177,6 +177,14 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"apps/desktop/e2e/fixtures/app-frame-layout.tsx",
 		"apps/desktop/scripts/app-frame-layout.node-test.mjs",
 	].map((source) => [source, desktopTests("src/renderer/root-layout/AppFrame.layout.test.ts")]),
+	// The width fixture and its real Electron runner are loaded only in a subprocess.
+	...[
+		"apps/desktop/e2e/fixtures/conversation-content-width.tsx",
+		"apps/desktop/scripts/conversation-content-width.node-test.mjs",
+	].map((source) => [
+		source,
+		desktopTests("src/renderer/domains/conversation/components/chat-view/ChatContentBand.layout.test.ts"),
+	]),
 	["apps/desktop/src/renderer/remote-desktop-host.ts", desktopTests("src/renderer/remote-desktop-host.test.ts")],
 	// 编译脚本由子进程执行，声明只参与类型检查；两者均由 CLI 构建合同测试验收。
 	...[

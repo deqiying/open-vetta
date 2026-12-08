@@ -23,7 +23,7 @@ export const MessageListFooterRoot = forwardRef<
 	return (
 		<Comp
 			ref={forwardedRef}
-			className={cn("mx-auto flex max-w-3xl flex-col gap-2 px-5 pt-0", className)}
+			className={cn("mx-auto flex max-w-[var(--conversation-content-width,var(--container-3xl,48rem))] flex-col gap-2 px-5 pt-0", className)}
 			{...props}
 		/>
 	);
