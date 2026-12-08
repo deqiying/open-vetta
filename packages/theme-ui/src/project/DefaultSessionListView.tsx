@@ -7,6 +7,7 @@ import {
 } from "./types";
 import { useActiveSessionAutoScroll } from "./useActiveSessionAutoScroll";
 import { ProjectSessionsLoadingView } from "./ProjectSessionsLoadingView";
+import type { VerticalDragContainerProps } from "./useVerticalDragSort";
 
 export interface DefaultSessionListViewItem {
 	active?: boolean;
@@ -30,6 +31,7 @@ export interface DefaultSessionListViewProps<T extends DefaultSessionListViewIte
 	className?: string;
 	hasMore: boolean;
 	labels: DefaultSessionListViewLabels;
+	listDragProps?: VerticalDragContainerProps;
 	loading?: boolean;
 	onEmptyAction?: () => void;
 	onToggleShowAll: () => void;
@@ -46,6 +48,7 @@ export function DefaultSessionListView<T extends DefaultSessionListViewItem>({
 	className,
 	hasMore,
 	labels,
+	listDragProps,
 	loading = false,
 	onToggleShowAll,
 	renderSession,
@@ -67,7 +70,12 @@ export function DefaultSessionListView<T extends DefaultSessionListViewItem>({
 	const useVirtual = showAll && scrollParent != null;
 
 	return (
-		<div className={cn("flex flex-col", className)}>
+		<div
+			className={cn("flex flex-col", className)}
+			onDragLeave={listDragProps?.onDragLeave}
+			onDragOver={listDragProps?.onDragOver}
+			onDrop={listDragProps?.onDrop}
+		>
 			{useVirtual ? (
 				<Virtuoso
 					ref={virtuosoRef}

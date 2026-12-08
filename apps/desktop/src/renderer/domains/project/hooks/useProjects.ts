@@ -1,5 +1,6 @@
 import { waitForCommittedPaint } from "@shared/lib/committed-paint";
 import {
+	batchProjectsAtom,
 	DEFAULT_CONVERSATION_PROJECT_NAME,
 	defaultConversationCwdAtom,
 	defaultImConversationCwdAtom,
@@ -9,6 +10,7 @@ import {
 	type ProjectType,
 	projectsAtom,
 	projectsInitializedAtom,
+	pruneManualSessionOrderAtom,
 	removePinnedSessionsAtom,
 	type SessionInfo,
 	scheduledRecordsVersionAtom,
@@ -93,12 +95,14 @@ function sessionListsEqual(a: readonly SessionInfo[], b: readonly SessionInfo[])
 export function useProjectActions() {
 	const store = useStore();
 	const setProjects = useSetAtom(projectsAtom);
+	const setBatchProjects = useSetAtom(batchProjectsAtom);
 	const setProjectsInitialized = useSetAtom(projectsInitializedAtom);
 	const setSessionsMap = useSetAtom(sessionsMapAtom);
 	const setSessionLoadingCwds = useSetAtom(sessionLoadingCwdsAtom);
 	const setScheduledRecordsVersion = useSetAtom(scheduledRecordsVersionAtom);
 	const setExpandedProjects = useSetAtom(expandedProjectsAtom);
 	const removePinnedSessions = useSetAtom(removePinnedSessionsAtom);
+	const pruneManualSessionOrder = useSetAtom(pruneManualSessionOrderAtom);
 
 	const loadSessions = useCallback(
 		(cwd: string, afterPaint = false): Promise<void> => {
@@ -348,9 +352,70 @@ export function useProjectActions() {
 			// 默认「对话」项目不允许从列表中移除。
 			if (cwd === store.get(defaultConversationCwdAtom)) return;
 			await window.vetta.project.remove(cwd);
+			pruneManualSessionOrder({ scopeKeys: [`project:${cwd}`] });
 			await refreshProjects();
 		},
-		[refreshProjects, store],
+		[pruneManualSessionOrder, refreshProjects, store],
+	);
+
+	/** 按当前可见子集顺序乐观重排项目（含批量任务项目），再经主进程唯一写路径落盘。 */
+	const reorderProjects = useCallback(
+		async (orderedVisibleCwds: readonly string[]) => {
+			const requested = [...new Set(orderedVisibleCwds.filter(Boolean))];
+			if (requested.length < 2) return;
+
+			setProjects((prev) => {
+				const slots: number[] = [];
+				const matched: Project[] = [];
+				for (const cwd of requested) {
+					const index = prev.findIndex((project) => !project.isDefault && project.cwd === cwd);
+					if (index < 0) continue;
+					slots.push(index);
+					matched.push(prev[index]!);
+				}
+				if (slots.length < 2) return prev;
+				slots.sort((left, right) => left - right);
+				let changed = false;
+				const next = prev.slice();
+				for (let i = 0; i < slots.length; i++) {
+					const slot = slots[i]!;
+					const replacement = matched[i]!;
+					if (prev[slot]?.cwd !== replacement.cwd) changed = true;
+					next[slot] = replacement;
+				}
+				return changed ? next : prev;
+			});
+
+			setBatchProjects((prev) => {
+				const slots: number[] = [];
+				const matched: (typeof prev)[number][] = [];
+				for (const cwd of requested) {
+					const index = prev.findIndex((project) => project.id === cwd);
+					if (index < 0) continue;
+					slots.push(index);
+					matched.push(prev[index]!);
+				}
+				if (slots.length < 2) return prev;
+				slots.sort((left, right) => left - right);
+				let changed = false;
+				const next = prev.slice();
+				for (let i = 0; i < slots.length; i++) {
+					const slot = slots[i]!;
+					const replacement = matched[i]!;
+					if (prev[slot]?.id !== replacement.id) changed = true;
+					next[slot] = replacement;
+				}
+				return changed ? next : prev;
+			});
+
+			try {
+				await window.vetta.project?.reorder?.(requested);
+			} catch {
+				// 落盘失败时从主进程重读校正，不让界面停在脏顺序。
+				await refreshProjects();
+			}
+		},
+		[refreshProjects, setBatchProjects, setProjects],
 	);
 
 	const archiveProject = useCallback(
@@ -378,6 +443,7 @@ export function useProjectActions() {
 		async (_cwd: string, sessionPath: string) => {
 			await window.vetta.session.delete(sessionPath);
 			removePinnedSessions([sessionPath]);
+			pruneManualSessionOrder({ sessionPaths: [sessionPath] });
 			// 自动化的执行记录与绑定关系由主进程在删除会话时一并处理；这里只驱动
 			// 正在展示的执行历史重新拉取。
 			if (store.get(scheduledSessionPathsAtom).has(sessionPath)) {
@@ -395,7 +461,7 @@ export function useProjectActions() {
 				return next;
 			});
 		},
-		[removePinnedSessions, setSessionsMap, store, setScheduledRecordsVersion],
+		[pruneManualSessionOrder, removePinnedSessions, setSessionsMap, store, setScheduledRecordsVersion],
 	);
 
 	/**
@@ -474,6 +540,7 @@ export function useProjectActions() {
 		openProject,
 		openProjectPath,
 		removeProject,
+		reorderProjects,
 		archiveProject,
 		unarchiveProject,
 		deleteArchivedProject,

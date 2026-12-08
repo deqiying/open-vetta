@@ -1,3 +1,4 @@
+import { cn } from "@vetta-org/ui/utils";
 import { useRef, type JSX, type ReactNode } from "react";
 import { ProjectRowView, type ProjectRowViewProps } from "./ProjectRowView";
 import { ProjectSessionsView, type ProjectSessionsViewProps } from "./ProjectSessionsView";
@@ -5,8 +6,10 @@ import {
 	prepareSidebarSelection,
 	useExpandedProjectAutoScroll,
 } from "./useActiveSessionAutoScroll";
+import type { VerticalDragItemProps } from "./useVerticalDragSort";
 
 export interface ProjectGroupViewProps<T extends { key: string }> {
+	drag?: VerticalDragItemProps;
 	projectRow: ProjectRowViewProps;
 	sessions: Omit<ProjectSessionsViewProps<T>, "empty">;
 	/** Empty sessions label node. */
@@ -14,6 +17,7 @@ export interface ProjectGroupViewProps<T extends { key: string }> {
 }
 
 export function ProjectGroupView<T extends { key: string }>({
+	drag,
 	projectRow,
 	sessions,
 	emptySessions,
@@ -29,9 +33,35 @@ export function ProjectGroupView<T extends { key: string }>({
 	};
 
 	return (
-		<div className="project-group-contain mb-1">
-			<ProjectRowView {...projectRow} loading={sessions.loading} onInteract={handleProjectInteract} rowRef={projectRowRef} />
+		<div
+			className={cn("project-group-contain relative mb-1", drag?.dragging && "opacity-40")}
+			onDragOver={drag?.onDragOver}
+			onDrop={drag?.onDrop}
+		>
+			{drag?.dropPosition === "before" && (
+				<span
+					aria-hidden="true"
+					data-drop-indicator="before"
+					className="pointer-events-none absolute inset-x-1 -top-px z-30 h-px bg-primary"
+				/>
+			)}
+			<ProjectRowView
+				{...projectRow}
+				draggable={drag?.draggable}
+				loading={sessions.loading}
+				onDragEnd={drag?.onDragEnd}
+				onDragStart={drag?.onDragStart}
+				onInteract={handleProjectInteract}
+				rowRef={projectRowRef}
+			/>
 			<ProjectSessionsView {...sessions} empty={emptySessions} />
+			{drag?.dropPosition === "after" && (
+				<span
+					aria-hidden="true"
+					data-drop-indicator="after"
+					className="pointer-events-none absolute inset-x-1 -bottom-px z-30 h-px bg-primary"
+				/>
+			)}
 		</div>
 	);
 }

@@ -11,11 +11,13 @@ import {
 	listSessionPins,
 	onSessionPinsChanged,
 	pinSession,
+	reorderSessionPins,
 } from "../conversations/session-pins-store.js";
 
 const CHANNELS = {
 	LIST: "vetta:session-pins:list",
 	SET: "vetta:session-pins:set",
+	REORDER: "vetta:session-pins:reorder",
 	FORGET: "vetta:session-pins:forget",
 	IMPORT: "vetta:session-pins:import",
 } as const;
@@ -35,6 +37,10 @@ export function registerSessionPinsIpc(webContents: WebContents): () => void {
 		if (!path) throw new Error("Invalid session pin path");
 		return toSessionPinsSnapshot(pinSession({ path, pinned: raw.pinned === true }));
 	});
+
+	ipcMain.handle(CHANNELS.REORDER, (_event, paths: unknown) =>
+		toSessionPinsSnapshot(reorderSessionPins(asPaths(paths))),
+	);
 
 	ipcMain.handle(CHANNELS.FORGET, (_event, paths: unknown) =>
 		toSessionPinsSnapshot(forgetSessionPins(asPaths(paths))),

@@ -112,7 +112,15 @@ export function useProjectGroupModel({
 		[automationLinks, pinnedSessionPaths, sessions],
 	);
 	const [expandedTaskIds, setExpandedTaskIds] = useState<ReadonlySet<string>>(() => new Set<string>());
-	const sessionOrder = useSidebarSessionOrder();
+	const sessionScopeKey = `project:${project.cwd}`;
+	const orderKeyOf = useCallback(
+		(session: SidebarConversationInfo): string => {
+			const group = collapsed.groupsByHeadPath.get(session.path);
+			return group ? `automation-group:${group.taskId}` : sidebarConversationKey(session);
+		},
+		[collapsed.groupsByHeadPath],
+	);
+	const sessionOrder = useSidebarSessionOrder(sessionScopeKey, orderKeyOf);
 	const ordering = useMemo(
 		() =>
 			buildSidebarSessionOrdering(
@@ -123,6 +131,10 @@ export function useProjectGroupModel({
 				sessionOrder,
 			),
 		[collapsed.sessions, pinnedSessionPaths, sessionOrder, showAllSessions],
+	);
+	const unpinnedBaselineKeys = useMemo(
+		() => ordering.all.filter((session) => !pinnedSessionPaths.has(session.path)).map(orderKeyOf),
+		[orderKeyOf, ordering.all, pinnedSessionPaths],
 	);
 
 	useEffect(() => {
@@ -303,8 +315,10 @@ export function useProjectGroupModel({
 		projectBadge,
 		projectType,
 		remote: isRemoteProject,
+		sessionScopeKey,
 		sessionViews,
 		showAllSessions,
+		unpinnedBaselineKeys,
 		showMoreLabels: {
 			collapse: t("sidebar.projects.collapseSessions"),
 			expand: t("sidebar.projects.expandMore", { count: ordering.hiddenCount }),

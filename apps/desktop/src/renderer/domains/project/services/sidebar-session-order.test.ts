@@ -1,6 +1,6 @@
 import type { SessionInfo } from "@shared/store/atoms";
 import { describe, expect, it } from "vitest";
-import { buildSidebarSessionOrdering, orderSidebarSessions } from "./sidebar-session-order";
+import { buildSidebarSessionOrdering, moveKeyBefore, orderSidebarSessions } from "./sidebar-session-order";
 
 function session(path: string, modifiedAt: number, createdAt?: number): SessionInfo {
 	return { id: path, path, cwd: "C:/workspace", firstMessage: path, modifiedAt, createdAt };
@@ -57,5 +57,42 @@ describe("sidebar session ordering", () => {
 		});
 
 		expect(ordered.map(({ path }) => path)).toEqual(["created-last", "no-header", "running", "created-first"]);
+	});
+
+	it("follows manual order without lifting active sessions, placing newly created sessions at the top of unpinned", () => {
+		const sessions = [
+			session("pinned", 1),
+			session("first", 10),
+			session("second", 20),
+			session("brand-new", 5),
+			session("running", 30),
+		];
+		const ordered = orderSidebarSessions(sessions, new Map([["pinned", 100]]), {
+			sort: "manual",
+			activePaths: new Set(["running"]),
+			manualOrder: ["second", "running", "first"],
+		});
+
+		expect(ordered.map(({ path }) => path)).toEqual(["pinned", "brand-new", "second", "running", "first"]);
+	});
+
+	it("supports custom keyOf so automation groups stay pinned to their manual slot across new runs", () => {
+		const sessions = [session("run-latest", 50), session("chat-a", 40), session("chat-b", 30)];
+		const ordered = orderSidebarSessions(sessions, new Map(), {
+			sort: "manual",
+			activePaths: new Set(),
+			manualOrder: ["conversation:chat-b", "automation-group:task-1", "conversation:chat-a"],
+			keyOf: (item) => (item.path === "run-latest" ? "automation-group:task-1" : `conversation:${item.path}`),
+		});
+
+		expect(ordered.map(({ path }) => path)).toEqual(["chat-b", "run-latest", "chat-a"]);
+	});
+
+	it("moves keys cleanly and returns null on no-op moves", () => {
+		expect(moveKeyBefore(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
+		expect(moveKeyBefore(["a", "b", "c"], "a", null)).toEqual(["b", "c", "a"]);
+		expect(moveKeyBefore(["a", "b", "c"], "a", "b")).toBeNull();
+		expect(moveKeyBefore(["a", "b", "c"], "b", "b")).toBeNull();
+		expect(moveKeyBefore(["a", "b", "c"], "missing", "a")).toBeNull();
 	});
 });

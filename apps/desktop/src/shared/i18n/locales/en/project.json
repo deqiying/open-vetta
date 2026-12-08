@@ -156,7 +156,8 @@
 			"flat": "Flat list",
 			"sort": "Sort by",
 			"sortUpdated": "Last reply",
-			"sortCreated": "Created"
+			"sortCreated": "Created",
+			"sortManual": "Manual"
 		},
 		"defaultConversation": {
 			"noConversations": "No conversations",

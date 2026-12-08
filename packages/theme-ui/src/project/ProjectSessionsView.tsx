@@ -3,6 +3,7 @@ import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { ShowMoreSessionsButton } from "../sidebar/ShowMoreSessionsButton";
 import { VIRTUAL_SESSION_OVERSCAN, VIRTUAL_SESSION_ROW_HEIGHT } from "./types";
 import { useActiveSessionAutoScroll } from "./useActiveSessionAutoScroll";
+import type { VerticalDragContainerProps } from "./useVerticalDragSort";
 
 export interface ProjectSessionsViewItem {
 	active?: boolean;
@@ -18,6 +19,7 @@ export interface ProjectSessionsViewProps<T extends ProjectSessionsViewItem> {
 	empty: ReactNode;
 	expanded: boolean;
 	hasMore: boolean;
+	listDragProps?: VerticalDragContainerProps;
 	loading?: boolean;
 	labels: ProjectSessionsViewLabels;
 	onToggleShowAll: () => void;
@@ -32,6 +34,7 @@ export function ProjectSessionsView<T extends ProjectSessionsViewItem>({
 	empty,
 	expanded,
 	hasMore,
+	listDragProps,
 	loading = false,
 	labels,
 	onToggleShowAll,
@@ -51,7 +54,12 @@ export function ProjectSessionsView<T extends ProjectSessionsViewItem>({
 	return (
 		<div className="overflow-clip" hidden={!showSessions}>
 			{showSessions && (
-				<div className="mt-px space-y-px animate-in fade-in slide-in-from-top-1 duration-150 ease-out motion-reduce:animate-none">
+				<div
+					className="mt-px space-y-px animate-in fade-in slide-in-from-top-1 duration-150 ease-out motion-reduce:animate-none"
+					onDragLeave={listDragProps?.onDragLeave}
+					onDragOver={listDragProps?.onDragOver}
+					onDrop={listDragProps?.onDrop}
+				>
 					{sessions.length === 0 ? (
 						empty
 					) : useVirtual ? (

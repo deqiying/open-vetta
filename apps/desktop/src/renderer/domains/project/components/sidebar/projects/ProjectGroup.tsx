@@ -1,15 +1,24 @@
 import type { Project } from "@shared/store/atoms";
 import { ProjectGroupView } from "@vetta-org/theme-ui/project/ProjectGroupView";
 import { SessionRowView } from "@vetta-org/theme-ui/project/SessionRowView";
-import { memo, useCallback } from "react";
+import type {
+	VerticalDragHandlers,
+	VerticalDragItemProps,
+	VerticalDropPosition,
+} from "@vetta-org/theme-ui/project/useVerticalDragSort";
+import { memo, useCallback, useMemo } from "react";
 import {
 	type ProjectGroupSessionView,
 	useProjectGroupModel,
 } from "../../../hooks/useProjectGroupModel";
+import { useSidebarSessionDrag } from "../../../hooks/useSidebarSessionDrag";
 import type { SidebarConversationInfo } from "../../../services/sidebar-conversation-projection";
 
 /** 每行一个 memo 组件，per-row 回调在这里固定引用（理由同 DefaultSessionRow）。 */
 const ProjectSessionRow = memo(function ProjectSessionRow({
+	dragHandlers,
+	dragging,
+	dropPosition,
 	item,
 	onOpenContextMenu,
 	onRename,
@@ -17,6 +26,9 @@ const ProjectSessionRow = memo(function ProjectSessionRow({
 	onSelect,
 	onToggleGroup,
 }: {
+	dragHandlers?: VerticalDragHandlers;
+	dragging: boolean;
+	dropPosition: VerticalDropPosition | null;
 	item: ProjectGroupSessionView;
 	onOpenContextMenu: (event: React.MouseEvent, session: SidebarConversationInfo) => void;
 	onRename: (session: SidebarConversationInfo, name: string) => void;
@@ -35,10 +47,23 @@ const ProjectSessionRow = memo(function ProjectSessionRow({
 		() => (groupTaskId ? onToggleGroup(groupTaskId) : onSelect(session)),
 		[groupTaskId, onSelect, onToggleGroup, session],
 	);
+	const drag = useMemo<VerticalDragItemProps | undefined>(() => {
+		if (!dragHandlers || item.renaming || item.nested) return undefined;
+		return {
+			draggable: true,
+			dragging,
+			dropPosition,
+			onDragStart: (event) => dragHandlers.onDragStart(event, item.key),
+			onDragEnd: dragHandlers.onDragEnd,
+			onDragOver: (event) => dragHandlers.onDragOver(event, item.key),
+			onDrop: (event) => dragHandlers.onDrop(event, item.key),
+		};
+	}, [dragHandlers, dragging, dropPosition, item.key, item.nested, item.renaming]);
 
 	return (
 		<SessionRowView
 			active={item.active}
+			drag={drag}
 			groupCount={item.groupCount}
 			groupExpanded={item.groupExpanded}
 			nested={item.nested}
@@ -68,6 +93,9 @@ interface ProjectGroupProps {
 	isActive?: boolean;
 	activeSessionPath: string;
 	activeTeamSessionId: string;
+	dragHandlers?: VerticalDragHandlers;
+	dragging?: boolean;
+	dropPosition?: VerticalDropPosition | null;
 	onExpand: (cwd: string) => void;
 	onCollapse: (cwd: string) => void;
 	onNavigateProject: (cwd: string) => void;
@@ -78,9 +106,29 @@ interface ProjectGroupProps {
 
 export const ProjectGroup = memo(function ProjectGroup(props: ProjectGroupProps): JSX.Element {
 	const model = useProjectGroupModel(props);
+	const sessionDrag = useSidebarSessionDrag({
+		scopeKey: model.sessionScopeKey,
+		rows: model.sessionViews,
+		unpinnedBaselineKeys: model.unpinnedBaselineKeys,
+		scrollParent: props.scrollParent,
+	});
+	const projectCwd = model.project.cwd;
+	const projectDrag = useMemo<VerticalDragItemProps | undefined>(() => {
+		if (!props.dragHandlers) return undefined;
+		return {
+			draggable: true,
+			dragging: props.dragging ?? false,
+			dropPosition: props.dropPosition ?? null,
+			onDragStart: (event) => props.dragHandlers?.onDragStart(event, projectCwd),
+			onDragEnd: props.dragHandlers.onDragEnd,
+			onDragOver: (event) => props.dragHandlers?.onDragOver(event, projectCwd),
+			onDrop: (event) => props.dragHandlers?.onDrop(event, projectCwd),
+		};
+	}, [projectCwd, props.dragHandlers, props.dragging, props.dropPosition]);
 
 	return (
 		<ProjectGroupView
+			drag={projectDrag}
 			projectRow={{
 				badge: model.projectBadge,
 				displayName: model.displayName,
@@ -106,6 +154,7 @@ export const ProjectGroup = memo(function ProjectGroup(props: ProjectGroupProps)
 			sessions={{
 				expanded: model.expanded,
 				hasMore: model.hasMoreSessions,
+				listDragProps: sessionDrag.containerProps,
 				loading: props.sessionsLoading,
 				labels: model.showMoreLabels,
 				onToggleShowAll: model.actions.toggleShowAll,
@@ -115,6 +164,9 @@ export const ProjectGroup = memo(function ProjectGroup(props: ProjectGroupProps)
 				renderSession: (session) => (
 					<ProjectSessionRow
 						key={session.key}
+						dragHandlers={sessionDrag.handlers}
+						dragging={sessionDrag.draggingKey === session.key}
+						dropPosition={sessionDrag.getDropPosition(session.key)}
 						item={session}
 						onOpenContextMenu={model.actions.openSessionContextMenu}
 						onRename={model.actions.renameSession}

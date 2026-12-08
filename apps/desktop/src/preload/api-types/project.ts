@@ -91,6 +91,8 @@ export interface DesktopProjectApi {
 	open(input: { path: string; name?: string }): Promise<ProjectEntrySnapshot>;
 	/** Change a project's display name; the directory on disk is untouched. */
 	rename(input: { path: string; name: string }): Promise<ProjectEntrySnapshot>;
+	/** Reorder the provided subset of active projects while preserving all other projects' slots. */
+	reorder(orderedPaths: readonly string[]): Promise<void>;
 	archive(path: string): Promise<void>;
 	unarchive(path: string): Promise<void>;
 	/** Forget the project. The directory on disk is left alone. */

@@ -730,6 +730,10 @@
 			"types": "./src/project/types.ts",
 			"import": "./src/project/types.ts"
 		},
+		"./project/useVerticalDragSort": {
+			"types": "./src/project/useVerticalDragSort.ts",
+			"import": "./src/project/useVerticalDragSort.ts"
+		},
 		"./settings/ShortcutRecorderView": {
 			"types": "./src/settings/ShortcutRecorderView.tsx",
 			"import": "./src/settings/ShortcutRecorderView.tsx"

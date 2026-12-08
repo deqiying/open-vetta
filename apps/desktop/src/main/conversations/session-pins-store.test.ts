@@ -9,6 +9,7 @@ import {
 	listSessionPins,
 	onSessionPinsChanged,
 	pinSession,
+	reorderSessionPins,
 	resetSessionPinsCache,
 } from "./session-pins-store.js";
 
@@ -78,5 +79,32 @@ describe("session pins store", () => {
 		writeFileSync(filePath, "{not json");
 		resetSessionPinsCache();
 		expect(listSessionPins(filePath).size).toBe(0);
+	});
+
+	it("persists reordered pins and notifies listeners only when order changes", () => {
+		const filePath = tempFile();
+		pinSession({ path: "/a.jsonl", pinned: true }, filePath);
+		pinSession({ path: "/b.jsonl", pinned: true }, filePath);
+		pinSession({ path: "/c.jsonl", pinned: true }, filePath);
+
+		const notifications: number[] = [];
+		const off = onSessionPinsChanged((pins) => notifications.push(pins.size));
+		try {
+			const updated = reorderSessionPins(["/a.jsonl", "/c.jsonl", "/b.jsonl"], filePath);
+			expect(updated.get("/a.jsonl")!).toBeGreaterThan(updated.get("/c.jsonl")!);
+			expect(updated.get("/c.jsonl")!).toBeGreaterThan(updated.get("/b.jsonl")!);
+			expect(notifications).toHaveLength(1);
+
+			// 重复相同顺序不触发通知。
+			reorderSessionPins(["/a.jsonl", "/c.jsonl", "/b.jsonl"], filePath);
+			expect(notifications).toHaveLength(1);
+		} finally {
+			off();
+		}
+
+		resetSessionPinsCache();
+		const reloaded = listSessionPins(filePath);
+		expect(reloaded.get("/a.jsonl")!).toBeGreaterThan(reloaded.get("/c.jsonl")!);
+		expect(reloaded.get("/c.jsonl")!).toBeGreaterThan(reloaded.get("/b.jsonl")!);
 	});
 });

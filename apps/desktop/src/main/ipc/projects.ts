@@ -6,6 +6,7 @@ const CHANNELS = {
 	CREATE: "vetta:projects:create",
 	OPEN: "vetta:projects:open",
 	RENAME: "vetta:projects:rename",
+	REORDER: "vetta:projects:reorder",
 	ARCHIVE: "vetta:projects:archive",
 	UNARCHIVE: "vetta:projects:unarchive",
 	REMOVE: "vetta:projects:remove",
@@ -17,6 +18,12 @@ function asString(value: unknown): string {
 
 function asOptionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function asStringArray(value: unknown): string[] {
+	return Array.isArray(value)
+		? value.filter((item): item is string => typeof item === "string" && item.length > 0)
+		: [];
 }
 
 /**
@@ -43,6 +50,10 @@ export function registerProjectsIpc(): () => void {
 		const raw = (input ?? {}) as Record<string, unknown>;
 		return getDesktopProjectService().rename(asString(raw.path), asString(raw.name));
 	});
+
+	ipcMain.handle(CHANNELS.REORDER, (_event, orderedPaths: unknown) =>
+		getDesktopProjectService().reorder(asStringArray(orderedPaths)),
+	);
 
 	ipcMain.handle(CHANNELS.ARCHIVE, (_event, path: unknown) => getDesktopProjectService().archive(asString(path)));
 

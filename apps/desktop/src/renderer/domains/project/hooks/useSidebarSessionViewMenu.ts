@@ -11,6 +11,7 @@ const GROUPINGS = [
 const SORTS = [
 	{ value: "updated", labelKey: "sidebar.view.sortUpdated" },
 	{ value: "created", labelKey: "sidebar.view.sortCreated" },
+	{ value: "manual", labelKey: "sidebar.view.sortManual" },
 ] as const satisfies readonly { value: SidebarSessionSort; labelKey: string }[];
 
 /** 侧栏会话的「分组方式 / 排序方式」两组菜单，供项目区与对话区的更多菜单复用。 */

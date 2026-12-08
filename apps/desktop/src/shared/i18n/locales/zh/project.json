@@ -156,7 +156,8 @@
 			"flat": "平铺展示",
 			"sort": "排序方式",
 			"sortUpdated": "回复时间",
-			"sortCreated": "创建时间"
+			"sortCreated": "创建时间",
+			"sortManual": "手动排序"
 		},
 		"defaultConversation": {
 			"noConversations": "暂无对话",

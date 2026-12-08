@@ -63,6 +63,44 @@ function findProject(entries: readonly ProjectEntry[], path: string): ProjectEnt
 	return entries.find((entry) => sameProjectPath(entry.path, path));
 }
 
+/**
+ * 按当前可见子集的新顺序回填原槽位：
+ * - 不在 `orderedPaths` 中的条目（例如其他工作空间的项目或并发新增的项目）留在原槽位不动；
+ * - 顺序未变化或有效条目不足两条时返回 `null`，调用方据此跳过写盘与广播。
+ */
+export function reorderProjectEntries(
+	entries: readonly ProjectEntry[],
+	orderedPaths: readonly string[],
+): ProjectEntry[] | null {
+	const requested: string[] = [];
+	for (const path of orderedPaths) {
+		if (!path || requested.some((existing) => sameProjectPath(existing, path))) continue;
+		requested.push(path);
+	}
+	if (requested.length < 2) return null;
+
+	const slots: number[] = [];
+	const matchedByRequestOrder: ProjectEntry[] = [];
+	for (const path of requested) {
+		const index = entries.findIndex((entry) => sameProjectPath(entry.path, path));
+		if (index < 0) continue;
+		slots.push(index);
+		matchedByRequestOrder.push({ ...entries[index]! });
+	}
+	if (slots.length < 2) return null;
+
+	slots.sort((left, right) => left - right);
+	let changed = false;
+	const next = entries.map((entry) => ({ ...entry }));
+	for (let i = 0; i < slots.length; i++) {
+		const slot = slots[i]!;
+		const replacement = matchedByRequestOrder[i]!;
+		if (!sameProjectPath(entries[slot]!.path, replacement.path)) changed = true;
+		next[slot] = replacement;
+	}
+	return changed ? next : null;
+}
+
 function assertProjectName(name: string): string {
 	const trimmed = name.trim();
 	if (trimmed.length === 0 || trimmed === "." || trimmed === ".." || trimmed.includes("/") || trimmed.includes("\\")) {
@@ -158,6 +196,17 @@ export class ProjectService {
 			return { ...current, projects, archivedProjects };
 		});
 		return renamed!;
+	}
+
+	async reorder(orderedPaths: readonly string[]): Promise<void> {
+		let changed = false;
+		await this.dependencies.updateConfig((current) => {
+			const nextProjects = reorderProjectEntries(current.projects, orderedPaths);
+			if (!nextProjects) return current;
+			changed = true;
+			return { ...current, projects: nextProjects };
+		});
+		if (changed) this.dependencies.broadcastChanged();
 	}
 
 	async archive(path: string): Promise<void> {

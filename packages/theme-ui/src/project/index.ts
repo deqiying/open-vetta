@@ -97,3 +97,13 @@ export {
 	VIRTUAL_SESSION_OVERSCAN,
 	VIRTUAL_SESSION_ROW_HEIGHT,
 } from "./types";
+export type {
+	UseVerticalDragSortOptions,
+	VerticalDragContainerProps,
+	VerticalDragHandlers,
+	VerticalDragItemProps,
+	VerticalDragSortResult,
+	VerticalDropPosition,
+	VerticalDropTarget,
+} from "./useVerticalDragSort";
+export { useVerticalDragSort } from "./useVerticalDragSort";

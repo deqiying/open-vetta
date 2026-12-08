@@ -5,6 +5,7 @@ import type { DesktopApi } from "../api.js";
 const CHANNELS = {
 	LIST: "vetta:session-pins:list",
 	SET: "vetta:session-pins:set",
+	REORDER: "vetta:session-pins:reorder",
 	FORGET: "vetta:session-pins:forget",
 	IMPORT: "vetta:session-pins:import",
 } as const;
@@ -14,6 +15,7 @@ export function createSessionPinsApi(ipc: IpcRenderer): Pick<DesktopApi, "sessio
 		sessionPins: {
 			list: () => ipc.invoke(CHANNELS.LIST),
 			set: (input) => ipc.invoke(CHANNELS.SET, input),
+			reorder: (paths) => ipc.invoke(CHANNELS.REORDER, [...paths]),
 			forget: (paths) => ipc.invoke(CHANNELS.FORGET, [...paths]),
 			importLegacy: (snapshot) => ipc.invoke(CHANNELS.IMPORT, snapshot),
 			onChanged: (listener) => {

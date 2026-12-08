@@ -14,6 +14,7 @@ import {
 	inlineFilePreviewAtom,
 	openSettingsModal,
 	pendingSessionOpenAtom,
+	pruneManualSessionOrderAtom,
 	sidebarSessionViewAtom,
 } from "@shared/store/atoms";
 import { MAIN_SPACE, spaceOf, spacesAtom } from "@shared/store/spaces";
@@ -33,7 +34,7 @@ import {
 	type SidebarConversationInfo,
 } from "../../../../services/sidebar-conversation-projection";
 import { resolveSidebarSelectionState } from "./sidebar-selection-state";
-import type { BatchProjectEntry, ProjectsPanelModel, ProjectsPanelProps } from "./types";
+import type { BatchProjectEntry, ProjectsPanelModel, ProjectsPanelProps, SidebarProjectItem } from "./types";
 import { useSidebarSelectionIntent } from "./useSidebarSelectionIntent";
 
 const EMPTY_SESSIONS: SessionInfo[] = [];
@@ -63,6 +64,7 @@ export function useProjectsPanelModel({
 		renameSession,
 		archiveProject,
 		removeProject,
+		reorderProjects,
 		loadSessions,
 		removePinnedSessions,
 	} = useProjects();
@@ -76,6 +78,7 @@ export function useProjectsPanelModel({
 	const setActiveSession = useSetAtom(activeSessionAtom);
 	const setInlineFilePreview = useSetAtom(inlineFilePreviewAtom);
 	const setConfirm = useSetAtom(confirmDialogAtom);
+	const pruneManualSessionOrder = useSetAtom(pruneManualSessionOrderAtom);
 	const navigate = useNavigate();
 	const matches = useMatches();
 	const currentPath = matches[matches.length - 1]?.pathname ?? "/";
@@ -183,6 +186,34 @@ export function useProjectsPanelModel({
 		() => (spaces.selected === MAIN_SPACE ? batchAsProjects : EMPTY_BATCH_PROJECTS),
 		[batchAsProjects, spaces.selected],
 	);
+	// 普通项目与批量任务项目共同登记在 desktop-config.json:projects 中；按 projectsAtom
+	// 的统一顺序合并，允许两者自由混排并持久化。未登记进 projectsAtom 的批量项目补在末尾。
+	const orderedProjects = useMemo<SidebarProjectItem[]>(() => {
+		const userByCwd = new Map(visibleUserProjects.map((project) => [project.cwd, project]));
+		const batchByCwd = new Map(visibleSpaceBatchProjects.map((entry) => [entry.project.cwd, entry]));
+		const seen = new Set<string>();
+		const result: SidebarProjectItem[] = [];
+		for (const project of projects) {
+			if (project.isDefault || seen.has(project.cwd)) continue;
+			const user = userByCwd.get(project.cwd);
+			if (user) {
+				seen.add(project.cwd);
+				result.push({ kind: "normal", project: user });
+				continue;
+			}
+			const batch = batchByCwd.get(project.cwd);
+			if (batch) {
+				seen.add(project.cwd);
+				result.push({ kind: "batch", entry: batch });
+			}
+		}
+		for (const entry of visibleSpaceBatchProjects) {
+			if (seen.has(entry.project.cwd)) continue;
+			seen.add(entry.project.cwd);
+			result.push({ kind: "batch", entry });
+		}
+		return result;
+	}, [projects, visibleSpaceBatchProjects, visibleUserProjects]);
 
 	const navigateProject = useCallback(
 		(cwd: string) => {
@@ -435,6 +466,7 @@ export function useProjectsPanelModel({
 					}
 					const removedPaths = new Set(paths.map((session) => session.path));
 					removePinnedSessions(removedPaths);
+					pruneManualSessionOrder({ sessionPaths: removedPaths });
 					if (
 						removedPaths.has(activeSessionPathValue) ||
 						(spaceId === MAIN_SPACE && activeSessionCwd === cwd && !removedPaths.size)
@@ -457,6 +489,7 @@ export function useProjectsPanelModel({
 			setActiveSession,
 			navigate,
 			loadSessions,
+			pruneManualSessionOrder,
 			removePinnedSessions,
 			store,
 			t,
@@ -475,6 +508,7 @@ export function useProjectsPanelModel({
 					await window.vetta.session.clearDefaultConversation("claw");
 					const removedPaths = new Set(imSessions.map((session) => session.path));
 					removePinnedSessions(removedPaths);
+					pruneManualSessionOrder({ sessionPaths: removedPaths });
 					if (removedPaths.has(activeSessionPathValue)) {
 						setActiveSession(null);
 						void navigate({
@@ -494,6 +528,7 @@ export function useProjectsPanelModel({
 			setActiveSession,
 			navigate,
 			loadSessions,
+			pruneManualSessionOrder,
 			removePinnedSessions,
 			t,
 		],
@@ -582,6 +617,7 @@ export function useProjectsPanelModel({
 		activeSessionPath,
 		activeTeamSessionId,
 		batchProjects: visibleSpaceBatchProjects,
+		orderedProjects,
 		defaultConversationFilter,
 		defaultProject,
 		defaultProjectOrigins: flatConversations?.projectOrigins,
@@ -610,6 +646,9 @@ export function useProjectsPanelModel({
 			collapseBatchProject,
 			collapseProject,
 			removeProject: removePanelProject,
+			reorderProjects: (orderedCwds) => {
+				void reorderProjects(orderedCwds);
+			},
 			deleteSession: deletePanelSession,
 			defaultNewSession,
 			defaultSelectSession,

@@ -95,9 +95,11 @@ export function useDefaultSessionListModel({
 	onNewSession,
 	onRenameSession,
 	onSelectSession,
-	projectOrigins = NO_PROJECT_ORIGINS,
+	projectOrigins: rawProjectOrigins,
 	sessions,
 }: UseDefaultSessionListModelArgs) {
+	const isFlatView = rawProjectOrigins !== undefined;
+	const projectOrigins = rawProjectOrigins ?? NO_PROJECT_ORIGINS;
 	const { t, i18n } = useTranslation("project");
 	const setContextMenu = useSetAtom(sessionContextMenuAtom);
 	const viewCacheRef = useRef(new Map<string, DefaultSessionListItemView>());
@@ -130,7 +132,15 @@ export function useDefaultSessionListModel({
 		[automationLinks, pinnedSessionPaths, taggedSessions],
 	);
 	const [expandedTaskIds, setExpandedTaskIds] = useState<ReadonlySet<string>>(() => new Set<string>());
-	const sessionOrder = useSidebarSessionOrder();
+	const sessionScopeKey = isFlatView ? "flat" : filter === "claw" ? "claw" : "default";
+	const orderKeyOf = useCallback(
+		(session: SidebarConversationInfo): string => {
+			const group = collapsed.groupsByHeadPath.get(session.path);
+			return group ? `automation-group:${group.taskId}` : sidebarConversationKey(session);
+		},
+		[collapsed.groupsByHeadPath],
+	);
+	const sessionOrder = useSidebarSessionOrder(sessionScopeKey, orderKeyOf);
 	const ordering = useMemo(
 		() =>
 			buildSidebarSessionOrdering(
@@ -141,6 +151,10 @@ export function useDefaultSessionListModel({
 				sessionOrder,
 			),
 		[collapsed.sessions, pinnedSessionPaths, sessionOrder, showAll],
+	);
+	const unpinnedBaselineKeys = useMemo(
+		() => ordering.all.filter((session) => !pinnedSessionPaths.has(session.path)).map(orderKeyOf),
+		[orderKeyOf, ordering.all, pinnedSessionPaths],
 	);
 	const revealedActiveSessionRef = useRef<string | null>(null);
 	const [prevFilter, setPrevFilter] = useState(filter);
@@ -353,9 +367,11 @@ export function useDefaultSessionListModel({
 			expand: t("sidebar.projects.expandMore", { count: ordering.hiddenCount }),
 			...emptyLabels,
 		},
+		sessionScopeKey,
 		sessions: allViews,
 		showAll,
 		totalCount: ordering.all.length,
+		unpinnedBaselineKeys,
 		visibleSessions: visibleViews,
 		actions: {
 			// 标签档下也给「开始新对话」：新建的会话会继承当前标签，不会开完就看不见。

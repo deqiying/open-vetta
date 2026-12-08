@@ -3,15 +3,24 @@ import { createStore } from "jotai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPinsSnapshot } from "../../../shared/session-pins";
 import {
+	applyScopedManualSessionOrder,
 	clearLegacySidebarSessionPins,
+	parseSidebarSessionManualOrders,
+	parseSidebarSessionView,
 	pinnedSessionPathsAtom,
+	pruneManualSessionOrderAtom,
 	removePinnedSessionsAtom,
+	reorderManualSessionsAtom,
+	reorderPinnedSessionsAtom,
 	setSessionPinnedAtom,
+	sidebarSessionManualOrderAtom,
+	sidebarSessionViewAtom,
 	takeLegacySidebarSessionPins,
 } from "./project-atoms";
 
 const sessionPins = {
 	set: vi.fn(async (_input: { path: string; pinned: boolean }): Promise<SessionPinsSnapshot> => ({ pins: [] })),
+	reorder: vi.fn(async (_paths: readonly string[]): Promise<SessionPinsSnapshot> => ({ pins: [] })),
 	forget: vi.fn(async (_paths: readonly string[]): Promise<SessionPinsSnapshot> => ({ pins: [] })),
 };
 
@@ -55,5 +64,72 @@ describe("sidebar session pins", () => {
 		expect([...takeLegacySidebarSessionPins()]).toEqual([["old", 7]]);
 		clearLegacySidebarSessionPins();
 		expect(takeLegacySidebarSessionPins().size).toBe(0);
+	});
+
+	it("optimistically reorders pinned sessions and syncs with main process snapshot", async () => {
+		sessionPins.reorder.mockResolvedValueOnce({
+			pins: [
+				{ path: "two", pinnedAt: 20 },
+				{ path: "one", pinnedAt: 10 },
+			],
+		});
+		const store = createStore();
+		store.set(
+			pinnedSessionPathsAtom,
+			new Map([
+				["one", 20],
+				["two", 10],
+			]),
+		);
+
+		store.set(reorderPinnedSessionsAtom, ["two", "one"]);
+		expect(store.get(pinnedSessionPathsAtom).get("two")!).toBeGreaterThan(
+			store.get(pinnedSessionPathsAtom).get("one")!,
+		);
+		expect(sessionPins.reorder.mock.calls).toEqual([[["two", "one"]]]);
+		await vi.waitFor(() =>
+			expect([...store.get(pinnedSessionPathsAtom)]).toEqual([
+				["two", 20],
+				["one", 10],
+			]),
+		);
+	});
+
+	it("persists scoped manual session order, refills filtered subsets, and prunes deleted sessions/projects", () => {
+		expect(applyScopedManualSessionOrder(["a", "b", "c", "d", "e"], ["b", "d"], ["d", "b"])).toEqual([
+			"a",
+			"d",
+			"c",
+			"b",
+			"e",
+		]);
+		expect(parseSidebarSessionView({ schemaVersion: 1, grouping: "project", sort: "manual" })).toEqual({
+			grouping: "project",
+			sort: "manual",
+		});
+		expect(
+			parseSidebarSessionManualOrders({
+				schemaVersion: 1,
+				orders: { default: ["a", "a", "", "b"], bad: "nope" },
+			}),
+		).toEqual({ default: ["a", "b"] });
+
+		const store = createStore();
+		store.set(reorderManualSessionsAtom, {
+			scopeKey: "project:/work/a",
+			baselineKeys: ["conversation:/work/a/1.jsonl", "conversation:/work/a/2.jsonl"],
+			orderedSubsetKeys: ["conversation:/work/a/2.jsonl", "conversation:/work/a/1.jsonl"],
+		});
+		expect(store.get(sidebarSessionViewAtom).sort).toBe("manual");
+		expect(store.get(sidebarSessionManualOrderAtom)["project:/work/a"]).toEqual([
+			"conversation:/work/a/2.jsonl",
+			"conversation:/work/a/1.jsonl",
+		]);
+
+		store.set(pruneManualSessionOrderAtom, { sessionPaths: ["/work/a/2.jsonl"] });
+		expect(store.get(sidebarSessionManualOrderAtom)["project:/work/a"]).toEqual(["conversation:/work/a/1.jsonl"]);
+
+		store.set(pruneManualSessionOrderAtom, { scopeKeys: ["project:/work/a"] });
+		expect(store.get(sidebarSessionManualOrderAtom)["project:/work/a"]).toBeUndefined();
 	});
 });
