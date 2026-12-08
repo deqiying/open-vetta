@@ -2,7 +2,7 @@ import type { SpeechInputErrorCode } from "../../preload/api-types/speech-input.
 import type { SpeechModelPaths } from "./model-catalog.js";
 
 export type SpeechHostCommand =
-	| { type: "initialize"; model: SpeechModelPaths; sampleRate: number }
+	| { type: "initialize"; engine: string; model: SpeechModelPaths; sampleRate: number }
 	| { type: "start"; sessionId: string }
 	| { type: "audio"; sessionId: string; samples: Float32Array }
 	| { type: "stop"; sessionId: string }

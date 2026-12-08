@@ -1,11 +1,16 @@
 import { perfSendBegin, perfSendMark } from "@shared/lib/perf-send";
 import type { OpenSessionOptions, SendMessageOptions, SessionExecutionMode } from "@shared/store/atoms";
-import { pendingSessionSendAtom } from "@shared/store/atoms";
+import { activeInputDraftKeyAtom, activeSessionAtom, pendingSessionSendAtom } from "@shared/store/atoms";
 import { getDefaultStore } from "jotai";
 import { useCallback, useRef } from "react";
 import { dispatchConversationFeed } from "../../services/conversation-feed-store";
 import type { StartNewSessionGoal } from "../../services/goal-mode-entry";
-import { restoreStagedNewSessionSend, stageNewSessionSend } from "../../services/staged-new-session-send";
+import {
+	registerPendingSendAbort,
+	restoreStagedNewSessionSend,
+	restoreStagedPendingSessionSend,
+	stageNewSessionSend,
+} from "../../services/staged-new-session-send";
 import type { SendInteractionContext } from "../input-bar/types";
 
 interface NewSessionSendOptions {
@@ -72,10 +77,34 @@ export function useNewSessionSend(options: NewSessionSendOptions): {
 					if (store.get(pendingSessionSendAtom)?.messageId === messageId) store.set(pendingSessionSendAtom, null);
 				};
 				let settled = false;
+				let abortedBeforePrompt = false;
 				getDefaultStore().set(pendingSessionSendAtom, { messageId, interactionId });
 				// 发送意图确认后立即建立 assistant 草稿，头像/名称与暂停按钮同帧出现；
 				// 后续 session.create、订阅和 prompt 只负责让该草稿进入正式流式生命周期。
 				dispatchConversationFeed({ type: "turn.pending", startedAt: Date.now() });
+				const unregisterAbort = registerPendingSendAbort(messageId, () => {
+					if (settled) return;
+					abortedBeforePrompt = true;
+					settled = true;
+					releasePending();
+					const store = getDefaultStore();
+					const activeSession = store.get(activeSessionAtom);
+					const activeDraftKey = store.get(activeInputDraftKeyAtom);
+					// 草稿归属可能已在 session.create 后迁到 sessionPath；只要仍停留在同一新会话就还原到当前输入框。
+					const restorableDraftKey =
+						activeDraftKey === stagedInput.draftKey ||
+						(activeSession?.sessionPath && activeDraftKey === activeSession.sessionPath)
+							? activeDraftKey
+							: stagedInput.draftKey;
+					dispatchConversationFeed({
+						type: "turn.pending.discarded",
+						...(activeSession?.runtimeId ? { runtimeId: activeSession.runtimeId } : {}),
+					});
+					restoreStagedPendingSessionSend(
+						{ ...stagedInput, draftKey: restorableDraftKey },
+						activeSession?.runtimeId ? { runtimeId: activeSession.runtimeId } : undefined,
+					);
+				});
 				try {
 					await openSession(targetCwd, undefined, executionMode, {
 						interactionId,
@@ -85,11 +114,14 @@ export function useNewSessionSend(options: NewSessionSendOptions): {
 						navigateBeforeCreate: true,
 						preserveMessagesBeforeCreate: true,
 						onCreateError: () => {
+							unregisterAbort();
 							settled = true;
 							releasePending();
 							restoreStagedNewSessionSend(stagedInput);
 						},
 						onPromptReady: async () => {
+							unregisterAbort();
+							if (abortedBeforePrompt) return;
 							settled = true;
 							await sendMessage(undefined, {
 								interactionId,
@@ -103,6 +135,7 @@ export function useNewSessionSend(options: NewSessionSendOptions): {
 						},
 					});
 				} finally {
+					unregisterAbort();
 					// 打开被后来的切换取代（或水合失败）时 openSession 静默返回，首条消息从未派发：
 					// 释放忙碌态，并把消息退回新会话草稿（已离开则留作可恢复项）。
 					if (!settled) {

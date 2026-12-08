@@ -44,6 +44,16 @@ describe("Desktop packaging contract", () => {
 		]);
 	});
 
+	it("keeps OCR download out of the build and packaging script chain", () => {
+		expect(findDefaultPackageScriptViolations({
+			"build:ocr-runner:dev": "bun run prepare:ocr-models && bun run build:ocr-runner",
+			"prepare:ocr-models": "node scripts/fetch-ocr-models.js",
+		})).toEqual([
+			'default packaging script "build:ocr-runner:dev" must not run the build-time OCR model download',
+			'default packaging script "prepare:ocr-models" must not run the build-time OCR model download',
+		]);
+	});
+
 	it("keeps the explicit speech model preparation entries outside the default chain", () => {
 		expect(
 			findDefaultPackageScriptViolations({

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStandaloneEntry } from "./compile-standalone-entry.mjs";
 
@@ -27,15 +27,28 @@ const compiledPackageMetadata = {
 const temporaryRoot = await mkdtemp(join(cliAppRoot, ".standalone-entry-"));
 try {
 	const entryPath = join(temporaryRoot, "standalone-entry.mjs");
-	await writeFile(entryPath, createStandaloneEntry(options.entry), "utf8");
+	await writeFile(entryPath, createStandaloneEntry(options.entry, { runtime: options.runtime }), "utf8");
 	const buildArgs = [
 		"build",
 		entryPath,
-		"--compile",
 		"--define",
 		`VETTA_COMPILED_PACKAGE_METADATA=${JSON.stringify(compiledPackageMetadata)}`,
-		"--outfile",
-		options.outfile,
+		...(options.runtime === "node"
+			? // 桌面包用 Electron 自带的 Node 运行这份 bundle，不再随包分发一份 Bun 运行时。
+				// Photon wasm 以固定文件名输出到 bundle 旁，由入口按 import.meta.url 解析。
+				[
+					"--target",
+					"node",
+					"--format",
+					"esm",
+					"--outdir",
+					dirname(options.outfile),
+					"--entry-naming",
+					basename(options.outfile),
+					"--asset-naming",
+					"[name].[ext]",
+				]
+			: ["--compile", "--outfile", options.outfile]),
 	];
 	if (options.target) buildArgs.push("--target", options.target);
 	if (options.metafile) buildArgs.push(`--metafile=${options.metafile}`);
@@ -50,8 +63,16 @@ function parseArgs(args) {
 	let target;
 	let metafile;
 	let entry = "cli";
+	let runtime = "bun";
 	for (let index = 0; index < args.length; index += 1) {
 		const arg = args[index];
+		if (arg === "--runtime") {
+			runtime = readValue(args, ++index, arg);
+			if (runtime !== "bun" && runtime !== "node") {
+				throw new Error(`Unsupported standalone runtime: ${runtime}`);
+			}
+			continue;
+		}
 		if (arg === "--outfile") {
 			outfile = readValue(args, ++index, arg);
 			continue;
@@ -74,7 +95,8 @@ function parseArgs(args) {
 		throw new Error(`Unknown compile-standalone option: ${arg}`);
 	}
 	if (!outfile) throw new Error("compile-standalone requires --outfile <path>");
-	return { entry, metafile, outfile: resolve(outfile), target };
+	if (runtime === "node" && target) throw new Error("--target selects a Bun executable target; omit it with --runtime node");
+	return { entry, metafile, outfile: resolve(outfile), runtime, target };
 }
 
 function readValue(args, index, option) {

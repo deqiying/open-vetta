@@ -43,6 +43,10 @@ vi.mock("../../hooks/useAssistantMessageModel", () => ({
 	}),
 }));
 vi.mock("../MessageCardsHost", () => ({ MessageCardsHost: () => null }));
+// 只验证分段接线：放字节奏有自己的测试，这里原样显示已到达的内容。
+vi.mock("../../hooks/useMessageReveal", () => ({
+	useMessageReveal: ({ message }: { message: unknown }) => ({ message, revealing: false }),
+}));
 vi.mock("./MessageActions", () => ({
 	CopyButton: () => null,
 	RelativeTimeLabel: () => null,

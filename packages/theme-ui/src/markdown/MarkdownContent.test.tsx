@@ -84,4 +84,56 @@ describe("MarkdownContent", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	describe("externally paced streaming tail", () => {
+		function mount() {
+			const container = document.createElement("div");
+			const root = createRoot(container);
+			mounted.push(root);
+			const render = (text: string, isStreamingTail = true) =>
+				act(() =>
+					root.render(
+						<MarkdownContent text={text} isStreamingTail={isStreamingTail} pacing="external" {...hostProps} />,
+					),
+				);
+			return { container, render };
+		}
+
+		it("shows exactly the text the host has released, including an unfinished trailing word", () => {
+			const { container, render } = mount();
+			render("Hello there, gene");
+			expect(container.textContent).toBe("Hello there, gene");
+			render("Hello there, general Kenobi");
+			expect(container.textContent).toBe("Hello there, general Kenobi");
+		});
+
+		it("fades in only the newly appended text and unwraps it once the fade is over", () => {
+			vi.useFakeTimers();
+			try {
+				const { container, render } = mount();
+				render("First part.");
+				render("First part. Second part.");
+				const fading = Array.from(container.querySelectorAll(".streaming-fade"), (node) => node.textContent ?? "");
+				expect(fading.join("").endsWith(" Second part.")).toBe(true);
+
+				act(() => {
+					vi.advanceTimersByTime(500);
+				});
+				expect(container.querySelector(".streaming-fade")).toBeNull();
+				expect(container.textContent).toBe("First part. Second part.");
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("does not fade a rewrite or text that is no longer the streaming tail", () => {
+			const { container, render } = mount();
+			render("Draft answer.");
+			render("Replacement answer.");
+			expect(container.querySelector(".streaming-fade")).toBeNull();
+			render("Replacement answer. Final words.", false);
+			expect(container.querySelector(".streaming-fade")).toBeNull();
+			expect(container.textContent).toBe("Replacement answer. Final words.");
+		});
+	});
 });

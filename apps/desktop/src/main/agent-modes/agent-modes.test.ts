@@ -70,6 +70,10 @@ describe("模式间只有提示词正文不同", () => {
 		const prompt = getModePrompt(id);
 		// 交付物清单格式只由核心 DELIVERABLES_GUIDANCE 定义，两处各写一份曾导致标题格式与「前文能否写链接」互相矛盾。
 		expect(prompt).not.toContain("## The Deliverables file list");
+		// 桌面端已有改动卡片，模式提示词不得诱导模型把源码改动再逐文件列进末尾交付物块。
+		expect(prompt).not.toContain("The deliverables block at the end reports those files.");
+		expect(prompt).toContain("file-changes card");
+		expect(prompt).toContain("only for standalone user-facing output files");
 		// 个性归 persona；模式只描述沟通方式。
 		expect(prompt).not.toContain("## Personality");
 	});

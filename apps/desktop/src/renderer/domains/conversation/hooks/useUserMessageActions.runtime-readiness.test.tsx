@@ -92,4 +92,36 @@ describe("user-message actions Runtime readiness", () => {
 		await waitFor(() => expect(forkSession).toHaveBeenCalledWith("runtime-target", "entry-1"));
 		expect(openSession).toHaveBeenCalledWith("C:/repo", "C:/sessions/fork.jsonl");
 	});
+
+	it("重编辑含行首文件标签与同行多行正文的历史消息时，保持标签与正文分离", async () => {
+		const store = getDefaultStore();
+		store.set(atoms.activeSessionAtom, {
+			cwd: "C:/repo",
+			sessionPath: "C:/sessions/target.jsonl",
+			runtimeId: "runtime-target",
+		});
+		const filePath = "C:/Users/xiao/Desktop/SnowShot_Video_2026-12-08_09-51-39.mp4";
+		const text = `@${filePath} 现在出现一个问题\n1. 检查会话执行过程`;
+		const message = createConversationUserMessage({
+			id: "user-edit-1",
+			entryId: "entry-edit-1",
+			text,
+			attachments: [{ kind: "file", path: filePath }],
+		});
+
+		const { result } = renderHook(() =>
+			useUserMessageEditAction({
+				message,
+				isLastUserMessage: true,
+				enabled: true,
+			}),
+		);
+		act(() => result.current.onEdit());
+
+		await waitFor(() => expect(store.get(atoms.inputValueAtom)).toBe(text));
+		expect(store.get(atoms.inputSegmentsAtom)).toEqual([
+			{ kind: "file", path: filePath },
+			{ kind: "text", text: " 现在出现一个问题\n1. 检查会话执行过程" },
+		]);
+	});
 });

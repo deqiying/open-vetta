@@ -26,13 +26,14 @@ import { CopyButton, formatTime, RelativeTimeLabel } from "../components/message
 import { SegmentRenderer } from "../components/message-list/MessageBlockSegments";
 import { MessageTokenUsage } from "../components/message-list/MessageTokenUsage";
 import { useExpansion } from "../components/message-list/expansionStore";
-import { type BlockSegment, segmentKey } from "../components/message-list/messageBlockModel";
+import { type BlockSegment, isAssistantMessageStreaming, segmentKey } from "../components/message-list/messageBlockModel";
 import { buildProcessSummaryView } from "../components/message-list/processSummaryModel";
 import { workSegmentKey } from "../components/message-list/progressGroupModel";
 import { formatTurnDuration } from "../components/message-list/turnDuration";
 import type { AssistantMessageModel } from "../components/message-list/types";
 import { WorkSegmentRenderer } from "../components/message-list/WorkSegmentRenderer";
 import { useAssistantMessageModel } from "../hooks/useAssistantMessageModel";
+import { useMessageReveal } from "../hooks/useMessageReveal";
 import { useConversationFeed } from "./feed";
 import { useMessageRow } from "./message-scope";
 import { ConversationUsagesContext } from "./usages";
@@ -126,7 +127,36 @@ function useAgentMessageLabels() {
 	}, [t]);
 }
 
-function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState {
+function prefersReducedMotion(): boolean {
+	return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * The reply as it should appear on screen now: content that already arrived is revealed
+ * at a steady pace, block by block, and the reply keeps its in-progress form until the
+ * reveal catches up.
+ */
+function useRevealedAgentMessageInput(input: AgentMessageInput): { input: AgentMessageInput; revealing: boolean } {
+	const displayPreferences = useAtomValue(chatDisplayPreferencesAtom);
+	const reveal = useMessageReveal({
+		message: input.message,
+		streaming: isAssistantMessageStreaming({
+			message: input.message,
+			isStreaming: input.isStreaming,
+			isTailMessage: input.isTail,
+		}),
+		enabled: displayPreferences.smoothStreaming && !input.exportMode && !prefersReducedMotion(),
+		paceThinking: displayPreferences.showThinking,
+	});
+	const revealedInput = useMemo(
+		() => (reveal.message === input.message ? input : { ...input, message: reveal.message }),
+		[input, reveal.message],
+	);
+	return { input: revealedInput, revealing: reveal.revealing };
+}
+
+function useAgentMessageInputState(receivedInput: AgentMessageInput): AgentMessageState {
+	const { input, revealing } = useRevealedAgentMessageInput(receivedInput);
 	const { message, exportMode = false } = input;
 	const { t } = useTranslation("chat");
 	const displayPreferences = useAtomValue(chatDisplayPreferencesAtom);
@@ -143,6 +173,7 @@ function useAgentMessageInputState(input: AgentMessageInput): AgentMessageState 
 		isTailMessage: input.isTail,
 		message,
 		predicting: input.predicting ?? false,
+		revealing,
 	});
 	const labels = useAgentMessageLabels();
 	const toolCallPresentations = useMemo(

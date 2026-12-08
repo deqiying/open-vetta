@@ -16,7 +16,7 @@ import { memo, useMemo } from "react";
 interface MarkdownContentProps {
 	text: string;
 	/** 仅当本 block 是「正在 streaming 消息」的最后一个 text block 时为 true，
-	 * 启用分块渐现效果。 */
+	 * 启用新文字淡入。放字节奏由消息层统一驱动（useMessageReveal），这里传入的已是放出后的文本。 */
 	isStreamingTail?: boolean;
 	className?: string;
 	/**
@@ -56,9 +56,8 @@ function lookupConnector(value: string): { label: string; iconUrl?: string } {
 }
 
 /**
- * Memo'd markdown renderer. Re-rendering is throttled upstream by rAF
- * delta batching in useSessionManager (~16fps), so we render directly
- * without internal debounce to avoid layout jumps during streaming.
+ * Memo'd markdown renderer for reply text. The text arrives already paced by the
+ * message-level reveal (useMessageReveal), so the view only fades in appended text.
  */
 export const MarkdownContent = memo(function MarkdownContent({
 	text,
@@ -87,6 +86,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 		<RendererMarkdownContent
 			text={text}
 			isStreamingTail={effectiveStreamingTail}
+			pacing="external"
 			className={className}
 			{...(inlineTokenSupport ? { inlineTokens: inlineTokenSupport } : {})}
 		/>

@@ -1,22 +1,15 @@
 import { join } from "node:path";
-import type {
-	SpeechInputStatus,
-	SpeechModelInstallErrorCode,
-	SpeechModelState,
-} from "../../preload/api-types/speech-input.js";
-import { type SpeechModelDefinition, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
+import type { SpeechInputStatus, SpeechModelState } from "../../preload/api-types/speech-input.js";
+import type { AssetPackDownloadTimeouts, AssetPackFetch } from "../asset-packs/pack-installer.js";
+import { AssetPackManager, type AssetPackSetState } from "../asset-packs/pack-manager.js";
 import {
-	DEFAULT_SPEECH_MODEL_TIMEOUTS,
-	inspectSpeechModelDirectory,
-	installSpeechModel,
-	retireSpeechModelDirectory,
-	type SpeechModelDiskState,
-	type SpeechModelDownloadTimeouts,
-	type SpeechModelFetch,
-	SpeechModelInstallError,
-} from "./model-installer.js";
-
-const PROGRESS_EVENT_INTERVAL_MS = 250;
+	SPEECH_ENGINE_INSTALL_RECORD,
+	SPEECH_MODEL_INSTALL_RECORD,
+	type SpeechEngineDefinition,
+	type SpeechModelDefinition,
+	WINDOWS_SHERPA_ENGINE,
+	WINDOWS_ZIPFORMER_MODEL,
+} from "./model-catalog.js";
 
 export interface SpeechModelManagerOptions {
 	platform?: NodeJS.Platform;
@@ -24,187 +17,108 @@ export interface SpeechModelManagerOptions {
 	enabled?: boolean;
 	/** 用户数据目录下的模型根目录，例如 `~/.vetta/speech-models`。 */
 	modelRoot: string;
+	/** 用户数据目录下的引擎根目录；缺省为模型根目录的同级 `speech-engine`。 */
+	engineRoot?: string;
 	model?: SpeechModelDefinition;
-	fetch?: SpeechModelFetch;
-	timeouts?: SpeechModelDownloadTimeouts;
+	engine?: SpeechEngineDefinition;
+	fetch?: AssetPackFetch;
+	timeouts?: AssetPackDownloadTimeouts;
 	now?: () => number;
 	onInstallFailed?: (error: unknown) => void;
 }
 
-interface ActiveInstallation {
-	controller: AbortController;
-	downloadedBytes: number;
-	promise: Promise<SpeechModelState>;
-}
-
 /**
- * 离线语音模型的唯一状态所有者：检查用户目录中的安装、执行显式下载、取消与移除。
+ * 离线语音能力的状态所有者。用户看到的是一个「离线语音模型」，磁盘上是两个独立的资源包：
+ * Sherpa-ONNX 原生引擎与识别模型，两者都就绪才可录音（ADR-0175）。引擎在前安装：
+ * 它更小，且没有引擎时模型无法使用。
  *
- * 只有 {@link install} 会访问网络；状态查询只读本地文件。同一模型同一时刻只运行一个安装任务。
+ * 只有 {@link install} 会访问网络，且只下载缺失或损坏的组件；状态查询只读本地文件。
  */
 export class SpeechModelManager {
-	private readonly platform: NodeJS.Platform;
-	private readonly arch: string;
 	private readonly enabled: boolean;
 	private readonly model: SpeechModelDefinition;
-	private readonly modelRoot: string;
-	private readonly fetchModel: SpeechModelFetch;
-	private readonly timeouts: SpeechModelDownloadTimeouts;
-	private readonly now: () => number;
-	private readonly onInstallFailed: (error: unknown) => void;
-	private readonly listeners = new Set<(state: SpeechModelState) => void>();
-	private installation: ActiveInstallation | null = null;
-	private failure: SpeechModelInstallErrorCode | null = null;
-	private lastProgressEventAt = Number.NEGATIVE_INFINITY;
+	private readonly engine: SpeechEngineDefinition;
+	private readonly packs: AssetPackManager;
+	private pendingInstall: { source: Promise<AssetPackSetState>; mapped: Promise<SpeechModelState> } | null = null;
 
 	constructor(options: SpeechModelManagerOptions) {
-		this.platform = options.platform ?? process.platform;
-		this.arch = options.arch ?? process.arch;
+		const platform = options.platform ?? process.platform;
+		const arch = options.arch ?? process.arch;
 		this.enabled = options.enabled ?? true;
-		this.modelRoot = options.modelRoot;
 		this.model = options.model ?? WINDOWS_ZIPFORMER_MODEL;
-		this.fetchModel = options.fetch ?? ((url, init) => fetch(url, init));
-		this.timeouts = options.timeouts ?? DEFAULT_SPEECH_MODEL_TIMEOUTS;
-		this.now = options.now ?? Date.now;
-		this.onInstallFailed = options.onInstallFailed ?? (() => undefined);
+		this.engine = options.engine ?? WINDOWS_SHERPA_ENGINE;
+		this.packs = new AssetPackManager({
+			supported: this.enabled && platform === "win32" && arch === "x64",
+			slots: [
+				{
+					pack: this.engine,
+					root: options.engineRoot ?? join(options.modelRoot, "..", "speech-engine"),
+					recordFileName: SPEECH_ENGINE_INSTALL_RECORD,
+				},
+				{ pack: this.model, root: options.modelRoot, recordFileName: SPEECH_MODEL_INSTALL_RECORD },
+			],
+			fetch: options.fetch,
+			timeouts: options.timeouts,
+			now: options.now,
+			onInstallFailed: options.onInstallFailed,
+		});
 	}
 
 	get supported(): boolean {
-		return this.enabled && this.platform === "win32" && this.arch === "x64";
+		return this.packs.supported;
 	}
 
 	get modelDirectory(): string {
-		return join(this.modelRoot, this.model.id);
+		return this.packs.directoryOf(this.model);
+	}
+
+	/** 识别宿主加载的原生模块路径。 */
+	get engineEntry(): string {
+		return join(this.packs.directoryOf(this.engine), this.engine.entry);
 	}
 
 	onStateChange(listener: (state: SpeechModelState) => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
+		return this.packs.onStateChange((state) => listener(this.modelState(state)));
 	}
 
 	async getStatus(): Promise<SpeechInputStatus> {
 		if (!this.enabled) return this.inputStatus("unsupported");
 		if (!this.supported) return this.inputStatus("unsupported", "unsupported-platform");
 
-		const disk = await this.inspect();
+		const disk = await this.packs.inspect();
 		if (disk === "ready") return this.inputStatus("ready");
 		return this.inputStatus("unavailable", disk === "invalid" ? "model-invalid" : "model-missing");
 	}
 
 	async getModelState(): Promise<SpeechModelState> {
-		if (!this.supported) return this.modelState("unsupported");
-		if (this.installation) return this.downloadingState(this.installation);
-
-		const disk = await this.inspect();
-		if (disk === "ready") return this.modelState("ready");
-		const damaged = disk === "invalid";
-		if (this.failure)
-			return { ...this.modelState("failed"), errorCode: this.failure, ...(damaged ? { damaged } : {}) };
-		return { ...this.modelState("not-installed"), ...(damaged ? { damaged } : {}) };
+		return this.modelState(await this.packs.getState());
 	}
 
-	/** 显式安装；重复调用复用进行中的任务，已就绪时不访问网络。 */
+	/** 显式安装；重复调用复用进行中的任务（返回同一个 Promise），已就绪时不访问网络。 */
 	install(): Promise<SpeechModelState> {
-		if (!this.supported) return this.getModelState();
-		if (this.installation) return this.installation.promise;
-
-		const installation: ActiveInstallation = {
-			controller: new AbortController(),
-			downloadedBytes: 0,
-			promise: Promise.resolve(this.modelState("downloading")),
-		};
-		this.installation = installation;
-		installation.promise = this.runInstallation(installation);
-		return installation.promise;
+		const source = this.packs.install();
+		if (this.pendingInstall?.source !== source) {
+			this.pendingInstall = { source, mapped: source.then((state) => this.modelState(state)) };
+		}
+		return this.pendingInstall.mapped;
 	}
 
 	/** 取消进行中的安装；状态回到未安装或原来的就绪状态，不记为失败。 */
 	async cancelInstall(): Promise<SpeechModelState> {
-		const installation = this.installation;
-		if (!installation) return this.getModelState();
-		installation.controller.abort();
-		return installation.promise;
+		return this.modelState(await this.packs.cancelInstall());
 	}
 
-	/**
-	 * 移除已安装模型。调用方必须先释放正在读取模型的识别宿主。
-	 * 目录先被原子地移出发布位置，因此即使后续清理失败也不会留下“半个已安装模型”。
-	 */
+	/** 移除已安装的引擎与模型。调用方必须先释放正在使用它们的识别宿主。 */
 	async remove(): Promise<SpeechModelState> {
-		if (this.installation) await this.cancelInstall();
-		this.failure = null;
-		if (this.supported) await retireSpeechModelDirectory(this.model, this.modelRoot);
-		const state = await this.getModelState();
-		this.emit(state);
-		return state;
+		return this.modelState(await this.packs.remove());
 	}
 
 	dispose(): void {
-		this.installation?.controller.abort();
-		this.listeners.clear();
+		this.packs.dispose();
 	}
 
-	private async runInstallation(installation: ActiveInstallation): Promise<SpeechModelState> {
-		try {
-			if ((await this.inspect()) === "ready") return await this.settle(installation);
-			this.failure = null;
-			this.lastProgressEventAt = Number.NEGATIVE_INFINITY;
-			this.emit(this.downloadingState(installation));
-			await installSpeechModel({
-				model: this.model,
-				modelRoot: this.modelRoot,
-				fetch: this.fetchModel,
-				signal: installation.controller.signal,
-				timeouts: this.timeouts,
-				onProgress: (downloadedBytes) => {
-					installation.downloadedBytes = downloadedBytes;
-					this.emitProgress(installation);
-				},
-			});
-		} catch (error) {
-			const code = error instanceof SpeechModelInstallError ? error.code : "storage";
-			if (code !== "cancelled") {
-				this.failure = code;
-				this.onInstallFailed(error);
-			}
-		}
-		return this.settle(installation);
-	}
-
-	private async settle(installation: ActiveInstallation): Promise<SpeechModelState> {
-		if (this.installation === installation) this.installation = null;
-		const state = await this.getModelState();
-		this.emit(state);
-		return state;
-	}
-
-	private emitProgress(installation: ActiveInstallation): void {
-		const now = this.now();
-		const complete = installation.downloadedBytes >= this.model.totalBytes;
-		if (!complete && now - this.lastProgressEventAt < PROGRESS_EVENT_INTERVAL_MS) return;
-		this.lastProgressEventAt = now;
-		this.emit(this.downloadingState(installation));
-	}
-
-	private emit(state: SpeechModelState): void {
-		for (const listener of this.listeners) listener(state);
-	}
-
-	private inspect(): Promise<SpeechModelDiskState> {
-		return inspectSpeechModelDirectory(this.model, this.modelDirectory);
-	}
-
-	private downloadingState(installation: ActiveInstallation): SpeechModelState {
-		return { ...this.modelState("downloading"), downloadedBytes: installation.downloadedBytes };
-	}
-
-	private modelState(phase: SpeechModelState["phase"]): SpeechModelState {
-		return {
-			supported: this.supported,
-			phase,
-			modelId: this.model.id,
-			totalBytes: this.model.totalBytes,
-		};
+	private modelState(state: AssetPackSetState): SpeechModelState {
+		return { ...state, modelId: this.model.id };
 	}
 
 	private inputStatus(

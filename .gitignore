@@ -66,8 +66,7 @@ routeTree.gen.ts
 apps/desktop/release/
 apps/desktop/.desktop-dev/
 apps/desktop/build/pet/*.compressed.webm
-# PP-OCRv5 ONNX models are fetched on demand into resources/ocr-models/
-# at build time (see scripts/fetch-ocr-models.js); not checked in.
+# Legacy build-time PP-OCRv5 download location (now installed on demand, ADR-0176).
 apps/desktop/resources/ocr-models/
 
 # Windows Sherpa-ONNX speech model is fetched and verified at build time,

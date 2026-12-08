@@ -109,7 +109,7 @@ export default defineConfig(({ mode }) => {
 					// 运行时依赖（photon-node / electron-updater / uiohook-napi / ws / koffi 等）
 					// 的清单在 scripts/packaged-native-dependencies.mjs：那里同时驱动
 					// prepare-pack 的 staging，两边不会再各写一份而漏掉其中之一。
-					...resolveMainBundleExternals({ speechInputEnabled: speechInputBuildConfig.enabled }),
+					...resolveMainBundleExternals(),
 				],
 			},
 			minify: false,

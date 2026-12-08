@@ -29,8 +29,10 @@ export function mergeHistorySnapshot(
 
 	const localsAfter = new Map<string | null, ChatConversationItem[]>();
 	let anchor: string | null = null;
+	let firstMatchedId: string | null = null;
 	for (const item of state.items) {
 		if (incomingIds.has(item.id)) {
+			if (firstMatchedId === null) firstMatchedId = item.id;
 			anchor = item.id;
 			continue;
 		}
@@ -39,13 +41,22 @@ export function mergeHistorySnapshot(
 		locals.push(item);
 		localsAfter.set(anchor, locals);
 	}
+	const leadingLocals = localsAfter.get(null);
+	let leadingInserted = false;
 	const items: ChatConversationItem[] = [];
 	for (const item of merged) {
+		// 本地项出现在首个持久化项之前时保留在它前面；只有完全无交集（如历史尚未加载前先发出新消息）才落在末尾。
+		if (firstMatchedId !== null && !leadingInserted && item.id === firstMatchedId && leadingLocals) {
+			items.push(...leadingLocals);
+			leadingInserted = true;
+		}
 		items.push(item);
 		const locals = localsAfter.get(item.id);
 		if (locals) items.push(...locals);
 	}
-	items.push(...(localsAfter.get(null) ?? []));
+	if (!leadingInserted && leadingLocals) {
+		items.push(...leadingLocals);
+	}
 
 	return {
 		...state,

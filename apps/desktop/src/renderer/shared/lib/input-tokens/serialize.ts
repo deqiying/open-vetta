@@ -1,10 +1,11 @@
 import type { InputSegment } from "./types";
 
-/** 不含空白与引号的名字可以裸写，其余一律加引号（中文名同样安全）。 */
-const BARE_SAFE = /^[^\s"]+$/;
+/** 不含空白、引号与全角句读，且不以半角句读结尾的值可以裸写，其余一律加引号以保证往返可逆。 */
+const BARE_SAFE = /^[^\s"。，、；：！？（）【】「」『』]+$/;
+const TRAILING_PUNCTUATION = /[,;:!?)\]]$/;
 
 function quoteIfNeeded(value: string): string {
-	return BARE_SAFE.test(value) ? value : `"${value.replace(/"/g, "")}"`;
+	return BARE_SAFE.test(value) && !TRAILING_PUNCTUATION.test(value) ? value : `"${value.replace(/"/g, "")}"`;
 }
 
 /** 单个 skill token 的文本形式；Lexical 节点的 getTextContent 直接用它。 */

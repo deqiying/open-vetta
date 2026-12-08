@@ -8,11 +8,19 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { CollapsePanel } from "../shared/CollapsePanel";
 import { LiveThinkingView } from "./LiveThinkingView";
+import {
+	advanceThinkingExcerpt,
+	formatThinkingExcerpt,
+	settledThinkingExcerpt,
+	THINKING_EXCERPT_MERGE_MS,
+} from "./thinking-excerpt";
 
 interface ThinkingBlockContextValue {
 	readonly expanded: boolean;
@@ -161,6 +169,109 @@ export const ThinkingBlockLineCount = createTextPrimitive(
 	"shrink-0 text-[11px] text-muted-foreground/40",
 );
 
+function prefersReducedMotion(): boolean {
+	return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+interface ExcerptCommit {
+	readonly text: string;
+}
+
+/**
+ * 进行中的思考摘要：整块推进，第一块放满后等一个合并窗口再提交，窗口内只保留最新一块。
+ * 挂载时（例如思考中途收起标题栏）直接以当前最新的整块起步，不播动画。
+ */
+function useLiveThinkingExcerpt(text: string, live: boolean): ExcerptCommit | null {
+	const streamRef = useRef<{ text: string; end: number; pending: string; timer: number | undefined } | null>(null);
+	const [commit, setCommit] = useState<ExcerptCommit | null>(null);
+
+	useLayoutEffect(() => {
+		if (!live) {
+			streamRef.current = null;
+			setCommit(null);
+			return;
+		}
+		const stream = { text: "", end: 0, pending: "", timer: undefined as number | undefined };
+		streamRef.current = stream;
+		return () => {
+			window.clearTimeout(stream.timer);
+			streamRef.current = null;
+		};
+	}, [live]);
+
+	useLayoutEffect(() => {
+		const stream = streamRef.current;
+		if (!stream) return;
+		const first = stream.text === "";
+		if (!text.startsWith(stream.text)) {
+			window.clearTimeout(stream.timer);
+			stream.timer = undefined;
+			stream.end = 0;
+			setCommit(null);
+		}
+		stream.text = text;
+		const advance = advanceThinkingExcerpt(text, stream.end);
+		if (!advance) return;
+		stream.end = advance.end;
+		stream.pending = formatThinkingExcerpt(text.slice(advance.start, advance.end), advance.start > 0);
+		if (first) {
+			setCommit({ text: stream.pending });
+			return;
+		}
+		// 保留第一块的截止时间，之后到达的只替换待提交的内容。
+		if (stream.timer !== undefined) return;
+		stream.timer = window.setTimeout(() => {
+			stream.timer = undefined;
+			setCommit({ text: stream.pending });
+		}, THINKING_EXCERPT_MERGE_MS);
+	}, [text, live]);
+
+	return commit;
+}
+
+export interface ThinkingBlockExcerptProps extends Omit<ComponentPropsWithoutRef<"bdi">, "children"> {
+	/** 思考正文（进行中为已显示的部分）。 */
+	readonly text: string;
+	/** 思考仍在进行：摘要按整块推进并在每次推进时轻微上浮；结束后静止显示末尾。 */
+	readonly live?: boolean;
+}
+
+/**
+ * 标题栏里的单行思考摘要。摘要是正文的重复，默认对辅助技术隐藏；宿主可以用 `id` 配合
+ * Trigger 的 `aria-describedby` 把它作为描述。没有可显示的内容时不渲染。
+ */
+export function ThinkingBlockExcerpt({ text, live = false, className, ...props }: ThinkingBlockExcerptProps) {
+	const commit = useLiveThinkingExcerpt(text, live);
+	const excerpt = live ? (commit?.text ?? "") : settledThinkingExcerpt(text);
+	const ref = useRef<HTMLElement>(null);
+
+	// 每次提交只上浮一次；两次提交之间保持静止，结束时取消正在播的动画。
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!live || !commit || !element || typeof element.animate !== "function" || prefersReducedMotion()) return;
+		const animation = element.animate(
+			[
+				{ opacity: 0.6, transform: "translateY(3px)" },
+				{ opacity: 1, transform: "translateY(0)" },
+			],
+			{ duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+		);
+		return () => animation.cancel();
+	}, [live, commit]);
+
+	if (!excerpt) return null;
+	return (
+		<bdi
+			ref={ref}
+			aria-hidden="true"
+			className={`min-w-0 flex-1 basis-0 truncate text-[12px] text-muted-foreground/40${className ? ` ${className}` : ""}`}
+			{...props}
+		>
+			{excerpt}
+		</bdi>
+	);
+}
+
 export function ThinkingBlockChevron(): JSX.Element {
 	const { expanded } = useThinkingBlockContext("ThinkingBlock.Chevron");
 	return (
@@ -224,6 +335,7 @@ export const ThinkingBlock = {
 	Trigger: ThinkingBlockTrigger,
 	Icon: ThinkingBlockIcon,
 	Title: ThinkingBlockTitle,
+	Excerpt: ThinkingBlockExcerpt,
 	LineCount: ThinkingBlockLineCount,
 	Chevron: ThinkingBlockChevron,
 	Content: ThinkingBlockContent,

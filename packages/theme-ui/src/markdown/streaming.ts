@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { pruneReveals, STREAMING_FADE_MS, type StreamingReveal } from "./streaming-fade";
 import {
 	DEFAULT_RATE_PER_MS,
@@ -55,14 +55,53 @@ export interface StreamingDisplay {
 const NO_REVEALS: readonly StreamingReveal[] = [];
 
 /**
+ * 外部驱动节奏的尾块：宿主已经把 `text` 按节奏放出，这里不再扣字，只给每次追加的部分记一段淡入。
+ *
+ * 放出记录在渲染期间按文本增长登记（同一文本重复渲染不会重复登记），而不是在布局效果里 setState：
+ * 宿主按帧放字，每次放字如果再触发一次同步重渲染，尾块 markdown 就要多解析一遍。
+ * 最后一段淡入结束后刷新一次，撤掉包裹。文本被改写（不是追加）时不淡入。
+ */
+export function useAppendedTextFade(text: string, active: boolean): StreamingDisplay {
+	const stateRef = useRef<{ text: string; reveals: readonly StreamingReveal[] }>({ text, reveals: NO_REVEALS });
+	const [, refresh] = useReducer((count: number) => count + 1, 0);
+	const current = stateRef.current;
+	if (current.text !== text) {
+		const at = performance.now();
+		const appended = active && text.length > current.text.length && text.startsWith(current.text);
+		stateRef.current = {
+			text,
+			reveals: appended
+				? [...pruneReveals(current.reveals, at), { start: current.text.length, end: text.length, at }]
+				: NO_REVEALS,
+		};
+	} else if (!active && current.reveals.length > 0) {
+		stateRef.current = { text, reveals: NO_REVEALS };
+	}
+	const reveals = stateRef.current.reveals;
+
+	// 每次追加都换一个 reveals 数组：计时从最后一次追加算起。
+	useEffect(() => {
+		if (reveals.length === 0) return;
+		const timer = window.setTimeout(() => {
+			stateRef.current = { text: stateRef.current.text, reveals: NO_REVEALS };
+			refresh();
+		}, STREAMING_FADE_MS);
+		return () => window.clearTimeout(timer);
+	}, [reveals]);
+
+	return stateRef.current;
+}
+
+/**
  * 流式尾块：把显示文本匀速追向宿主文本（节奏见 streaming-reveal），并记下每次放出的区间与时刻，
  * 让新文字平滑淡入（streaming-fade）。
  * 放出由 `text` 变化（宿主每 100ms 一次的增量刷新）驱动，在布局效果里同步更新，与那次渲染落在同一帧；
  * 没有新文本时由兜底 tick 收尾。尾部未写完的词、未闭合的行内语法先扣着；流结束后一次放完。
  *
  * 从未作为尾块流式过的实例（历史消息、产品故事等由宿主自己驱动逐字的场景）直接镜像 `text`，不淡入。
+ * `enabled` 为 false 时完全不工作（节奏由宿主驱动），返回值不应被使用。
  */
-export function useStreamingDisplayText(text: string, active: boolean): StreamingDisplay {
+export function useStreamingDisplayText(text: string, active: boolean, enabled = true): StreamingDisplay {
 	const [display, setDisplay] = useState<StreamingDisplay>(() => ({ text: active ? "" : text, reveals: NO_REVEALS }));
 	const displayRef = useRef(active ? "" : text);
 	const targetRef = useRef(text);
@@ -157,6 +196,7 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 
 	// 用布局效果：放出后的 setState 会在浏览器绘制前同步重渲染，与宿主那次增量刷新落在同一帧。
 	useLayoutEffect(() => {
+		if (!enabled) return;
 		const textChanged = targetRef.current !== text;
 		targetRef.current = text;
 		activeRef.current = active;
@@ -189,7 +229,7 @@ export function useStreamingDisplayText(text: string, active: boolean): Streamin
 			samplesRef.current = samples;
 		}
 		reveal();
-	}, [text, active, reveal]);
+	}, [text, active, enabled, reveal]);
 
 	return display;
 }

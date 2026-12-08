@@ -4,15 +4,8 @@ export interface PackagedNativeDependencies {
 	asarUnpack: string[];
 }
 
-export interface PackagedNativeDependencyOptions {
-	speechInputEnabled?: boolean;
-}
+export const ON_DEMAND_NATIVE_DEPENDENCIES: readonly string[];
 
-export const SPEECH_INPUT_NATIVE_DEPENDENCIES: readonly string[];
+export function resolvePackagedNativeDependencies(platformFamilies: Set<string>): PackagedNativeDependencies;
 
-export function resolvePackagedNativeDependencies(
-	platformFamilies: Set<string>,
-	options?: PackagedNativeDependencyOptions,
-): PackagedNativeDependencies;
-
-export function resolveMainBundleExternals(options?: PackagedNativeDependencyOptions): string[];
+export function resolveMainBundleExternals(): string[];

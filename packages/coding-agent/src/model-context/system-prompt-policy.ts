@@ -125,16 +125,19 @@ const FILE_LINK_GUIDANCE =
 	"The only exception is paths inside fenced code blocks or shell command examples — keep those as-is.";
 
 /**
- * 交付物清单的唯一定义（Mode 不再另写一份）。它与 FILE_LINK_GUIDANCE 兼容：
- * 正文按文件链接规则提到文件是允许的，交付物块只是结尾的完整清单。
+ * 交付物清单的唯一定义（Mode 不再另写一份）。桌面端每轮结束已有文件改动卡片
+ * （TurnChangesCard），因此不再要求全量列举代码/配置/测试修改，只保留面向用户的
+ * 独立成品文件（如报告、文档、导出文件）。与 FILE_LINK_GUIDANCE 兼容：正文按文件
+ * 链接规则引用文件不受限制。
  */
 const DELIVERABLES_GUIDANCE =
-	"Deliverables block: if you created, edited, or wrote any file during this turn, end your final message with one aggregated deliverables block — even for a single file or a one-line edit. " +
-	"Give it a short bold heading in the user's language (**交付物** for Chinese, **Deliverables** for English, the natural equivalent otherwise), followed by an unordered list (`- ` prefix, never numbered) with one entry per file: " +
-	"a CommonMark link whose label is the bare file name (never the full or relative path) and whose destination is the absolute path in angle brackets, followed by a terse note on what changed — `- [filename.ext](</abs/path/with spaces/filename.ext>) — what changed here`. " +
+	"Deliverables block: the UI already shows a file-changes card for every turn, so do NOT append a per-file list of edited source code, tests, configs, or repository maintenance files at the end of your reply. " +
+	"Include a short deliverables block ONLY when you produced standalone user-facing output files that the user needs to open, share, or download directly (for example reports, documents, slides, spreadsheets, exported PDFs, images, or archives) and they are not already the sole link in your prose. " +
+	"When included, give it a short bold heading in the user's language (**交付物** for Chinese, **Deliverables** for English, the natural equivalent otherwise), followed by an unordered list (`- ` prefix, never numbered) with one entry per output file: " +
+	"a CommonMark link whose label is the bare file name (never the full or relative path) and whose destination is the absolute path in angle brackets, followed by a terse note — `- [filename.ext](</abs/path/with spaces/filename.ext>) — what it contains`. " +
 	"When two listed files share a name, disambiguate the label with the shortest distinguishing parent directory (`[app/index.ts](...)`, `[lib/index.ts](...)`). " +
-	"List every file you created or changed for the user, documents and code alike, plus user-facing outputs; exclude only throwaway scaffolding, temp files, and files you merely read. " +
-	"Linking a file earlier in your prose is fine; this block is still the one complete list. Omit it only when the turn changed no files.";
+	"Exclude code/config/test edits, throwaway scaffolding, temp files, and files you merely read; omit the block altogether for routine coding or editing turns. " +
+	"Linking a file earlier in your prose is fine whenever you reference it directly.";
 
 const URL_LINK_GUIDANCE =
 	"Render web URLs in your prose as markdown links with descriptive text, e.g. [Vite docs](https://vitejs.dev), instead of bare URLs. Keep URLs as-is inside code blocks and shell examples.";

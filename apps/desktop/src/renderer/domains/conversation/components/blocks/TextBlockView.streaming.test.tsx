@@ -132,7 +132,7 @@ describe("TextBlockView streaming tail", () => {
 		expect(shownText(container)).toBe("See [report](/tmp/rep");
 	});
 
-	it("shows the rest at once when the tail ends without rebuilding the paragraph", () => {
+	it("drains the rest within a bounded time when the tail ends, without rebuilding the paragraph", () => {
 		const { container, rerender } = renderView(FULL_TEXT, true);
 		advance(1);
 		expect(shownText(container).length).toBeLessThan(FULL_TEXT.length);
@@ -140,8 +140,8 @@ describe("TextBlockView streaming tail", () => {
 		expect(paragraph).not.toBeNull();
 
 		rerender(`${FULL_TEXT} The end`, false);
-		expect(shownText(container)).toBe(`${FULL_TEXT} The end`);
 		advance(500);
+		expect(shownText(container)).toBe(`${FULL_TEXT} The end`);
 		expect(container.querySelector("p")).toBe(paragraph);
 	});
 

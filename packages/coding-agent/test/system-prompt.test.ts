@@ -174,7 +174,7 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain("MANDATORY file-link format");
 		});
 
-		test("deliverables block agrees with the file-link rule and carries the full list format", () => {
+		test("deliverables block is restricted to standalone user-facing outputs and agrees with the file-link rule", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: ["read", "bash", "edit", "write"],
 				contextFiles: [],
@@ -186,10 +186,16 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain("EVERY time you mention a file");
 			expect(prompt).not.toContain("do not also scatter the same links earlier");
 			expect(prompt).toContain("Linking a file earlier in your prose is fine");
-			// 标题格式只有一种写法。
+			// 桌面端已有本轮改动卡片，不再要求全量列举代码/配置/测试修改。
+			expect(prompt).toContain("file-changes card");
+			expect(prompt).toContain("standalone user-facing output files");
+			expect(prompt).toContain("omit the block altogether for routine coding or editing turns");
+			expect(prompt).not.toContain("even for a single file or a one-line edit");
+			expect(prompt).not.toContain("documents and code alike");
+			// 标题与条目格式仍保持唯一约定。
 			expect(prompt).toContain("**交付物** for Chinese");
 			expect(prompt).not.toContain("'交付物:'");
-			expect(prompt).toContain("`- [filename.ext](</abs/path/with spaces/filename.ext>) — what changed here`");
+			expect(prompt).toContain("`- [filename.ext](</abs/path/with spaces/filename.ext>) — what it contains`");
 			expect(prompt).toContain("shortest distinguishing parent directory");
 			expect(prompt.match(/deliverables block/g)?.length).toBeGreaterThan(0);
 		});

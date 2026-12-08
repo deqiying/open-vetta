@@ -8,6 +8,8 @@ export interface RendererMarkdownContentProps {
 	readonly text: string;
 	readonly cwd?: string | null;
 	readonly isStreamingTail?: boolean;
+	/** 流式尾块的放出节奏由谁驱动，见 theme-ui `MarkdownContent` 的同名属性。 */
+	readonly pacing?: "internal" | "external";
 	readonly className?: string;
 	readonly inlineTokens?: InlineTokenSupport;
 	readonly definition?: MarkdownDefinition;
@@ -24,6 +26,7 @@ export const RendererMarkdownContent = memo(function RendererMarkdownContent(
 				{...model}
 				text={props.text}
 				isStreamingTail={props.isStreamingTail}
+				pacing={props.pacing}
 				className={props.className}
 				inlineTokens={props.inlineTokens}
 				definition={props.definition}
@@ -37,6 +40,7 @@ function ConnectedMarkdownContent({
 	text,
 	cwd: cwdOverride,
 	isStreamingTail = false,
+	pacing,
 	className,
 	inlineTokens,
 	definition,
@@ -48,6 +52,7 @@ function ConnectedMarkdownContent({
 			{...model}
 			text={text}
 			isStreamingTail={isStreamingTail}
+			pacing={pacing}
 			className={className}
 			inlineTokens={inlineTokens}
 			definition={definition}

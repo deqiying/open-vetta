@@ -21,6 +21,7 @@ const DEFAULT_PACKAGE_SCRIPT_PATTERN = /^(?:build|dist|package|pack|prepare:desk
 const FORBIDDEN_DEFAULT_PACKAGE_COMMANDS = [
 	{ pattern: /\bprepare:speech-models\b/, label: "prepare:speech-models" },
 	{ pattern: /fetch-speech-models/, label: "fetch-speech-models" },
+	{ pattern: /(?:prepare:ocr-models|fetch-ocr-models)/, label: "the build-time OCR model download" },
 	{ pattern: /fetch-vendor-runtimes/, label: "fetch-vendor-runtimes" },
 ];
 

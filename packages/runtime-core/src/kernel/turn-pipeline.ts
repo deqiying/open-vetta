@@ -671,6 +671,7 @@ export class TurnPipeline {
 					status: "cancelled",
 					sessionId: state.sessionId,
 					turnId,
+					started: state.started,
 					reason,
 					messages: state.messages,
 				};

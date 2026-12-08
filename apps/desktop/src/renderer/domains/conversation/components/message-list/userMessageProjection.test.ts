@@ -1,7 +1,9 @@
 import { createConversationUserMessage } from "@shared/conversation";
 import { type InputSegment, segmentsToText } from "@shared/lib/input-tokens";
+import type { HistoryEntry } from "@vetta/runtime-core";
 import { describe, expect, it } from "vitest";
 import { browserCaptureSchema } from "../../../../../shared/browser-capture";
+import { fullHistoryToChat } from "../../services/chat-service";
 import { projectUserMessage } from "./userMessageProjection";
 
 describe("projectUserMessage", () => {
@@ -161,5 +163,53 @@ describe("projectUserMessage", () => {
 
 		expect(projection.displayText).toBe(text);
 		expect(projection.inlineTokenAnnotations).toEqual([]);
+	});
+
+	it("历史消息中行首文件标签后跟同行正文与换行时，正文不被纳入标签且不重复显示底部徽标", () => {
+		const filePath = "C:/Users/xiao/Desktop/SnowShot_Video_2026-12-08_09-51-39.mp4";
+		const text = `@${filePath} 现在出现一个问题，流式输出不平滑\n1. 检查会话执行过程`;
+		const history: HistoryEntry[] = [
+			{
+				type: "prompt_attachments_marker",
+				attachments: [{ kind: "file", path: filePath }],
+				timestamp: "2026-12-08T09:52:00.000Z",
+			},
+			{
+				type: "message",
+				entryId: "entry-user-1",
+				message: { role: "user", content: text, timestamp: 1796699520000 },
+			},
+		];
+		const [restored] = fullHistoryToChat(history);
+		expect(restored?.kind).toBe("user");
+		if (restored?.kind !== "user") return;
+		expect(restored.mentionedFiles).toEqual([]);
+
+		const projection = projectUserMessage(restored);
+		expect(projection.displayText).toBe(text);
+		expect(projection.inlineTokenAnnotations).toEqual([
+			{
+				kind: "file",
+				path: filePath,
+				text: `@${filePath}`,
+				start: 0,
+				end: filePath.length + 1,
+			},
+		]);
+		expect(projection.fileBadges).toEqual([]);
+	});
+
+	it("旧会话未加引号的带空格附件前缀行在附件列表匹配时仍可正确投影", () => {
+		const filePath = "C:\\Users\\xiao\\My Videos\\demo clip.mp4";
+		const projection = projectUserMessage(
+			createConversationUserMessage({
+				id: "legacy-spaced",
+				text: `@${filePath}\n请帮我看一下`,
+				attachments: [{ kind: "file", path: filePath }],
+			}),
+		);
+
+		expect(projection.inlineTokenAnnotations).toMatchObject([{ kind: "file", path: filePath }]);
+		expect(projection.fileBadges).toEqual([]);
 	});
 });

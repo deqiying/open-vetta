@@ -56,6 +56,7 @@ export interface SpeechInputServiceOptions {
 export interface SpeechModelAccess {
 	readonly supported: boolean;
 	readonly modelDirectory: string;
+	readonly engineEntry: string;
 	getStatus(): Promise<SpeechInputStatus>;
 	getModelState(): Promise<SpeechModelState>;
 	install(): Promise<SpeechModelState>;
@@ -301,6 +302,7 @@ export class SpeechInputService {
 				if (this.hostDiagnostic) this.hostDiagnostic.phase = "ready";
 				this.requireChild().postMessage({
 					type: "initialize",
+					engine: this.modelManager.engineEntry,
 					model: resolveSpeechModelPaths(this.modelManager.modelDirectory),
 					sampleRate: WINDOWS_ZIPFORMER_MODEL.sampleRate,
 				});

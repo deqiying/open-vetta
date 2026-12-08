@@ -1,23 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveMainBundleExternals, resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
+import {
+	createStagedDependencyFilter,
+	ON_DEMAND_NATIVE_DEPENDENCIES,
+	resolveMainBundleExternals,
+	resolvePackagedNativeDependencies,
+	resolvePrebuildDirNames,
+} from "./packaged-native-dependencies.mjs";
 
-test("stages sherpa only for Windows targets", () => {
-	const windows = resolvePackagedNativeDependencies(new Set(["win32"]));
-	assert.ok(windows.required.includes("sherpa-onnx-win-x64"));
-	assert.ok(windows.asarUnpack.includes("node_modules/sherpa-onnx-win-x64/**/*"));
-
-	for (const platform of ["darwin", "linux"]) {
+test("never stages the Sherpa speech engine because users install it on demand", () => {
+	assert.deepEqual(ON_DEMAND_NATIVE_DEPENDENCIES, ["sherpa-onnx-win-x64"]);
+	for (const platform of ["darwin", "win32", "linux"]) {
 		const result = resolvePackagedNativeDependencies(new Set([platform]));
-		assert.ok(!result.required.includes("sherpa-onnx-win-x64"));
+		assert.ok(![...result.required, ...result.optional].includes("sherpa-onnx-win-x64"));
 		assert.ok(!result.asarUnpack.some((pattern) => pattern.includes("sherpa")));
 	}
-});
-
-test("omits sherpa from a speech-disabled Windows artifact", () => {
-	const windows = resolvePackagedNativeDependencies(new Set(["win32"]), { speechInputEnabled: false });
-	assert.ok(!windows.required.includes("sherpa-onnx-win-x64"));
-	assert.ok(!windows.asarUnpack.some((pattern) => pattern.includes("sherpa")));
+	assert.ok(!resolveMainBundleExternals().includes("sherpa-onnx-win-x64"));
 });
 
 test("stages the node-pty wrapper everywhere and only matching-OS binary packages", () => {
@@ -69,10 +67,45 @@ test("keeps ws in every artifact and koffi only on Windows", () => {
 	}
 });
 
+test("stages only the target platform's koffi prebuild", () => {
+	const keep = createStagedDependencyFilter("koffi", ["win32-x64"]);
+	assert.ok(keep("index.js"));
+	assert.ok(keep("package.json"));
+	assert.ok(keep("build/koffi/win32_x64"));
+	assert.ok(keep("build/koffi/win32_x64/koffi.node"));
+	for (const foreign of ["win32_arm64", "win32_ia32", "linux_x64", "darwin_arm64", "freebsd_x64"]) {
+		assert.ok(!keep(`build/koffi/${foreign}`), `win32-x64 产物带上了 ${foreign}`);
+	}
+
+	const arm64 = createStagedDependencyFilter("koffi", ["win32-arm64"]);
+	assert.ok(arm64("build/koffi/win32_arm64/koffi.node"));
+	assert.ok(!arm64("build/koffi/win32_x64/koffi.node"));
+});
+
+test("drops debug symbols from every staged dependency", () => {
+	const pty = createStagedDependencyFilter("@lydell/node-pty-win32-x64", ["win32-x64"]);
+	assert.ok(!pty("conpty.pdb"));
+	assert.ok(!pty("conpty_console_list.PDB"));
+	assert.ok(pty("conpty.node"));
+	assert.ok(pty("conpty/conpty.dll"));
+	assert.ok(!createStagedDependencyFilter("koffi", ["win32-x64"])("build/koffi/win32_x64/koffi.pdb"));
+});
+
+test("keeps the musl fallback next to a Linux prebuild", () => {
+	assert.deepEqual([...resolvePrebuildDirNames(["linux-x64"])], ["linux_x64", "musl_x64"]);
+	assert.deepEqual([...resolvePrebuildDirNames(["darwin-arm64", "darwin-x64"])], ["darwin_arm64", "darwin_x64"]);
+	assert.throws(() => resolvePrebuildDirNames(["win32"]), /invalid target platform tag/);
+});
+
+test("copies packages without a prebuild directory unchanged", () => {
+	const keep = createStagedDependencyFilter("ws", ["win32-x64"]);
+	assert.ok(keep("build/koffi/linux_x64/koffi.node"));
+	assert.ok(keep("lib/websocket.js"));
+});
+
 test("keeps platform-specific packages external regardless of build target", () => {
 	// bundle 只构建一份：按平台过滤 external 会把原生模块打进 bundle 直接构建失败。
 	const externals = resolveMainBundleExternals();
 	assert.ok(externals.includes("koffi"));
-	assert.ok(externals.includes("sherpa-onnx-win-x64"));
-	assert.ok(!resolveMainBundleExternals({ speechInputEnabled: false }).includes("sherpa-onnx-win-x64"));
+	assert.ok(externals.includes("@lydell/node-pty-win32-x64"));
 });

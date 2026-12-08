@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { resolveBuildResourceFilters } from "./build-resource-filters.mjs";
 import { validateDesktopBuildEnvironment } from "./desktop-build-environment.mjs";
 import { DESKTOP_BUILD_OUTPUTS, VETTA_PLUGIN_FILE_ASSOCIATION } from "./desktop-packaging-layout.mjs";
@@ -10,7 +10,7 @@ import { LINUX_PACKAGE_METADATA, LINUX_RELEASE_TARGETS } from "./linux-packaging
 import { loadBuildEnv } from "./load-build-env.mjs";
 import { resolveInstalledPackageRoot } from "./installed-package-root.mjs";
 import { resolveMacPackagingConfig } from "./mac-packaging-contract.mjs";
-import { resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
+import { createStagedDependencyFilter, resolvePackagedNativeDependencies } from "./packaged-native-dependencies.mjs";
 import { assertDefaultPackageExtraResources } from "./packaged-resource-contract.mjs";
 import { resolveReleaseInfo } from "./resolve-release-info.mjs";
 import {
@@ -44,13 +44,14 @@ const codingAgentDir = join(projectRoot, "..", "..", "packages", "coding-agent")
 const cliAppDir = join(projectRoot, "..", "cli-host");
 const runtimeCoreWindowsSandboxDir = join(projectRoot, "..", "..", "packages", "runtime-core", "sandbox", "bin");
 const runtimeCoreSandboxDir = join(projectRoot, "..", "..", "packages", "runtime-core", "sandbox", "linux");
+const cliLauncherSourceDir = join(projectRoot, "native", "cli-launcher");
 const cliAppCompileTargets = {
-	"darwin-arm64": { platformTag: "darwin-arm64", bunTarget: "bun-darwin-arm64", binaryName: "vetta" },
-	"darwin-x64": { platformTag: "darwin-x64", bunTarget: "bun-darwin-x64", binaryName: "vetta" },
-	"linux-arm64": { platformTag: "linux-arm64", bunTarget: "bun-linux-arm64", binaryName: "vetta" },
-	"linux-x64": { platformTag: "linux-x64", bunTarget: "bun-linux-x64", binaryName: "vetta" },
-	"win32-arm64": { platformTag: "win32-arm64", bunTarget: "bun-windows-arm64", binaryName: "vetta.exe" },
-	"win32-x64": { platformTag: "win32-x64", bunTarget: "bun-windows-x64", binaryName: "vetta.exe" },
+	"darwin-arm64": { platformTag: "darwin-arm64", goos: "darwin", goarch: "arm64", binaryName: "vetta" },
+	"darwin-x64": { platformTag: "darwin-x64", goos: "darwin", goarch: "amd64", binaryName: "vetta" },
+	"linux-arm64": { platformTag: "linux-arm64", goos: "linux", goarch: "arm64", binaryName: "vetta" },
+	"linux-x64": { platformTag: "linux-x64", goos: "linux", goarch: "amd64", binaryName: "vetta" },
+	"win32-arm64": { platformTag: "win32-arm64", goos: "windows", goarch: "arm64", binaryName: "vetta.exe" },
+	"win32-x64": { platformTag: "win32-x64", goos: "windows", goarch: "amd64", binaryName: "vetta.exe" },
 };
 const imGatewayTargetByPlatformTag = {
 	"darwin-arm64": { arch: "arm64", os: "darwin" },
@@ -136,15 +137,15 @@ function resolvePlatformFamilies() {
 	return families;
 }
 
-// 语音开关只决定是否编入 Windows x64 的 Sherpa 引擎、识别宿主与麦克风入口；模型数据不随包分发，
-// 由用户在应用内按需下载（ADR-0164）。显式的模型准备脚本仅保留给开发与实模型 smoke，不进入本链路。
+// 语音开关只决定是否编入 Windows x64 的识别宿主与麦克风入口；Sherpa 引擎与模型都不随包分发，
+// 由用户在应用内按需下载（ADR-0164、ADR-0175）。显式的模型准备脚本仅保留给开发与实模型 smoke。
 const speechInputBuildConfig = resolveSpeechInputBuildConfig({
 	env: process.env,
 	platformTags: resolvePlatformTagsFromEnv(),
 });
 console.log(
 	speechInputBuildConfig.enabled
-		? `[prepare-pack] speech input engine enabled for ${speechInputBuildConfig.platformTags.join(", ")} (model not bundled)`
+		? `[prepare-pack] speech input enabled for ${speechInputBuildConfig.platformTags.join(", ")} (engine and model installed on demand)`
 		: speechInputBuildConfig.configuredEnabled
 			? `[prepare-pack] speech input skipped for ${speechInputBuildConfig.platformTags.join(", ")}`
 			: "[prepare-pack] speech input disabled by VETTA_SPEECH_INPUT_ENABLED=false",
@@ -187,13 +188,10 @@ function resolveSandboxResourceFilters() {
 // createRequire 真能 resolve 到，恢复图片缩放路径。photon-node 是纯 WASM、
 // 无平台二进制差异，可安全跨平台打包。
 //
-// uiohook-napi（应用快照双键同按全局监听）与 sherpa-onnx-win-x64（Windows 语音输入）同为被 external
-// 的运行时原生模块，必须复制进 staging，否则 packaged 环境 require 不到。uiohook 各平台都有 prebuild、
-// 需全平台带；Sherpa 是 win32-x64-only；依赖策略按目标产物平台选择，
-// 不按构建主机选择，避免把另一个系统的原生包带入产物。
-const packagedNativeDependencies = resolvePackagedNativeDependencies(resolvePlatformFamilies(), {
-	speechInputEnabled: speechInputBuildConfig.enabled,
-});
+// uiohook-napi（应用快照双键同按全局监听）同为被 external 的运行时原生模块，必须复制进 staging，
+// 否则 packaged 环境 require 不到。依赖策略按目标产物平台选择，不按构建主机选择，避免把另一个
+// 系统的原生包带入产物。Sherpa 语音引擎改为用户按需安装，不再随包分发（ADR-0175）。
+const packagedNativeDependencies = resolvePackagedNativeDependencies(resolvePlatformFamilies());
 const externalDeps = packagedNativeDependencies.required;
 const optionalExternalDeps = packagedNativeDependencies.optional;
 
@@ -203,8 +201,16 @@ const optionalExternalDeps = packagedNativeDependencies.optional;
 // tree (e.g. uiohook-napi → node-gyp-build). Transitive deps are nested under the owner's node_modules so
 // both the collector and runtime require() resolve them; the asarUnpack glob
 // `node_modules/<dep>/**/*` then unpacks them alongside the native module.
+// 复制时按目标平台裁掉包内用不到的文件（见 createStagedDependencyFilter）。
 function stageDepTree(dep, sourceDir, destDir, seen = new Set()) {
-	cpSync(sourceDir, destDir, { recursive: true });
+	const keep = createStagedDependencyFilter(dep, resolvePlatformTagsFromEnv());
+	cpSync(sourceDir, destDir, {
+		recursive: true,
+		filter: (source) => {
+			const relativePath = relative(sourceDir, source).split(sep).join("/");
+			return relativePath === "" || keep(relativePath);
+		},
+	});
 	const pkg = JSON.parse(readFileSync(join(sourceDir, "package.json"), "utf8"));
 	for (const transDep of Object.keys(pkg.dependencies ?? {})) {
 		const key = `${dep}>${transDep}`;
@@ -510,8 +516,13 @@ if (!existsSync(bundledAgentRpcCli)) {
 // =============================================================================
 //
 // The agent-facing `vetta` command is @vetta/cli-host, not the desktop
-// executable. Stage it into Resources/cli-app/ so Desktop can write
-// ~/.vetta/agent/bin/vetta as a stable shim to this entry.
+// executable. Desktop writes ~/.vetta/agent/bin/vetta as a stable shim to
+// Resources/cli-app/bin/<platform>/vetta[.exe].
+//
+// That binary is a ~2 MB Go launcher (native/cli-launcher) that runs the
+// bundled CLI in Resources/coding-agent/dist/vetta-cli.mjs with Electron's own
+// Node (ELECTRON_RUN_AS_NODE=1). A Bun --compile binary would ship a second
+// ~100 MB JavaScript runtime next to Electron.
 const stagedCliAppDir = join(buildStageDir, "cli-app");
 rmSync(stagedCliAppDir, { recursive: true, force: true });
 mkdirSync(stagedCliAppDir, { recursive: true });
@@ -521,23 +532,37 @@ execFileSync(process.platform === "win32" ? "bun.exe" : "bun", ["run", "build"],
 	cwd: cliAppDir,
 	stdio: "inherit",
 });
+const bundledVettaCli = join(stagedCodingAgentDir, "dist", "vetta-cli.mjs");
+console.log(`[prepare-pack] bundling vetta CLI for Electron's Node -> ${bundledVettaCli}`);
+execFileSync(process.platform === "win32" ? "bun.exe" : "bun", [
+	join(cliAppDir, "scripts", "compile-standalone.mjs"),
+	"--runtime",
+	"node",
+	"--outfile",
+	bundledVettaCli,
+], {
+	cwd: projectRoot,
+	stdio: "inherit",
+});
+for (const required of [bundledVettaCli, join(stagedCodingAgentDir, "dist", "photon_rs_bg.wasm")]) {
+	if (!existsSync(required)) throw new Error(`[prepare-pack] bundled vetta CLI asset missing after stage: ${required}`);
+}
 for (const target of resolveCliAppCompileTargets()) {
 	const stagedCliAppBinDir = join(stagedCliAppDir, "bin", target.platformTag);
 	const stagedCliAppBinary = join(stagedCliAppBinDir, target.binaryName);
 	mkdirSync(stagedCliAppBinDir, { recursive: true });
-	console.log(`[prepare-pack] compiling vetta CLI (${target.platformTag}) -> ${stagedCliAppBinary}`);
-	execFileSync(process.platform === "win32" ? "bun.exe" : "bun", [
-		join(cliAppDir, "scripts", "compile-standalone.mjs"),
-		"--target",
-		target.bunTarget,
-		"--outfile",
-		stagedCliAppBinary,
-	], {
-		cwd: projectRoot,
-		stdio: "inherit",
-	});
+	console.log(`[prepare-pack] building vetta CLI launcher (${target.platformTag}) -> ${stagedCliAppBinary}`);
+	execFileSync(
+		process.platform === "win32" ? "go.exe" : "go",
+		["build", "-trimpath", "-ldflags", "-s -w", "-o", stagedCliAppBinary, "."],
+		{
+			cwd: cliLauncherSourceDir,
+			env: { ...process.env, CGO_ENABLED: "0", GOOS: target.goos, GOARCH: target.goarch },
+			stdio: "inherit",
+		},
+	);
 	if (!existsSync(stagedCliAppBinary)) {
-		throw new Error(`[prepare-pack] compiled cli-app binary missing after stage: ${stagedCliAppBinary}`);
+		throw new Error(`[prepare-pack] vetta CLI launcher missing after stage: ${stagedCliAppBinary}`);
 	}
 	try {
 		chmodSync(stagedCliAppBinary, 0o755);

@@ -3,7 +3,7 @@ export const CODING_AGENT_READ_TOOL_DESCRIPTION =
 
 export function createCodingAgentCommandToolDescription(toolName: "bash" | "shell"): string {
 	const platformNote = toolName === "shell" ? "\n\nOn Windows, this tool uses PowerShell by default." : "";
-	return `Execute a ${toolName} command in the current working directory. Returns stdout and stderr. Output is truncated to the last 2000 lines or 50KB; full truncated output is saved to a temporary file.
+	return `Execute a ${toolName} command in the current working directory. Returns stdout and stderr. Output is truncated to the last 2000 lines or 50KB; full truncated output is saved to a temporary file. Pass a concise \`description\` in the user's language summarizing what the command does (e.g., running tests, checking git status).
 
 Default to foreground commands. Set \`run_in_background: true\` for servers, watchers, containers, tunnels, REPLs, or any process that runs until killed. Do not use shell backgrounding such as \`&\`, \`nohup\`, or manual disown. Background tasks also suit long-running finite work (large builds, full test suites, CI runs and local CI scripts, \`gh run watch\` or similar waits on remote CI, installs, downloads) when you have other useful work to do meanwhile.
 

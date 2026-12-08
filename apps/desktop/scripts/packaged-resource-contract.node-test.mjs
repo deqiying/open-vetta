@@ -5,6 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { verifyPackagedResourcesForContext } from "./after-pack.mjs";
 import {
+	CLI_BUNDLE_RELATIVE_PATH,
+	CLI_LAUNCHER_MAX_BYTES,
+	cliLauncherRelativePath,
 	findForbiddenExtraResources,
 	findPackagedResourceViolations,
 	readAsarHeader,
@@ -48,7 +51,18 @@ function asarHeader({ sherpa }) {
  * 生成 electron-builder 的标准产物目录。Windows/Linux 是 <appOutDir>/resources，
  * macOS 是 <appOutDir>/Vetta.app/Contents/Resources。
  */
-function packagedApp(t, { platform = "win32", sherpaInAsar = false, sherpaUnpacked = false, extraDirs = [], asar = true } = {}) {
+const CLI_PLATFORM_TAGS = { win32: ["win32-x64", "win32-arm64"], darwin: ["darwin-arm64", "darwin-x64"], linux: ["linux-x64"] };
+
+function writeResource(resourcesDir, relativePath, content) {
+	const path = join(resourcesDir, ...relativePath.split("/"));
+	mkdirSync(join(path, ".."), { recursive: true });
+	writeFileSync(path, content);
+}
+
+function packagedApp(
+	t,
+	{ platform = "win32", sherpaInAsar = false, sherpaUnpacked = false, extraDirs = [], asar = true, cli = true } = {},
+) {
 	const root = mkdtempSync(join(tmpdir(), "vetta-resource-contract-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const appOutDir = join(root, "out");
@@ -62,10 +76,11 @@ function packagedApp(t, { platform = "win32", sherpaInAsar = false, sherpaUnpack
 		writeFileSync(join(unpacked, "sherpa-onnx.node"), "native");
 	}
 	for (const directory of extraDirs) mkdirSync(join(resourcesDir, directory), { recursive: true });
-	// cwd 指向空目录：不读取开发机上的 .env.*，保证用例确定。
-	const cwd = join(root, "env");
-	mkdirSync(cwd);
-	return { root, appOutDir, resourcesDir, cwd };
+	if (cli) {
+		for (const tag of CLI_PLATFORM_TAGS[platform]) writeResource(resourcesDir, cliLauncherRelativePath(tag), "launcher");
+		writeResource(resourcesDir, CLI_BUNDLE_RELATIVE_PATH, "// cli");
+	}
+	return { root, appOutDir, resourcesDir };
 }
 
 test("rejects extraResources that would ship speech models or Node/Python vendor runtimes", () => {
@@ -92,48 +107,125 @@ test("reads the asar header written by electron-builder's pickle layout", (t) =>
 	assert.equal(header.files.node_modules.files[SHERPA].files["sherpa-onnx.node"].unpacked, true);
 });
 
-test("accepts a speech-enabled Windows x64 package that ships Sherpa native code but no model", (t) => {
-	const { resourcesDir } = packagedApp(t, { sherpaInAsar: true, sherpaUnpacked: true });
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: true }), []);
-});
-
-test("rejects a speech-enabled Windows x64 package whose Sherpa native code is missing", (t) => {
-	const { resourcesDir } = packagedApp(t);
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: true }), [
-		`speech-enabled Windows x64 package is missing node_modules/${SHERPA} in app.asar`,
-		`speech-enabled Windows x64 package is missing native code in app.asar.unpacked/node_modules/${SHERPA}`,
-	]);
-});
-
 test("rejects model and vendor directories in every default package", (t) => {
 	const { resourcesDir } = packagedApp(t, {
-		sherpaInAsar: true,
-		sherpaUnpacked: true,
 		extraDirs: ["speech-models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30", "vendor/python"],
 	});
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: true }), [
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), [
 		"default package must not contain Resources/speech-models",
 		"default package must not contain Resources/vendor",
 	]);
 });
 
-test("rejects Sherpa in packages that must not carry speech input", (t) => {
+test("rejects the Sherpa speech engine in every package because it is installed on demand", (t) => {
 	const packedOnly = packagedApp(t, { sherpaInAsar: true });
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir: packedOnly.resourcesDir, speechNativeExpected: false }), [
-		`package without Windows x64 speech input must not contain node_modules/${SHERPA}`,
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir: packedOnly.resourcesDir }), [
+		`default package must not contain node_modules/${SHERPA}; it is installed on demand`,
 	]);
 	const unpackedOnly = packagedApp(t, { sherpaUnpacked: true });
 	assert.equal(
-		findPackagedResourceViolations({ resourcesDir: unpackedOnly.resourcesDir, speechNativeExpected: false }).length,
+		findPackagedResourceViolations({ resourcesDir: unpackedOnly.resourcesDir }).length,
 		1,
 	);
 	const clean = packagedApp(t);
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir: clean.resourcesDir, speechNativeExpected: false }), []);
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir: clean.resourcesDir }), []);
+});
+
+test("rejects koffi prebuilds for platforms other than the packaged one", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "koffi", "build", "koffi");
+	mkdirSync(join(prebuilds, "win32_x64"), { recursive: true });
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir, platformTag: "win32-x64" }),
+		[],
+	);
+
+	mkdirSync(join(prebuilds, "linux_x64"));
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir, platformTag: "win32-x64" }),
+		["win32-x64 package must not contain node_modules/koffi/build/koffi/linux_x64"],
+	);
+});
+
+test("afterPack rejects a Windows package that still carries every koffi prebuild", (t) => {
+	const { appOutDir, resourcesDir } = packagedApp(t);
+	const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "koffi", "build", "koffi");
+	for (const triplet of ["win32_x64", "win32_arm64", "darwin_arm64"]) mkdirSync(join(prebuilds, triplet), { recursive: true });
+	const context = { appOutDir, electronPlatformName: "win32", arch: X64, packager: { appInfo: { productFilename: "Vetta" } } };
+	assert.throws(
+		() => verifyPackagedResourcesForContext(context),
+		(error) =>
+			error.message.includes("node_modules/koffi/build/koffi/win32_arm64") &&
+			error.message.includes("node_modules/koffi/build/koffi/darwin_arm64") &&
+			!error.message.includes("koffi/build/koffi/win32_x64"),
+	);
+});
+
+test("rejects debug symbols inside app.asar or app.asar.unpacked", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	const pty = join(resourcesDir, "app.asar.unpacked", "node_modules", "@lydell", "node-pty-win32-x64");
+	mkdirSync(pty, { recursive: true });
+	writeFileSync(join(pty, "conpty.node"), "native");
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), []);
+
+	writeFileSync(join(pty, "conpty.pdb"), "symbols");
+	writeAsar(join(resourcesDir, "app.asar"), {
+		files: { main: { files: { "index.pdb": { size: 1, offset: "0" } } } },
+	});
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), [
+		"package must not contain debug symbols: main/index.pdb",
+		"package must not contain debug symbols: node_modules/@lydell/node-pty-win32-x64/conpty.pdb",
+	]);
+});
+
+test("rejects the OCR engine's wasm runtime and ONNX models because they are installed on demand", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	writeResource(resourcesDir, "app.asar.unpacked/ocr-runner/pdf/pdf.worker.min.mjs", "// pdf.js");
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), []);
+
+	writeResource(resourcesDir, "app.asar.unpacked/ocr-runner/assets/ort-wasm-simd-threaded.jsep-a1b2.wasm", "wasm");
+	writeResource(resourcesDir, "ocr-runner/ort/ort-wasm-simd-threaded.jsep.mjs", "// ORT glue");
+	writeAsar(join(resourcesDir, "app.asar"), {
+		files: { "ocr-runner": { files: { "ocr-models": { files: { "ppocrv5_det.onnx": { size: 1, offset: "0" } } } } } },
+	});
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), [
+		"package must not contain ocr-runner/assets/ort-wasm-simd-threaded.jsep-a1b2.wasm; the OCR engine is installed on demand",
+		"package must not contain ocr-runner/ocr-models/ppocrv5_det.onnx; the OCR engine is installed on demand",
+		"package must not contain ocr-runner/ort/ort-wasm-simd-threaded.jsep.mjs; the OCR engine is installed on demand",
+	]);
+});
+
+test("requires the small vetta CLI launcher and its bundle in every release package", (t) => {
+	const complete = packagedApp(t);
+	assert.deepEqual(
+		findPackagedResourceViolations({
+			resourcesDir: complete.resourcesDir,
+			platformTag: "win32-x64",
+		}),
+		[],
+	);
+
+	const missing = packagedApp(t, { platform: "linux", cli: false });
+	assert.deepEqual(
+		findPackagedResourceViolations({ resourcesDir: missing.resourcesDir, platformTag: "linux-x64" }),
+		[
+			"linux-x64 package is missing the vetta CLI launcher Resources/cli-app/bin/linux-x64/vetta",
+			"linux-x64 package is missing the bundled vetta CLI Resources/coding-agent/dist/vetta-cli.mjs",
+		],
+	);
+});
+
+test("rejects a vetta CLI that embeds its own JavaScript runtime", (t) => {
+	const { resourcesDir } = packagedApp(t, { platform: "darwin" });
+	writeResource(resourcesDir, cliLauncherRelativePath("darwin-arm64"), Buffer.alloc(CLI_LAUNCHER_MAX_BYTES + 1));
+	const violations = findPackagedResourceViolations({ resourcesDir, platformTag: "darwin-arm64" });
+	assert.equal(violations.length, 1);
+	assert.match(violations[0], /cli-app\/bin\/darwin-arm64\/vetta is \d+ bytes; the vetta CLI must run on Electron's Node/);
 });
 
 test("reports a missing app.asar instead of passing an empty layout", (t) => {
 	const { resourcesDir } = packagedApp(t, { asar: false });
-	assert.deepEqual(findPackagedResourceViolations({ resourcesDir, speechNativeExpected: false }), [
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), [
 		"packaged Resources/app.asar is missing",
 	]);
 });
@@ -145,36 +237,36 @@ test("maps electron-builder contexts to target platform tags", () => {
 	assert.throws(() => resolvePlatformTagFromBuilderContext({ electronPlatformName: "linux", arch: 9 }), /unsupported/);
 });
 
-// afterPack 端到端：从 electron-builder 上下文出发，覆盖默认构建、整体关闭与非 x64 目标三条路径。
-test("afterPack requires Sherpa in a default Windows x64 build and forbids it once speech is disabled", (t) => {
-	const { appOutDir, cwd } = packagedApp(t, { sherpaInAsar: true, sherpaUnpacked: true });
-	const context = { appOutDir, electronPlatformName: "win32", arch: X64, packager: { appInfo: { productFilename: "Vetta" } } };
-	assert.doesNotThrow(() => verifyPackagedResourcesForContext(context, { env: {}, cwd }));
+// afterPack 端到端：从 electron-builder 上下文出发检查真实产物。
+test("afterPack accepts a clean Windows x64 build and rejects one that still ships Sherpa", (t) => {
+	const clean = packagedApp(t);
+	const cleanContext = {
+		appOutDir: clean.appOutDir,
+		electronPlatformName: "win32",
+		arch: X64,
+		packager: { appInfo: { productFilename: "Vetta" } },
+	};
+	assert.doesNotThrow(() => verifyPackagedResourcesForContext(cleanContext));
+
+	const legacy = packagedApp(t, { sherpaInAsar: true, sherpaUnpacked: true });
+	const legacyContext = { ...cleanContext, appOutDir: legacy.appOutDir };
 	assert.throws(
-		() => verifyPackagedResourcesForContext(context, { env: { VETTA_SPEECH_INPUT_ENABLED: "false" }, cwd }),
-		new RegExp(`win32-x64 package violates[\\s\\S]*must not contain node_modules/${SHERPA}`),
+		() => verifyPackagedResourcesForContext(legacyContext),
+		(error) =>
+			error.message.startsWith("[after-pack] win32-x64 package violates") &&
+			error.message.includes(`must not contain node_modules/${SHERPA}`),
 	);
 });
 
-test("afterPack reads VETTA_SPEECH_INPUT_ENABLED from the same .env.<mode> file as prepare-pack", (t) => {
-	const { appOutDir, cwd } = packagedApp(t);
-	writeFileSync(join(cwd, ".env.production"), "VETTA_SPEECH_INPUT_ENABLED=false\n");
-	const context = { appOutDir, electronPlatformName: "win32", arch: X64, packager: { appInfo: { productFilename: "Vetta" } } };
-	const env = {};
-	assert.doesNotThrow(() => verifyPackagedResourcesForContext(context, { env, cwd }));
-	// 只在副本上加载 .env，不污染 electron-builder 进程环境。
-	assert.deepEqual(env, {});
-});
-
-test("afterPack keeps Windows ARM64 and macOS packages free of speech code and bundled runtimes", (t) => {
+test("afterPack keeps Windows ARM64 and macOS packages free of bundled runtimes", (t) => {
 	const arm64 = packagedApp(t);
 	const arm64Context = { appOutDir: arm64.appOutDir, electronPlatformName: "win32", arch: ARM64 };
-	assert.doesNotThrow(() => verifyPackagedResourcesForContext(arm64Context, { env: {}, cwd: arm64.cwd }));
+	assert.doesNotThrow(() => verifyPackagedResourcesForContext(arm64Context));
 
 	const mac = packagedApp(t, { platform: "darwin", extraDirs: ["vendor/node"] });
 	const macContext = { appOutDir: mac.appOutDir, electronPlatformName: "darwin", arch: ARM64, packager: { appInfo: { productFilename: "Vetta" } } };
 	assert.throws(
-		() => verifyPackagedResourcesForContext(macContext, { env: {}, cwd: mac.cwd }),
+		() => verifyPackagedResourcesForContext(macContext),
 		/darwin-arm64 package violates[\s\S]*Resources\/vendor/,
 	);
 });

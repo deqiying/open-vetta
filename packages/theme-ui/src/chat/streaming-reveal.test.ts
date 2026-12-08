@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { HOLD_MAX_MS, holdBackUnclosedInline, planReveal, snapToTokenBoundary } from "./streaming-reveal";
+import {
+	boundRevealEnd,
+	HOLD_MAX_MS,
+	holdBackUnclosedInline,
+	planReveal,
+	snapToTokenBoundary,
+} from "./streaming-reveal";
 
 describe("snapToTokenBoundary", () => {
 	test("never splits a latin word or a number", () => {
@@ -130,6 +136,43 @@ describe("planReveal", () => {
 		const released = planReveal({ ...base, text, revealed: "See ".length, ratePerMs: 1, heldMs: HOLD_MAX_MS });
 		expect(released?.held).toBe(false);
 		expect(released?.end).toBeGreaterThan("See ".length);
+	});
+});
+
+describe("boundRevealEnd", () => {
+	const base = { stalled: false, heldMs: 0 };
+
+	test("moves a caller-paced position forward to the end of the word it lands in", () => {
+		const text = "A short sentence that keeps going";
+		expect(boundRevealEnd({ ...base, text, revealed: 0, end: 10 })).toEqual({
+			end: "A short sentence".length,
+			held: false,
+		});
+	});
+
+	test("always advances by at least one character when the caller asks for nothing", () => {
+		expect(boundRevealEnd({ ...base, text: "你好世界", revealed: 1, end: 1 })).toEqual({ end: 2, held: false });
+	});
+
+	test("waits for an unfinished trailing word unless the text is stalled or complete", () => {
+		const text = "Hello there, gene";
+		expect(boundRevealEnd({ ...base, text, revealed: 0, end: text.length })?.end).toBe("Hello there, ".length);
+		expect(boundRevealEnd({ ...base, text, revealed: 0, end: text.length, stalled: true })?.end).toBe(text.length);
+	});
+
+	test("holds an open link, then reveals a closed one as a whole", () => {
+		expect(boundRevealEnd({ ...base, text: "See [report](/tmp/rep", revealed: 0, end: 8 })).toEqual({
+			end: "See ".length,
+			held: true,
+		});
+		const closed = "See [report](/tmp/report.md) now";
+		expect(boundRevealEnd({ ...base, text: closed, revealed: 4, end: 8 })?.end).toBe(
+			"See [report](/tmp/report.md)".length,
+		);
+	});
+
+	test("returns null when nothing is left to show", () => {
+		expect(boundRevealEnd({ ...base, text: "done", revealed: 4, end: 10 })).toBeNull();
 	});
 });
 

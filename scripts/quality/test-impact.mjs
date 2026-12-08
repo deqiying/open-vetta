@@ -43,6 +43,7 @@ const PLUGIN_MANIFESTS_TEST = "scripts/quality/plugin-manifests.test.mjs";
 const CLIENT_PROFILE_TEST = "scripts/quality/client-build-profile-workflows.test.mjs";
 const DESKTOP_RELEASE_WORKFLOW_TEST = "scripts/quality/desktop-release-workflow.test.mjs";
 const DESKTOP_MAC_PACKAGING_TEST = "scripts/quality/desktop-mac-packaging.test.mjs";
+const DESKTOP_PACKAGED_RESOURCES_TEST = "scripts/quality/desktop-packaged-resources.test.mjs";
 const REPOSITORY_CONTRACT_TESTS = new Map([
 	// Packaging tests use node:test and are not included in Desktop's source-only Vitest config.
 	...[
@@ -56,6 +57,17 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 		"verify-mac-adhoc-dmg.mjs",
 		"verify-mac-adhoc-dmg.node-test.mjs",
 	].map((script) => [`apps/desktop/scripts/${script}`, [DESKTOP_MAC_PACKAGING_TEST]]),
+	...[
+		"after-pack.mjs",
+		"build-resource-filters.mjs",
+		"build-resource-filters.node-test.mjs",
+		"packaged-resource-contract.mjs",
+		"packaged-resource-contract.node-test.mjs",
+	].map((script) => [`apps/desktop/scripts/${script}`, [DESKTOP_PACKAGED_RESOURCES_TEST]]),
+	...["verify-packaging-contract.mjs", "verify-packaging-contract.test.mjs"].map((script) => [
+		`apps/desktop/scripts/${script}`,
+		["apps/desktop/scripts/verify-packaging-contract.test.mjs"],
+	]),
 	[
 		".github/workflows/desktop-packaged.yml",
 		[CLIENT_PROFILE_TEST, "scripts/quality/desktop-packaging-scope.test.mjs", DESKTOP_RELEASE_WORKFLOW_TEST],
@@ -109,6 +121,26 @@ const goalTests = {
 };
 const PROJECTS_PANEL_TEST = "src/renderer/domains/project/components/sidebar/projects/panel/ProjectsPanel.test.tsx";
 const EXPLICIT_SOURCE_TESTS = new Map([
+	// Executed through Vite in a subprocess; the old build-time download is replaced by this offline build.
+	...[
+		"vite.ocr-runner.config.ts",
+		"src/renderer-ocr/main.ts",
+		"src/renderer-ocr/index.html",
+		"src/preload/ocr.ts",
+		"scripts/fetch-ocr-models.js",
+		"scripts/build-dev-processes.mjs",
+	].map((source) => [`apps/desktop/${source}`, desktopTests("src/main/ocr/ocr-runner-build.test.ts")]),
+	[
+		"apps/desktop/src/main/speech-input/model-installer.ts",
+		desktopTests("src/main/speech-input/model-manager.test.ts", "src/main/asset-packs/pack-installer.test.ts"),
+	],
+	[
+		"apps/desktop/src/preload/api-types/ocr-engine.ts",
+		desktopTests(
+			"src/main/ipc/ocr-engine.test.ts",
+			"src/renderer/domains/settings/components/OcrEngineSettings.test.tsx",
+		),
+	],
 	// The Chromium layout fixture is built by Vite in the test subprocess, outside the Vitest dependency graph.
 	...[
 		"apps/desktop/scripts/markdown-link-icon.fixture.tsx",
@@ -139,6 +171,18 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"apps/desktop/scripts/app-frame-layout.node-test.mjs",
 	].map((source) => [source, desktopTests("src/renderer/root-layout/AppFrame.layout.test.ts")]),
 	["apps/desktop/src/renderer/remote-desktop-host.ts", desktopTests("src/renderer/remote-desktop-host.test.ts")],
+	// 编译脚本由子进程执行，声明只参与类型检查；两者均由 CLI 构建合同测试验收。
+	...[
+		"apps/cli-host/scripts/compile-standalone.mjs",
+		"apps/cli-host/scripts/compile-standalone-entry.mjs",
+		"apps/cli-host/scripts/compile-standalone-entry.d.mts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "cli-host",
+			tests: ["test/compile-standalone-entry.test.ts", "test/node-runtime-bundle.test.ts"],
+		},
+	]),
 	// contracts.ts 只导出类型，Vitest 依赖图选不出关联测试；会话历史摘要由 Node 会话目录生产，
 	// 用其合同测试兜底，避免这类纯类型合同变更没有任何测试可跑。
 	[

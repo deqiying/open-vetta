@@ -1,5 +1,5 @@
 const { existsSync } = require("node:fs");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 const { app, utilityProcess } = require("electron");
 
 const desktopRoot = join(__dirname, "..");
@@ -10,6 +10,16 @@ const modelRoot = process.env.VETTA_SPEECH_SMOKE_MODEL_DIR ?? join(
 	"speech-models",
 	"sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
 );
+// 安装包不再携带 Sherpa 引擎（ADR-0175）；冒烟默认用开发依赖里的同版本 npm 包。
+function resolveEngine() {
+	if (process.env.VETTA_SPEECH_SMOKE_ENGINE) return process.env.VETTA_SPEECH_SMOKE_ENGINE;
+	try {
+		return join(dirname(require.resolve("sherpa-onnx-win-x64/package.json")), "sherpa-onnx.node");
+	} catch {
+		return join(desktopRoot, "missing-sherpa-onnx-engine", "sherpa-onnx.node");
+	}
+}
+const engine = resolveEngine();
 const model = {
 	encoder: join(modelRoot, "encoder.int8.onnx"),
 	decoder: join(modelRoot, "decoder.onnx"),
@@ -24,6 +34,8 @@ function fail(message) {
 
 if (!existsSync(hostPath)) {
 	fail("build artifact missing; run bun run build:main first");
+} else if (!existsSync(engine)) {
+	fail("speech engine missing; install sherpa-onnx-win-x64 or set VETTA_SPEECH_SMOKE_ENGINE");
 } else if (!Object.values(model).every(existsSync)) {
 	fail("speech model missing; run bun run prepare:speech-models first");
 } else {
@@ -49,7 +61,7 @@ if (!existsSync(hostPath)) {
 		child.on("message", (message) => {
 			if (!message || typeof message !== "object") return;
 			if (message.type === "ready") {
-				child.postMessage({ type: "initialize", model, sampleRate: 16_000 });
+				child.postMessage({ type: "initialize", engine, model, sampleRate: 16_000 });
 			} else if (message.type === "initialized") {
 				child.postMessage({ type: "start", sessionId: "smoke-session" });
 			} else if (message.type === "started" && message.sessionId === "smoke-session") {

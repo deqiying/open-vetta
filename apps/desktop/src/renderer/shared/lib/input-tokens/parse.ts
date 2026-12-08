@@ -1,4 +1,5 @@
 import { isAttachmentPath, isImagePath } from "./paths";
+import { toTokenPath } from "./serialize";
 import type { InputSegment, LegacyPromptRef, ParsedInput } from "./types";
 
 /**
@@ -9,16 +10,31 @@ import type { InputSegment, LegacyPromptRef, ParsedInput } from "./types";
  * 只能靠这些字符断开路径（文件名中出现它们的情况可忽略；真有就加引号）。
  */
 const BARE = String.raw`[^\s"。，、；：！？（）【】「」『』]+`;
+const LEGACY_BARE_PATH_RE = new RegExp(`^${BARE}$`);
 const TOKEN_RE = new RegExp(`(?<=^|\\s)@(?:(skill|mcp):(?:"([^"]*)"|(${BARE}))|(?:"([^"]*)"|(${BARE})))`, "g");
 
 /** 裸路径末尾的半角句读；它们属于句子而不属于路径。 */
 const TRAILING_PUNCTUATION = /[,;:!?)\]]+$/;
 
 /** 旧格式：行首 `/skill:name`（旧会话里的 `/scene:name` 按 skill 展示），其后紧跟一个换行。 */
-const LEGACY_REF_RE = /^\/(skill|scene):([^\n]+)\n?([\s\S]*)$/;
+const LEGACY_REF_RE = /^\/(skill|scene):([^\r\n]+)\r?\n?([\s\S]*)$/;
 
 /** 旧格式：紧随其后的 `@<绝对路径>` 整行。 */
-const LEGACY_FILE_RE = /^@([^\n]+)\n([\s\S]*)$/;
+const LEGACY_FILE_RE = /^@([^\r\n]+)\r?\n([\s\S]*)$/;
+
+export interface ParseInputSegmentsOptions {
+	/**
+	 * 已知的结构化附件路径（例如持久化的 `message.attachments`）。
+	 * 仅用于精准识别旧会话里未加引号的带空格附件前缀行，不对未知文本做整行贪婪匹配。
+	 */
+	readonly knownAttachmentPaths?: readonly string[];
+}
+
+export interface LegacyUserPrefixes {
+	readonly legacyRef: LegacyPromptRef | null;
+	readonly paths: string[];
+	readonly body: string;
+}
 
 function pushText(segments: InputSegment[], text: string): void {
 	if (text === "") return;
@@ -38,15 +54,22 @@ function pushPath(segments: InputSegment[], path: string): void {
 	segments.push({ kind: "file", path });
 }
 
+function isLegacyAttachmentLine(path: string, knownPaths: ReadonlySet<string> | null): boolean {
+	if (!isAttachmentPath(path)) return false;
+	if (knownPaths?.has(toTokenPath(path))) return true;
+	// 无已知附件上下文时，只有整行是单个无空白/无引号/无句读的裸路径才按旧格式前缀剥离；
+	// 含同行正文（如 `@C:/a.mp4 问题描述`）、多 token 或引号包裹的新格式行一律交回 scanInline 精确切分。
+	return LEGACY_BARE_PATH_RE.test(path) && !TRAILING_PUNCTUATION.test(path);
+}
+
 /** 剥离旧会话的行首前缀，返回还原出的 token 与剩余正文。 */
-function takeLegacyPrefixes(text: string): {
-	legacyRef: LegacyPromptRef | null;
-	paths: string[];
-	body: string;
-} {
+export function parseLegacyUserPrefixes(text: string, options?: ParseInputSegmentsOptions): LegacyUserPrefixes {
 	let remaining = text;
 	let legacyRef: LegacyPromptRef | null = null;
 	const paths: string[] = [];
+	const knownPaths = options?.knownAttachmentPaths?.length
+		? new Set(options.knownAttachmentPaths.map(toTokenPath))
+		: null;
 
 	const refMatch = remaining.match(LEGACY_REF_RE);
 	if (refMatch) {
@@ -57,9 +80,12 @@ function takeLegacyPrefixes(text: string): {
 	while (true) {
 		const fileMatch = remaining.match(LEGACY_FILE_RE);
 		if (!fileMatch) break;
-		const path = fileMatch[1].trim();
-		// 手敲的多行 `@something` 不是附件行，遇到第一个就停，剩下的留在正文里。
-		if (!isAttachmentPath(path)) break;
+		const rawLine = fileMatch[1];
+		// 行首 `@` 后紧跟空白不是附件前缀（如 `@ /foo`）。
+		if (/^\s/.test(rawLine)) break;
+		const path = rawLine.trimEnd();
+		// 手敲的多行 `@something` 或新格式「行首文件标签 + 同行正文」不是旧附件前缀行，交给 scanInline 处理。
+		if (!isLegacyAttachmentLine(path, knownPaths)) break;
 		paths.push(path);
 		remaining = fileMatch[2];
 	}
@@ -116,8 +142,8 @@ function scanInline(body: string, segments: InputSegment[]): void {
  * 把一段消息文本切成「文本 + 行内 token」。
  * 输入框反序列化、用户气泡渲染、重编辑回填三处共用这一个实现。
  */
-export function parseInputSegments(text: string): ParsedInput {
-	const { legacyRef, paths, body } = takeLegacyPrefixes(text);
+export function parseInputSegments(text: string, options?: ParseInputSegmentsOptions): ParsedInput {
+	const { legacyRef, paths, body } = parseLegacyUserPrefixes(text, options);
 	const segments: InputSegment[] = [];
 	for (const path of paths) pushPath(segments, path);
 	scanInline(body, segments);

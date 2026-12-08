@@ -25,27 +25,21 @@
 
 ## OCR runner 运行时资源
 
-`vite.ocr-runner.config.ts` 的 OCR runner 只复制当前 `onnxruntime-web` 入口实际加载的 ORT WASM 资产：
+`vite.ocr-runner.config.ts` 只把 pdf.js worker 打进 `dist/ocr-runner/pdf/`：读取 PDF 文字层和 `--render-scanned`
+页面渲染不需要 OCR 引擎。
 
-- `ort-wasm-simd-threaded.jsep.mjs`
-- `ort-wasm-simd-threaded.jsep.wasm`
-
-原因：
-
-- OCR 代码通过 `@ocr-web/core` 设置 `runtime: "wasm"` 和 `wasmPaths`，运行时从 `dist/ocr-runner/ort/` 加载 ORT 资产。
-- 当前 `onnxruntime-web/dist/ort.mjs` 的构建常量已折叠到 JSEP 变体，未使用 asyncify、jspi、普通 simd-threaded、webgl、webgpu 等其他变体。
-- Vite 还会因为 ORT 包内的 `new URL(..., import.meta.url)` 自动输出一份 hashed wasm 到 `assets/`；OCR runner 已显式提供 `wasmPaths`，该 hashed wasm 是重复副本，构建插件会从 bundle 中移除。
+onnxruntime-web 的 `ort-wasm-simd-threaded.jsep.{mjs,wasm}` 与 PP-OCRv5 模型（`ppocrv5_det.onnx`、
+`ppocrv5_rec.onnx`、`ppocrv5_dict.txt`）不随包分发（ADR-0176）。用户在「设置 → 环境 → OCR 引擎」下载后，
+它们安装在 `~/.vetta/ocr-engine/<id>/`，主进程把该目录的 file:// URL 随 start 消息传给 runner。来源、长度与
+SHA-256 由 `src/main/ocr/engine-manifest.json` 维护。
 
 维护要求：
 
-- 不删除 `resources/ocr-models` 或 `node_modules/onnxruntime-web` 下的源文件。
-- 如果升级 `onnxruntime-web` 后实际加载文件名变化，`requiredOrtFiles` 的构建期断言会让 `build:ocr-runner` 失败。维护者需要重新检查 ORT 入口文件和最终 bundle，再更新白名单。
-- 如果未来 OCR runner 改为启用 WebGPU/WebNN/多线程/其他 runtime，必须同步扩展 ORT 资产白名单。
-
-影响：
-
-- `dist/ocr-runner` 不再携带未使用的 ORT WASM/MJS 变体。
-- OCR 模型文件仍按原路径复制并打包。
+- 升级 `onnxruntime-web` 时，runner 打包的 JS 与清单中的 wasm 必须同版本：同步更新清单的
+  `onnxruntimeWebVersion`、文件哈希、下载地址与引擎 `id`（新 id 会让用户重新下载）。
+  `ocr-engine.test.ts` 会比对清单与 `node_modules/onnxruntime-web`。
+- Vite 会因为 ORT 包内的 `new URL(..., import.meta.url)` 自动输出一份 hashed wasm 到 `assets/`；
+  构建插件会从 bundle 中移除它，afterPack 也拒绝任何携带 ORT wasm 或 `.onnx` 模型的产物。
 
 ## IM gateway sidecar
 
@@ -109,7 +103,6 @@ bun run dist:win
 
 关闭时整个功能不进入产物：
 
-- 不暂存或解包 `sherpa-onnx-win-x64`。
 - 不生成 `speech-input-host.js`，不开放主窗口麦克风权限，也不显示 Renderer 麦克风入口。
 
 开关是整个构建范围的语义，不是「模型下载方式」的切换，也没有额外的捆绑模型模式。必须在完整的
@@ -122,16 +115,15 @@ bun run dist:win
 
 ## 默认包资源合同
 
-默认包不包含语音模型数据，也不包含 Node.js / Python 解释器归档或解压目录（ADR-0164、ADR-0165）。
+默认包不包含语音模型数据与 Sherpa 语音引擎，也不包含 Node.js / Python 解释器归档或解压目录
+（ADR-0164、ADR-0175、ADR-0165）。
 两层检查共用 `packaged-resource-contract.mjs`：
 
 - `prepare-pack.js` 在写 electron-builder 配置前拒绝把 `speech-models` 或 `vendor` 登记为 extraResources
   （`from` 或 `to` 任一命中都算）。
 - electron-builder `afterPack`（`after-pack.mjs`，在 Windows 版本目录重排之前）检查真实产物：Resources
-  下不得出现 `speech-models/` 或 `vendor/`；`sherpa-onnx-win-x64` 必须同时出现在 `app.asar` 头部和
-  `app.asar.unpacked/node_modules/` 中且包含原生代码，当且仅当本次产物是 `win32-x64` 且语音开关为启用。
-  Windows ARM64、macOS、Linux 及关闭构建出现 Sherpa 即失败。afterPack 与 `prepare-pack.js` 一样在副本上
-  加载 `.env.<mode>`，所以 `.env` 中的开关值两边一致。
+  下不得出现 `speech-models/` 或 `vendor/`；任何产物的 `app.asar` 或 `app.asar.unpacked` 中出现
+  `sherpa-onnx-win-x64` 即失败。
 - `verify-packaging-contract.mjs`（`bun run verify:desktop:contracts`）静态检查 `build` / `dist` /
   `package` / `pack` / `prepare:desktop-pack` 及其递归调用的 `bun run` 脚本不运行模型或 vendor 准备脚本，
   并检查 `prepare-pack.js` 接入了上述两层检查。

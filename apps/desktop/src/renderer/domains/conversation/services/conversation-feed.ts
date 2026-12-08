@@ -61,6 +61,8 @@ export type ConversationFeedAction =
 	| (RuntimeScoped & { readonly type: "runtime.events"; readonly events: readonly SessionEvent[] })
 	/** The user sent a first prompt before the Runtime could start its Turn. */
 	| { readonly type: "turn.pending"; readonly startedAt: number }
+	/** Discard an unadopted local pending draft when the send is cancelled before Turn start. */
+	| (RuntimeScoped & { readonly type: "turn.pending.discarded" })
 	| (RuntimeScoped & { readonly type: "user.sent"; readonly message: ConversationUserMessageViewModel })
 	| (RuntimeScoped & { readonly type: "user.queued"; readonly message: ConversationUserMessageViewModel })
 	/** The Runtime queued a send that was shown optimistically; it reappears when appended. */
@@ -110,6 +112,8 @@ export function reduceConversationFeed(
 		}
 		case "turn.pending":
 			return startPendingTurn(state, action.startedAt);
+		case "turn.pending.discarded":
+			return discardPendingTurn(state);
 		case "user.sent":
 			return withItems(state, upsertItem(state.items, action.message));
 		case "user.queued":
@@ -549,6 +553,12 @@ function startPendingTurn(state: ConversationFeedState, startedAt: number): Conv
 		startedAt,
 	});
 	return { ...state, items: [...state.items, draft], localSequence };
+}
+
+function discardPendingTurn(state: ConversationFeedState): ConversationFeedState {
+	const index = findLastIndex(state.items, isLocalDraft);
+	if (index < 0) return state;
+	return { ...state, items: removeAt(state.items, index) };
 }
 
 function attachFeed(

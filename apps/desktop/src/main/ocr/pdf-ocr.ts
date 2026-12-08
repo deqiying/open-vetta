@@ -2,25 +2,20 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain } from "electron";
+import {
+	OCR_RUNNER_CHANNELS,
+	type OcrFinalResult,
+	type OcrProgressEvent,
+	type OcrPageResult as OcrRunnerPageResult,
+	type OcrStartPayload,
+} from "../../shared/ocr-runner-protocol.js";
+import { OcrEngineMissingError, ocrEngineBaseUrl, resolveInstalledOcrEngineDirectory } from "./ocr-engine.js";
 
-export interface OcrProgressEvent {
-	page: number;
-	total: number;
-	phase: "text-layer" | "render" | "ocr" | "done";
-}
+export type { OcrProgressEvent } from "../../shared/ocr-runner-protocol.js";
 
-export interface OcrPageResult {
-	page: number;
-	text: string;
-	width: number;
-	height: number;
-	source: "text-layer" | "ocr" | "image";
-	ocrDurationMs?: number;
-	confidence?: number;
+export interface OcrPageResult extends Omit<OcrRunnerPageResult, "imagePng"> {
 	/** Absolute path of the rendered page PNG (source "image" only). */
 	image?: string;
-	/** Renderer-to-main transfer only; never present in the returned result. */
-	imagePng?: ArrayBuffer;
 }
 
 export interface PdfOcrInput {
@@ -59,12 +54,6 @@ export interface PdfOcrResult {
 	pages: OcrPageResult[];
 }
 
-const READY_CHANNEL = "vetta:ocr:ready";
-const START_CHANNEL = "vetta:ocr:start";
-const PROGRESS_CHANNEL = "vetta:ocr:progress";
-const DONE_CHANNEL = "vetta:ocr:done";
-const ERROR_CHANNEL = "vetta:ocr:error";
-
 const IMAGE_EXT_MIME: Record<string, string> = {
 	".png": "image/png",
 	".jpg": "image/jpeg",
@@ -98,9 +87,8 @@ interface OcrSessionHooks {
  */
 async function runOcrInWindow(
 	hooks: OcrSessionHooks,
-	buildStartPayload: (sessionId: string) => Record<string, unknown>,
-	transferList: ArrayBuffer[],
-): Promise<PdfOcrResult> {
+	buildStartPayload: (sessionId: string) => OcrStartPayload,
+): Promise<OcrFinalResult> {
 	const sessionId = `ocr-${process.pid}-${++sessionCounter}`;
 	const { html, preload } = resolveRunnerEntry();
 
@@ -117,6 +105,9 @@ async function runOcrInWindow(
 			webSecurity: false,
 		},
 	});
+
+	win.webContents.on("will-navigate", (event) => event.preventDefault());
+	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
 	// Always surface renderer-side warnings/errors — they're a critical signal
 	// when something silently fails inside ocr-web (e.g. wasm fetch, model
@@ -146,49 +137,44 @@ async function runOcrInWindow(
 	};
 
 	try {
-		const result = await new Promise<PdfOcrResult>((resolvePromise, rejectPromise) => {
-			const onReady = (_event: Electron.IpcMainEvent, payload: { sessionId: string }) => {
-				if (payload?.sessionId !== sessionId) return;
-				const startPayload = buildStartPayload(sessionId);
-				// `webContents.send` does not support an explicit transfer list; the
-				// underlying IPC will copy the ArrayBuffer payload. For our largest
-				// case (~13 MB scanned PDF) the copy cost is negligible vs. OCR time.
-				void transferList;
-				win.webContents.send(START_CHANNEL, startPayload);
+		const result = await new Promise<OcrFinalResult>((resolvePromise, rejectPromise) => {
+			let started = false;
+			const onReady = (event: Electron.IpcMainEvent, payload: { sessionId: string }) => {
+				if (event.sender !== win.webContents || payload?.sessionId !== sessionId) return;
+				if (started) return;
+				started = true;
+				win.webContents.send(OCR_RUNNER_CHANNELS.START, buildStartPayload(sessionId));
 			};
 
-			const onProgress = (
-				_event: Electron.IpcMainEvent,
-				payload: { sessionId: string; event: OcrProgressEvent },
-			) => {
-				if (payload?.sessionId !== sessionId) return;
+			const onProgress = (event: Electron.IpcMainEvent, payload: { sessionId: string; event: OcrProgressEvent }) => {
+				if (event.sender !== win.webContents || payload?.sessionId !== sessionId) return;
 				hooks.onProgress?.(payload.event);
 			};
 
-			const onDone = (_event: Electron.IpcMainEvent, payload: { sessionId: string; result: PdfOcrResult }) => {
-				if (payload?.sessionId !== sessionId) return;
+			const onDone = (event: Electron.IpcMainEvent, payload: { sessionId: string; result: OcrFinalResult }) => {
+				if (event.sender !== win.webContents || payload?.sessionId !== sessionId) return;
 				resolvePromise(payload.result);
 			};
 
 			const onError = (
-				_event: Electron.IpcMainEvent,
+				event: Electron.IpcMainEvent,
 				payload: { sessionId: string; code: string; message: string },
 			) => {
-				if (payload?.sessionId !== sessionId) return;
+				if (event.sender !== win.webContents || payload?.sessionId !== sessionId) return;
 				const err = new Error(payload.message || "OCR failed");
 				(err as Error & { code?: string }).code = payload.code;
 				rejectPromise(err);
 			};
 
-			ipcMain.on(READY_CHANNEL, onReady);
-			ipcMain.on(PROGRESS_CHANNEL, onProgress);
-			ipcMain.on(DONE_CHANNEL, onDone);
-			ipcMain.on(ERROR_CHANNEL, onError);
+			ipcMain.on(OCR_RUNNER_CHANNELS.READY, onReady);
+			ipcMain.on(OCR_RUNNER_CHANNELS.PROGRESS, onProgress);
+			ipcMain.on(OCR_RUNNER_CHANNELS.DONE, onDone);
+			ipcMain.on(OCR_RUNNER_CHANNELS.ERROR, onError);
 			cleanupHandlers.push(
-				() => ipcMain.off(READY_CHANNEL, onReady),
-				() => ipcMain.off(PROGRESS_CHANNEL, onProgress),
-				() => ipcMain.off(DONE_CHANNEL, onDone),
-				() => ipcMain.off(ERROR_CHANNEL, onError),
+				() => ipcMain.off(OCR_RUNNER_CHANNELS.READY, onReady),
+				() => ipcMain.off(OCR_RUNNER_CHANNELS.PROGRESS, onProgress),
+				() => ipcMain.off(OCR_RUNNER_CHANNELS.DONE, onDone),
+				() => ipcMain.off(OCR_RUNNER_CHANNELS.ERROR, onError),
 			);
 
 			win.webContents.once("render-process-gone", (_e, details) => {
@@ -208,7 +194,12 @@ async function runOcrInWindow(
 	}
 }
 
+/**
+ * PDF 路径不强制要求 OCR 引擎：文字层读取与 `renderScannedDir` 的页面渲染只用 pdf.js。
+ * 只有确实需要识别扫描页而引擎未安装时，runner 才以 OCR_ENGINE_MISSING 失败。
+ */
 export async function runPdfOcr(input: PdfOcrInput): Promise<PdfOcrResult> {
+	const engineDirectory = await resolveInstalledOcrEngineDirectory();
 	const pdfBytes = await readFile(input.pdfPath);
 	const arrayBuffer = pdfBytes.buffer.slice(
 		pdfBytes.byteOffset,
@@ -223,12 +214,11 @@ export async function runPdfOcr(input: PdfOcrInput): Promise<PdfOcrResult> {
 			pdfBytes: arrayBuffer,
 			pages: input.pages,
 			dpi: input.dpi,
-			langs: input.langs,
 			preferTextLayer: input.preferTextLayer,
 			textLayerMinChars: input.textLayerMinChars,
 			renderScanned: input.renderScannedDir !== undefined,
+			engineBaseUrl: engineDirectory ? ocrEngineBaseUrl(engineDirectory) : null,
 		}),
-		[arrayBuffer],
 	);
 	const dir = input.renderScannedDir;
 	if (dir === undefined) return result;
@@ -256,6 +246,8 @@ export async function runImageOcr(input: ImageOcrInput): Promise<PdfOcrResult> {
 
 export async function runImagesOcr(input: ImagesOcrInput): Promise<PdfOcrResult> {
 	if (input.images.length === 0) throw new Error("At least one OCR image is required");
+	const engineDirectory = await resolveInstalledOcrEngineDirectory();
+	if (!engineDirectory) throw new OcrEngineMissingError();
 	const images = await Promise.all(
 		input.images.map(async ({ imagePath }) => {
 			const imageBytes = await readFile(imagePath);
@@ -273,14 +265,10 @@ export async function runImagesOcr(input: ImagesOcrInput): Promise<PdfOcrResult>
 			return { bytes, mime };
 		}),
 	);
-	return runOcrInWindow(
-		{ debug: input.debug, onProgress: input.onProgress, onLog: input.onLog },
-		(sessionId) => ({
-			sessionId,
-			kind: "image",
-			images,
-			langs: input.langs,
-		}),
-		images.map(({ bytes }) => bytes),
-	);
+	return runOcrInWindow({ debug: input.debug, onProgress: input.onProgress, onLog: input.onLog }, (sessionId) => ({
+		sessionId,
+		kind: "image",
+		images,
+		engineBaseUrl: ocrEngineBaseUrl(engineDirectory),
+	}));
 }

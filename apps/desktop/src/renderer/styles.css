@@ -692,8 +692,8 @@ textarea:focus {
 	max-width: 100%;
 }
 
-/* The tail's bottom margin sits below the bubble; keep the side actions centred on the bubble itself. */
-:root[data-user-bubble-shape="chat"] [data-user-message-actions] {
+/* The tail's bottom margin sits below the bubble; keep the side failed-send mark centred on the bubble itself. */
+:root[data-user-bubble-shape="chat"] [data-user-message-delivery-status] {
 	margin-top: -3.5px;
 }
 

@@ -143,6 +143,77 @@ describe("parseInputSegments", () => {
 		expect(legacyRef).toEqual({ kind: "skill", name: "review" });
 		expect(segments).toEqual([{ kind: "text", text: "@这不是路径\n继续" }]);
 	});
+
+	it("行首裸文件路径后跟同行正文与换行时，不把同行文字吞进文件标签", () => {
+		const text =
+			"@C:/Users/xiao/Desktop/SnowShot_Video_2026-12-08_09-51-39.mp4 现在出现一个问题，流式输出不平滑\n1. 检查会话执行过程";
+		const { segments, legacyRef } = parseInputSegments(text);
+		expect(legacyRef).toBeNull();
+		expect(segments).toEqual([
+			{ kind: "file", path: "C:/Users/xiao/Desktop/SnowShot_Video_2026-12-08_09-51-39.mp4" },
+			{ kind: "text", text: " 现在出现一个问题，流式输出不平滑\n1. 检查会话执行过程" },
+		]);
+	});
+
+	it("行首裸图片路径后跟同行正文与换行时，保持图片段且不吞正文", () => {
+		const text = "@C:/Users/xiao/shot.png 这张图里的间距不对\n请帮我调整";
+		const { segments } = parseInputSegments(text);
+		expect(segments).toEqual([
+			{ kind: "image", path: "C:/Users/xiao/shot.png" },
+			{ kind: "text", text: " 这张图里的间距不对\n请帮我调整" },
+		]);
+	});
+
+	it("同一行多个文件标签后换行时，各自独立解析", () => {
+		const text = "@C:/workspace/a.ts @C:/workspace/b.ts\n请对比这两个文件";
+		const { segments } = parseInputSegments(text);
+		expect(segments).toEqual([
+			{ kind: "file", path: "C:/workspace/a.ts" },
+			{ kind: "text", text: " " },
+			{ kind: "file", path: "C:/workspace/b.ts" },
+			{ kind: "text", text: "\n请对比这两个文件" },
+		]);
+	});
+
+	it("行首裸路径紧接全角句读再换行时，不把句读与正文吞进路径", () => {
+		const text = "@/Users/a/b.ts。还有问题\n下一行";
+		const { segments } = parseInputSegments(text);
+		expect(segments).toEqual([
+			{ kind: "file", path: "/Users/a/b.ts" },
+			{ kind: "text", text: "。还有问题\n下一行" },
+		]);
+	});
+
+	it("文件名含全角标点但无空格时，序列化加引号以保证往返不变", () => {
+		const segments: InputSegment[] = [
+			{ kind: "file", path: "/Users/a/报告（终版）.pdf" },
+			{ kind: "text", text: " 请审查" },
+		];
+		const text = segmentsToText(segments);
+		expect(text).toBe('@"/Users/a/报告（终版）.pdf" 请审查');
+		expect(parseInputSegments(text).segments).toEqual(segments);
+	});
+
+	it("已知附件列表可精准还原旧格式未加引号的带空格路径，且不误吞同行正文", () => {
+		const legacySpaced = "@/Users/a/My Documents/report.pdf\n请帮我看下";
+		const { segments } = parseInputSegments(legacySpaced, {
+			knownAttachmentPaths: ["/Users/a/My Documents/report.pdf"],
+		});
+		expect(segments).toEqual([
+			{ kind: "file", path: "/Users/a/My Documents/report.pdf" },
+			{ kind: "text", text: "请帮我看下" },
+		]);
+
+		const inlineWithText = "@C:/Users/a/video.mp4 这段需要分析\n第二行";
+		expect(
+			parseInputSegments(inlineWithText, {
+				knownAttachmentPaths: ["C:\\Users\\a\\video.mp4"],
+			}).segments,
+		).toEqual([
+			{ kind: "file", path: "C:/Users/a/video.mp4" },
+			{ kind: "text", text: " 这段需要分析\n第二行" },
+		]);
+	});
 });
 
 describe("segmentsToText", () => {

@@ -1326,10 +1326,10 @@
 	"speechModel": {
 		"section": "Voice input",
 		"title": "Offline speech model",
-		"description": "Voice input recognizes Chinese speech on this device; audio never leaves it. The model is about {{size}} and works offline once downloaded.",
+		"description": "Voice input recognizes Chinese speech on this device; audio never leaves it. The recognition engine and model are about {{size}} and work offline once downloaded.",
 		"dialog": {
 			"title": "Download offline speech model",
-			"description": "Voice input needs an offline Chinese recognition model of about {{size}}. It is downloaded from Hugging Face and stored on this device. After that, recognition runs without network access and audio is never uploaded.",
+			"description": "Voice input needs an offline Chinese recognition engine and model of about {{size}}. They are downloaded from jsDelivr and Hugging Face and stored on this device. After that, recognition runs without network access and audio is never uploaded.",
 			"readyHint": "The model is ready. Click the microphone again to start voice input.",
 			"close": "Close"
 		},

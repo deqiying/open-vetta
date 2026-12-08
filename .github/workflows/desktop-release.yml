@@ -199,6 +199,11 @@ jobs:
         working-directory: apps/im-gateway
         run: go test ./...
 
+      # 安装包里的 `vetta` 命令就是这个启动器，同样不在 `bun run check` 覆盖范围内。
+      - name: Test vetta CLI launcher
+        working-directory: apps/desktop/native/cli-launcher
+        run: go test ./...
+
       # 发布说明就是 GitHub Release 的正文。放在这里失败，而不是等四个平台
       # 签名公证跑完两小时后才发现没有正文可发。
       - name: Verify release notes exist

@@ -1,9 +1,9 @@
 import { Button } from "@shared/components/ui/button";
-import { ScrollFade, StageDialogContent } from "@vetta-org/theme-ui/shared";
-import { cn } from "@vetta-org/ui/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/components/ui/popover";
+import { ScrollFade } from "@vetta-org/theme-ui/shared";
+import { cn, FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
 import { aggregatePromptCacheUsage, type Usage } from "@vetta/ai/protocol";
-import { Dialog } from "radix-ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 interface MessageTokenUsageProps {
@@ -44,6 +44,25 @@ export function MessageTokenUsage({ usages, sessionUsages = usages }: MessageTok
 		[language],
 	);
 	const [detailsExpanded, setDetailsExpanded] = useState(false);
+	const [open, setOpen] = useState(false);
+	const contentRef = useRef<HTMLDivElement>(null);
+
+	// 面板锚定在消息操作栏上：消息列表滚动时锚点会移走，关闭浮层比滞留悬空更自然。
+	useEffect(() => {
+		if (!open) return;
+		const closeOnOutsideScroll = (event: Event) => {
+			const target = event.target;
+			if (target instanceof Node && contentRef.current?.contains(target)) return;
+			setOpen(false);
+		};
+		window.addEventListener("scroll", closeOnOutsideScroll, true);
+		return () => window.removeEventListener("scroll", closeOnOutsideScroll, true);
+	}, [open]);
+
+	useEffect(() => {
+		if (!open) setDetailsExpanded(false);
+	}, [open]);
+
 	if (!details) return null;
 	const title =
 		scope === "session"
@@ -151,8 +170,8 @@ export function MessageTokenUsage({ usages, sessionUsages = usages }: MessageTok
 	];
 
 	return (
-		<Dialog.Root>
-			<Dialog.Trigger asChild>
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
 				<Button
 					type="button"
 					variant="ghost"
@@ -162,128 +181,25 @@ export function MessageTokenUsage({ usages, sessionUsages = usages }: MessageTok
 				>
 					<span className="icon-[solar--chart-square-linear] h-3.5 w-3.5" aria-hidden />
 				</Button>
-			</Dialog.Trigger>
-			<StageDialogContent
-				closeLabel={t("messageList.tokenUsage.close")}
-				// 焦点留在舞台上，不落到第一个按钮：免得一打开就带着焦点环。
+			</PopoverTrigger>
+			<PopoverContent
+				ref={contentRef}
+				side="top"
+				align="start"
+				sideOffset={8}
+				collisionPadding={12}
+				aria-label={title}
+				// 焦点留在浮层容器上，不落到第一个范围按钮：免得一打开就带着焦点环。
 				onOpenAutoFocus={(event) => event.preventDefault()}
-				artwork={
-					<ScrollFade
-						edges="both"
-						fadeSize={24}
-						className="max-h-[calc(100vh-112px)] w-[min(480px,calc(100vw-64px))] overflow-y-auto"
-					>
-						<div className="flex flex-col gap-6 p-1">
-							<div className="flex items-end justify-between gap-6">
-								<div className="flex min-w-0 flex-col gap-2">
-									<span className="text-[12px] text-muted-foreground">
-										{t("messageList.tokenUsage.cacheHitRate")}
-									</span>
-									<span
-										className="text-[56px] leading-none font-semibold tracking-tight tabular-nums"
-										style={{ color: SEGMENT_COLORS[1] }}
-									>
-										{hitRateText}
-									</span>
-								</div>
-								<div className="flex shrink-0 flex-col items-end gap-2">
-									<span className="text-[12px] text-muted-foreground">{t("messageList.tokenUsage.total")}</span>
-									<span
-										className="text-[32px] leading-none font-semibold tracking-tight tabular-nums text-foreground"
-										title={numberFormatter.format(details.totalTokens)}
-									>
-										{formatCompactTokens(details.totalTokens)}
-									</span>
-								</div>
-							</div>
-							<div className="flex flex-col gap-2">
-								<div className="flex h-12 gap-[3px]" aria-hidden>
-									{parts.map((part, index) =>
-										part.value > 0 ? (
-											<span
-												key={part.key}
-												className="h-full min-w-1 rounded-[6px]"
-												style={{
-													width: `${partsTotal > 0 ? (part.value / partsTotal) * 100 : 0}%`,
-													backgroundColor: SEGMENT_COLORS[index],
-												}}
-											/>
-										) : null,
-									)}
-								</div>
-								<span
-									className="text-[12px] tabular-nums text-muted-foreground"
-									title={numberFormatter.format(details.promptTokens)}
-								>
-									{t("messageList.tokenUsage.prompt")} {formatCompactTokens(details.promptTokens)}
-								</span>
-							</div>
-							<dl className="grid grid-cols-2 gap-2">
-								{parts.map((part, index) => (
-									<div key={part.key} className="flex flex-col gap-2 rounded-xl bg-muted px-4 py-3 dark:bg-card">
-										<dt className="flex items-center gap-2 text-[12px] text-muted-foreground">
-											<span
-												className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-												style={{ backgroundColor: SEGMENT_COLORS[index] }}
-												aria-hidden
-											/>
-											<span className="truncate">{part.label}</span>
-										</dt>
-										<dd
-											className="text-[20px] leading-none font-semibold tabular-nums text-foreground"
-											title={numberFormatter.format(part.value)}
-										>
-											{formatCompactTokens(part.value)}
-										</dd>
-									</div>
-								))}
-							</dl>
-							<div className="flex flex-col gap-2">
-								<button
-									type="button"
-									className="-mx-1 flex items-center gap-1.5 self-start rounded-lg px-1 py-0.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-									aria-expanded={detailsExpanded}
-									onClick={() => setDetailsExpanded((expanded) => !expanded)}
-								>
-									<span
-										className={cn(
-											"icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 transition-transform",
-											detailsExpanded && "rotate-90",
-										)}
-										aria-hidden
-									/>
-									{t("messageList.tokenUsage.moreParameters")}
-								</button>
-								{detailsExpanded ? (
-									<dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-1 text-[12px]">
-										{developerRows.map(([label, value]) => (
-											<div key={label} className="contents">
-												<dt className="truncate text-muted-foreground" title={label}>
-													{label}
-												</dt>
-												<dd className="max-w-56 truncate text-right tabular-nums text-foreground" title={value}>
-													{value}
-												</dd>
-											</div>
-										))}
-									</dl>
-								) : null}
-							</div>
-						</div>
-					</ScrollFade>
-				}
+				className={cn(
+					"max-h-[min(420px,calc(100vh-120px))] w-[min(320px,calc(100vw-24px))] gap-3 overflow-hidden p-3.5",
+					FROSTED_SURFACE_CLASS,
+				)}
 			>
-				<Dialog.Title className="text-[20px] font-semibold text-foreground">{title}</Dialog.Title>
-				<p className="mt-1 text-[12px] tabular-nums text-muted-foreground">
-					{t("messageList.tokenUsage.modelCalls", { count: details.modelCalls })}
-				</p>
-				<Dialog.Description className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
-					{t("messageList.tokenUsage.description")}
-				</Dialog.Description>
 				<div
 					role="group"
 					aria-label={t("messageList.tokenUsage.scopeLabel")}
-					className="mt-6 flex rounded-full bg-muted p-1 dark:bg-card"
+					className="flex shrink-0 rounded-full bg-muted p-0.5 dark:bg-card"
 				>
 					{(["session", "message"] as const).map((value) => (
 						<button
@@ -292,9 +208,9 @@ export function MessageTokenUsage({ usages, sessionUsages = usages }: MessageTok
 							aria-pressed={scope === value}
 							onClick={() => setScope(value)}
 							className={cn(
-								"h-7 flex-1 rounded-full text-[12px] transition-colors",
+								"h-6 flex-1 rounded-full text-[11px] transition-colors",
 								scope === value
-									? "bg-background font-medium text-foreground shadow-sm dark:bg-accent"
+									? "bg-background font-medium text-foreground dark:bg-accent"
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
@@ -302,8 +218,113 @@ export function MessageTokenUsage({ usages, sessionUsages = usages }: MessageTok
 						</button>
 					))}
 				</div>
-			</StageDialogContent>
-		</Dialog.Root>
+				<div className="flex shrink-0 items-baseline justify-between gap-2 px-0.5">
+					<span className="truncate text-[12px] font-semibold text-foreground">{title}</span>
+					<span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+						{t("messageList.tokenUsage.modelCalls", { count: details.modelCalls })}
+					</span>
+				</div>
+				<ScrollFade edges="both" fadeSize={16} className="-mx-1 -mb-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
+					<div className="flex flex-col gap-3">
+						<div className="flex items-end justify-between gap-4 px-0.5">
+							<div className="flex min-w-0 flex-col gap-1">
+								<span className="text-[11px] text-muted-foreground">
+									{t("messageList.tokenUsage.cacheHitRate")}
+								</span>
+								<span
+									className="text-[28px] leading-none font-semibold tracking-tight tabular-nums"
+									style={{ color: SEGMENT_COLORS[1] }}
+								>
+									{hitRateText}
+								</span>
+							</div>
+							<div className="flex shrink-0 flex-col items-end gap-1">
+								<span className="text-[11px] text-muted-foreground">{t("messageList.tokenUsage.total")}</span>
+								<span
+									className="text-[20px] leading-none font-semibold tracking-tight tabular-nums text-foreground"
+									title={numberFormatter.format(details.totalTokens)}
+								>
+									{formatCompactTokens(details.totalTokens)}
+								</span>
+							</div>
+						</div>
+						<div className="flex flex-col gap-1.5 px-0.5">
+							<div className="flex h-6 gap-0.5" aria-hidden>
+								{parts.map((part, index) =>
+									part.value > 0 ? (
+										<span
+											key={part.key}
+											className="h-full min-w-1 rounded-md"
+											style={{
+												width: `${partsTotal > 0 ? (part.value / partsTotal) * 100 : 0}%`,
+												backgroundColor: SEGMENT_COLORS[index],
+											}}
+										/>
+									) : null,
+								)}
+							</div>
+							<span
+								className="text-[11px] tabular-nums text-muted-foreground"
+								title={numberFormatter.format(details.promptTokens)}
+							>
+								{t("messageList.tokenUsage.prompt")} {formatCompactTokens(details.promptTokens)}
+							</span>
+						</div>
+						<dl className="grid grid-cols-2 gap-1.5">
+							{parts.map((part, index) => (
+								<div key={part.key} className="flex flex-col gap-1 rounded-lg bg-muted/70 px-2.5 py-2 dark:bg-card">
+									<dt className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+										<span
+											className="h-2 w-2 shrink-0 rounded-xs"
+											style={{ backgroundColor: SEGMENT_COLORS[index] }}
+											aria-hidden
+										/>
+										<span className="truncate">{part.label}</span>
+									</dt>
+									<dd
+										className="text-[15px] leading-none font-semibold tabular-nums text-foreground"
+										title={numberFormatter.format(part.value)}
+									>
+										{formatCompactTokens(part.value)}
+									</dd>
+								</div>
+							))}
+						</dl>
+						<div className="flex flex-col gap-1.5 px-0.5">
+							<button
+								type="button"
+								className="-mx-1 flex items-center gap-1 self-start rounded-lg px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+								aria-expanded={detailsExpanded}
+								onClick={() => setDetailsExpanded((expanded) => !expanded)}
+							>
+								<span
+									className={cn(
+										"icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 transition-transform",
+										detailsExpanded && "rotate-90",
+									)}
+									aria-hidden
+								/>
+								{t("messageList.tokenUsage.moreParameters")}
+							</button>
+							{detailsExpanded ? (
+								<dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[11px]">
+									{developerRows.map(([label, value]) => (
+										<div key={label} className="contents">
+											<dt className="truncate text-muted-foreground" title={label}>
+												{label}
+											</dt>
+											<dd className="max-w-36 truncate text-right tabular-nums text-foreground" title={value}>
+												{value}
+											</dd>
+										</div>
+									))}
+								</dl>
+							) : null}
+						</div>
+					</div>
+				</ScrollFade>
+			</PopoverContent>
+		</Popover>
 	);
 }
 

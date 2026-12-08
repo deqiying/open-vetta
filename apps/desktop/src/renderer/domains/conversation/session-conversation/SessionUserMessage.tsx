@@ -3,7 +3,7 @@ import { AnnotationMarker } from "./session-extensions";
 
 /**
  * A user message in the active session: edit, fork, copy and saved annotations
- * to the left of the bubble, sibling branches below them, and delete in the context menu.
+ * below the message card, sibling branches below them, and delete in the context menu.
  * A prompt whose request failed before any reply shows a failed-send mark beside it.
  * Each command shows only when the feed offers it.
  */

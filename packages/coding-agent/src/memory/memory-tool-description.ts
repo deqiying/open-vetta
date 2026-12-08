@@ -12,4 +12,5 @@ When to save: durable facts and decisions that future sessions should know — n
 Important:
 - Writes are persisted to disk immediately and this tool returns the updated state, so you can see your own writes this turn.
 - But the system-prompt snapshot does NOT change mid-session — your edits re-enter the prompt only on the next session. This is intentional (it preserves the prompt cache).
-- There is a character budget. If a write would exceed it, the tool errors and you must remove or shorten an entry first. Keep memory curated and concise.`;
+- There is a character budget. If a write would exceed it, the tool errors and you must remove or shorten an entry first. Keep memory curated and concise.
+- Pass a concise \`description\` in the user's language summarizing what memory entry is being added, updated, or removed.`;

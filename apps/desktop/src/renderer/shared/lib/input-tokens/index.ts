@@ -1,4 +1,9 @@
-export { parseInputSegments } from "./parse";
+export {
+	type LegacyUserPrefixes,
+	type ParseInputSegmentsOptions,
+	parseInputSegments,
+	parseLegacyUserPrefixes,
+} from "./parse";
 export { isAttachmentPath, isImagePath } from "./paths";
 export { type PreparedInputPrompt, prepareInputPrompt } from "./prepare";
 export {

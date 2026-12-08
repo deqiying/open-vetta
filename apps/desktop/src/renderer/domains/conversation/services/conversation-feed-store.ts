@@ -22,6 +22,21 @@ export function nextConversationHistoryRevision(): number {
 
 export function dispatchConversationFeed(action: ConversationFeedAction, store: JotaiStore = getDefaultStore()): void {
 	store.set(conversationFeedAtom, (state) => reduceConversationFeed(state, action));
+	if (action.type === "user.discarded" && action.runtimeId) {
+		const suspended = store.get(suspendedOutboxesAtom).get(action.runtimeId);
+		if (suspended) {
+			const visible = suspended.visible.filter((user) => user.id !== action.id);
+			const queued = suspended.queued.filter((user) => user.id !== action.id);
+			if (visible.length !== suspended.visible.length || queued.length !== suspended.queued.length) {
+				store.set(suspendedOutboxesAtom, (previous) => {
+					const next = new Map(previous);
+					if (visible.length > 0 || queued.length > 0) next.set(action.runtimeId!, { visible, queued });
+					else next.delete(action.runtimeId!);
+					return next;
+				});
+			}
+		}
+	}
 }
 
 /** Show an empty, unbound feed. Unconfirmed sends of the previous Runtime wait for it to be bound again. */
