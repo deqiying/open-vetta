@@ -615,6 +615,26 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("selects the replacement download and offline build tests for deleted desktop asset scripts", () => {
+		const plan = createImpactTestPlan([
+			"apps/desktop/scripts/fetch-ocr-models.js",
+			"apps/desktop/src/main/speech-input/model-installer.ts",
+			"apps/desktop/vite.ocr-runner.config.ts",
+		]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "desktop",
+				directTests: [
+					"src/main/asset-packs/pack-installer.test.ts",
+					"src/main/ocr/ocr-runner-build.test.ts",
+					"src/main/speech-input/model-manager.test.ts",
+				],
+				relatedSources: [],
+			},
+		]);
+	});
+
 	it("maps deleted ExtensionsSettings files and shared sidebar/settings views (ADR-0167) to desktop tests", () => {
 		const plan = createImpactTestPlan([
 			"apps/desktop/src/renderer/domains/settings/components/ExtensionsSettings.tsx",

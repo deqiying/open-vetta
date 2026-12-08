@@ -4,6 +4,8 @@ status: accepted
 
 # OCR 改为纯文本模型的输入投影，PDF 由 read 直接读取
 
+> 桌面内置 PP-OCRv5 的分发已更新为[按需安装（ADR-0176）](./0176-on-demand-ocr-engine.md)。模型输入投影和 `read` 合同保持不变。
+
 取代 [ADR-0046 工作模式（Work/Coding）为独立正交过滤轴，纯全局实时切换](0046-agent-work-mode-orthogonal-axis-global-realtime.md) 里「首期文档处理 5 工具」的清单：`extract_text_from_pdf`、`extract_text_from_img`、`render_pdf_page`、`doc_to_pdf` 四个工具已删除，`html_to_pdf` 不受影响。ADR-0046 的其余决定不变。
 
 ## 背景

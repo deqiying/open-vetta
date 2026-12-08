@@ -71,7 +71,6 @@ const tasks = [
 			...commonInputs,
 			join(desktopRoot, "vite.ocr-runner.config.ts"),
 			join(desktopRoot, "src", "renderer-ocr"),
-			join(desktopRoot, "resources", "ocr-models"),
 		],
 		outputDir: join(desktopRoot, "dist", "ocr-runner"),
 	},
@@ -183,21 +182,6 @@ function runTask(task) {
 }
 
 async function main() {
-	for (const task of [
-		{ command: "prepare:ocr-models", label: "OCR 模型" },
-	]) {
-		await new Promise((resolve, reject) => {
-			const child = spawn("bun", ["run", task.command], {
-				cwd: desktopRoot,
-				stdio: "inherit",
-			});
-			child.once("error", reject);
-			child.once("exit", (code) =>
-				code === 0 ? resolve() : reject(new Error(`${task.label}准备失败（code=${code}）`)),
-			);
-		});
-	}
-
 	const cache = await readCache();
 	const nextCache = { version: 1, tasks: {} };
 	const pending = [];

@@ -178,6 +178,23 @@ test("rejects debug symbols inside app.asar or app.asar.unpacked", (t) => {
 	]);
 });
 
+test("rejects the OCR engine's wasm runtime and ONNX models because they are installed on demand", (t) => {
+	const { resourcesDir } = packagedApp(t);
+	writeResource(resourcesDir, "app.asar.unpacked/ocr-runner/pdf/pdf.worker.min.mjs", "// pdf.js");
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), []);
+
+	writeResource(resourcesDir, "app.asar.unpacked/ocr-runner/assets/ort-wasm-simd-threaded.jsep-a1b2.wasm", "wasm");
+	writeResource(resourcesDir, "ocr-runner/ort/ort-wasm-simd-threaded.jsep.mjs", "// ORT glue");
+	writeAsar(join(resourcesDir, "app.asar"), {
+		files: { "ocr-runner": { files: { "ocr-models": { files: { "ppocrv5_det.onnx": { size: 1, offset: "0" } } } } } },
+	});
+	assert.deepEqual(findPackagedResourceViolations({ resourcesDir }), [
+		"package must not contain ocr-runner/assets/ort-wasm-simd-threaded.jsep-a1b2.wasm; the OCR engine is installed on demand",
+		"package must not contain ocr-runner/ocr-models/ppocrv5_det.onnx; the OCR engine is installed on demand",
+		"package must not contain ocr-runner/ort/ort-wasm-simd-threaded.jsep.mjs; the OCR engine is installed on demand",
+	]);
+});
+
 test("requires the small vetta CLI launcher and its bundle in every release package", (t) => {
 	const complete = packagedApp(t);
 	assert.deepEqual(

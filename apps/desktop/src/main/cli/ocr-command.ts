@@ -1,6 +1,8 @@
 import { constants, writeSync } from "node:fs";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { OCR_ENGINE_MISSING_CODE } from "../../shared/ocr-runner-protocol.js";
+import { initAppLanguage, mainT } from "../i18n/index.js";
 import { runImageOcr, runPdfOcr } from "../ocr/pdf-ocr.js";
 
 // ---------------------------------------------------------------------------
@@ -141,6 +143,7 @@ Exit codes:
   2  Invalid command line arguments.
   3  Input or output path error.
   4  OCR pipeline error.
+  5  OCR_ENGINE_MISSING.
 `;
 
 class OcrCliError extends Error {
@@ -401,6 +404,13 @@ function writeStderrEvent(quiet: boolean, payload: Record<string, unknown>): voi
 	writeSync(2, `${JSON.stringify(payload)}\n`);
 }
 
+function classifyOcrFailure(error: unknown): { code: string; exitCode: number } {
+	if (error instanceof OcrCliError) return { code: error.code, exitCode: error.exitCode };
+	const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+	if (code === OCR_ENGINE_MISSING_CODE) return { code: OCR_ENGINE_MISSING_CODE, exitCode: 5 };
+	return { code: "OCR_ERROR", exitCode: 4 };
+}
+
 async function ensureReadableFile(filePath: string): Promise<void> {
 	try {
 		await access(filePath, constants.R_OK);
@@ -489,9 +499,14 @@ export async function runOcrCliCommand(command: OcrCliCommand): Promise<number> 
 		});
 		return 0;
 	} catch (error) {
-		const code = error instanceof OcrCliError ? error.code : "OCR_ERROR";
-		const exitCode = error instanceof OcrCliError ? error.exitCode : 4;
-		const message = error instanceof Error ? error.message : String(error);
+		const { code, exitCode } = classifyOcrFailure(error);
+		if (code === OCR_ENGINE_MISSING_CODE) initAppLanguage();
+		const message =
+			code === OCR_ENGINE_MISSING_CODE
+				? mainT("settings:ocrEngine.errors.missing")
+				: error instanceof Error
+					? error.message
+					: String(error);
 		writeStderrEvent(command.quiet, { type: "error", code, message });
 		writeStdoutJson({ ok: false, error: { code, message } });
 		return exitCode;

@@ -1,8 +1,9 @@
 /**
- * 默认安装包的资源合同（ADR-0164 / ADR-0175 语音模型与引擎按需安装、ADR-0165 Node.js / Python 本机优先）。
+ * 默认安装包的资源合同（ADR-0164 / ADR-0175 语音模型与引擎按需安装、ADR-0176 OCR 引擎按需安装、
+ * ADR-0165 Node.js / Python 本机优先）。
  *
- * 默认包只携带可启动的 Vetta，不携带语音模型数据与 Sherpa-ONNX 语音引擎，也不携带
- * Node.js / Python 解释器归档或解压目录。它们由用户按需安装到 Vetta 用户目录。
+ * 默认包只携带可启动的 Vetta，不携带语音模型数据与 Sherpa-ONNX 语音引擎、OCR 的 onnxruntime-web
+ * wasm 与 ONNX 模型，也不携带 Node.js / Python 解释器归档或解压目录。它们由用户按需安装到 Vetta 用户目录。
  * 这里同时服务两层检查：
  * 1. prepare-pack 写 electron-builder 配置前，拒绝把这些目录登记为 extraResources；
  * 2. electron-builder afterPack 阶段检查真实产物布局，确认禁用目录与按需原生依赖都不存在。
@@ -109,6 +110,18 @@ function findDebugSymbols(resourcesDir, header) {
 	return [...files].sort().map((file) => `package must not contain debug symbols: ${file}`);
 }
 
+/** OCR 引擎按需安装（ADR-0176）：onnxruntime-web 的 wasm 与 ONNX 模型不得进入任何产物。 */
+const ON_DEMAND_OCR_ASSET_PATTERN = /^(?:ort-wasm.*\.(?:mjs|wasm)|ppocrv5_(?:det\.onnx|rec\.onnx|dict\.txt))$/i;
+
+function findOnDemandOcrAssets(resourcesDir, header) {
+	const files = new Set([
+		...findFilesInAsarHeader(header, ON_DEMAND_OCR_ASSET_PATTERN, "", []),
+		...findFilesOnDisk(join(resourcesDir, "app.asar.unpacked"), ON_DEMAND_OCR_ASSET_PATTERN, "", []),
+		...findFilesOnDisk(join(resourcesDir, "ocr-runner"), ON_DEMAND_OCR_ASSET_PATTERN, "ocr-runner/", []),
+	]);
+	return [...files].sort().map((file) => `package must not contain ${file}; the OCR engine is installed on demand`);
+}
+
 /** `vetta` CLI 是 Go 启动器 + Electron-as-Node 运行的 bundle；超过这个体积说明又嵌进了一份 JS 运行时。 */
 export const CLI_LAUNCHER_MAX_BYTES = 16 * 1024 * 1024;
 export const CLI_BUNDLE_RELATIVE_PATH = "coding-agent/dist/vetta-cli.mjs";
@@ -176,6 +189,7 @@ export function findPackagedResourceViolations({ resourcesDir, platformTag }) {
 		}
 	}
 	violations.push(...findDebugSymbols(resourcesDir, header));
+	violations.push(...findOnDemandOcrAssets(resourcesDir, header));
 	if (platformTag) {
 		violations.push(...findForeignPrebuilds(resourcesDir, platformTag));
 		// universal 不是发布目标：运行时按 darwin-<真实架构> 找启动器，这里不替它约定布局。

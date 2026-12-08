@@ -2531,5 +2531,35 @@
       "make": "Make ticket",
       "close": "Close"
     }
+  },
+  "ocrEngine": {
+    "section": "Text recognition",
+    "title": "OCR engine",
+    "description": "Recognizes text in images and scanned PDFs on this device for models that cannot read images. The engine and models are about {{size}}. They download from jsDelivr or npmmirror and then work offline without uploading images. Built-in OCR is unavailable until installed.",
+    "states": {
+      "loading": "Checking installation…",
+      "notInstalled": "Not installed",
+      "damaged": "The engine files are damaged or do not match this version and must be downloaded again",
+      "downloading": "Downloading {{downloaded}} / {{total}}",
+      "ready": "Ready for offline use",
+      "failed": "Download failed",
+      "unsupported": "Not supported on this system"
+    },
+    "errors": {
+      "network": "Could not reach the download source. Check your network and retry",
+      "timeout": "The download timed out. Check your network and retry",
+      "integrity": "The downloaded files failed verification. Please retry",
+      "storage": "Could not write the engine files. Check disk space or permissions and retry",
+      "missing": "The OCR engine is not installed. Download it in Vetta Settings → Environment → OCR engine, then retry.",
+      "action": "The operation failed. Please try again later"
+    },
+    "actions": {
+      "download": "Download",
+      "redownload": "Download again",
+      "cancel": "Cancel download",
+      "retry": "Retry",
+      "remove": "Remove"
+    },
+    "progressLabel": "OCR engine download progress"
   }
 }

@@ -23,6 +23,7 @@ import { registerImIpc } from "./im.js";
 import { registerMarkdownIpc } from "./markdown.js";
 import { registerMediaIpc } from "./media.js";
 import { registerMessageAnnotationsIpc } from "./message-annotations.js";
+import { registerOcrEngineIpc } from "./ocr-engine.js";
 import { registerOnboardingIpc } from "./onboarding.js";
 import { registerPermissionsIpc } from "./permissions.js";
 import { registerPetIpc } from "./pet.js";
@@ -64,6 +65,7 @@ interface IpcTeardown {
 	teardownUpdater: () => void;
 	teardownSkills: () => void;
 	teardownSpeechInput: () => void;
+	teardownOcrEngine: () => void;
 	teardownThemes: () => void;
 	teardownDialog: () => void;
 	teardownClipboard: () => void;
@@ -122,6 +124,7 @@ export function registerAllIpc(
 		teardownUpdater: registerUpdaterIpc(),
 		teardownSkills: registerSkillsIpc(),
 		teardownSpeechInput: registerSpeechInputIpc(webContents),
+		teardownOcrEngine: registerOcrEngineIpc(webContents),
 		teardownThemes: registerThemesIpc(),
 		teardownDialog: registerDialogIpc(),
 		teardownClipboard: registerClipboardIpc(),
@@ -172,6 +175,7 @@ export function teardownAllIpc(teardown: IpcTeardown): void {
 	teardown.teardownUpdater();
 	teardown.teardownSkills();
 	teardown.teardownSpeechInput();
+	teardown.teardownOcrEngine();
 	teardown.teardownThemes();
 	teardown.teardownDialog();
 	teardown.teardownClipboard();

@@ -1,57 +1,13 @@
 import { OcrEngine } from "@ocr-web/core";
 import * as pdfjsLib from "pdfjs-dist";
 
-interface OcrProgressEvent {
-	page: number;
-	total: number;
-	phase: "text-layer" | "render" | "ocr" | "done";
-}
-
-interface OcrPageResult {
-	page: number;
-	text: string;
-	width: number;
-	height: number;
-	source: "text-layer" | "ocr" | "image";
-	ocrDurationMs?: number;
-	confidence?: number;
-	imagePng?: ArrayBuffer;
-}
-
-interface OcrPdfStartPayload {
-	sessionId: string;
-	kind: "pdf";
-	pdfBytes: ArrayBuffer;
-	pages: string;
-	dpi: number;
-	langs: string[];
-	preferTextLayer: boolean;
-	textLayerMinChars: number;
-	renderScanned?: boolean;
-}
-
-interface OcrImageStartPayload {
-	sessionId: string;
-	kind: "image";
-	images: Array<{ bytes: ArrayBuffer; mime: string }>;
-	langs: string[];
-}
-
-type OcrStartPayload = OcrPdfStartPayload | OcrImageStartPayload;
-
-interface OcrFinalResult {
-	totalPages: number;
-	engine: string;
-	pages: OcrPageResult[];
-}
-
-interface OcrBridge {
-	notifyReady(sessionId: string): void;
-	onStart(handler: (payload: OcrStartPayload) => void): void;
-	reportProgress(sessionId: string, event: OcrProgressEvent): void;
-	reportDone(sessionId: string, result: OcrFinalResult): void;
-	reportError(sessionId: string, code: string, message: string): void;
-}
+import {
+	OCR_ENGINE_MISSING_CODE,
+	type OcrBridge,
+	type OcrImageStartPayload,
+	type OcrPageResult,
+	type OcrPdfStartPayload,
+} from "../shared/ocr-runner-protocol.js";
 
 declare global {
 	interface Window {
@@ -59,15 +15,18 @@ declare global {
 	}
 }
 
-// Asset paths — every dependency stays self-hosted under dist/ocr-runner/.
-// Resolving via `new URL("...", import.meta.url)` keeps the paths correct
-// after vite's content-hashed bundling moves the entry script around.
-const ortBaseUrl = new URL("../ort/", import.meta.url).toString();
+// pdf.js 随 runner 打包（文字层与页面渲染不依赖 OCR 引擎）。Resolving via
+// `new URL("...", import.meta.url)` keeps the path correct after vite's
+// content-hashed bundling moves the entry script around.
 const pdfWorkerSrc = new URL("../pdf/pdf.worker.min.mjs", import.meta.url).toString();
-const modelsBaseUrl = new URL("../ocr-models/", import.meta.url).toString();
-const detectionUrl = `${modelsBaseUrl}ppocrv5_det.onnx`;
-const recognitionUrl = `${modelsBaseUrl}ppocrv5_rec.onnx`;
-const dictionaryUrl = `${modelsBaseUrl}ppocrv5_dict.txt`;
+// onnxruntime-web 的 wasm 与 PP-OCRv5 模型由用户按需安装在同一个目录里，主进程随 start 传入目录 URL。
+let engineBaseUrl: string | null = null;
+
+class OcrEngineMissingError extends Error {}
+
+function pipelineErrorCode(error: unknown): string {
+	return error instanceof OcrEngineMissingError ? OCR_ENGINE_MISSING_CODE : "PIPELINE_ERROR";
+}
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
@@ -172,16 +131,17 @@ async function renderPageToCanvas(
 let engineInstance: OcrEngine | null = null;
 async function getEngine(): Promise<OcrEngine> {
 	if (engineInstance) return engineInstance;
+	if (!engineBaseUrl) throw new OcrEngineMissingError(OCR_ENGINE_MISSING_CODE);
 	log("initializing ocr-web engine (PP-OCRv5)");
 	// `@ocr-web/core@>=0.2.1` accepts file:// dictionary URLs natively (the
 	// earlier prefix-allowlist bug was fixed upstream). Pass the URL straight
 	// through; the library handles the fetch.
 	engineInstance = await OcrEngine.create({
-		models: { detection: detectionUrl, recognition: recognitionUrl },
-		dictionary: dictionaryUrl,
+		models: { detection: `${engineBaseUrl}ppocrv5_det.onnx`, recognition: `${engineBaseUrl}ppocrv5_rec.onnx` },
+		dictionary: `${engineBaseUrl}ppocrv5_dict.txt`,
 		// Electron file:// — no SharedArrayBuffer, single thread only.
 		numThreads: 1,
-		wasmPaths: ortBaseUrl,
+		wasmPaths: engineBaseUrl,
 		runtime: "wasm",
 		onProgress: ({ loaded, total, file }) => {
 			log(`load ${file}: ${(loaded / 1024 / 1024).toFixed(1)}/${(total / 1024 / 1024).toFixed(1)} MB`);
@@ -260,7 +220,7 @@ async function runImagePipeline(payload: OcrImageStartPayload): Promise<void> {
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		log(`error: ${message}`);
-		bridge.reportError(sessionId, "PIPELINE_ERROR", message);
+		bridge.reportError(sessionId, pipelineErrorCode(err), message);
 	} finally {
 		if (engineInstance) {
 			const e = engineInstance;
@@ -381,7 +341,7 @@ async function runPdfPipeline(payload: OcrPdfStartPayload): Promise<void> {
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		log(`error: ${message}`);
-		bridge.reportError(sessionId, "PIPELINE_ERROR", message);
+		bridge.reportError(sessionId, pipelineErrorCode(err), message);
 	} finally {
 		if (engineInstance) {
 			const e = engineInstance;
@@ -404,6 +364,7 @@ function main(): void {
 		return;
 	}
 	bridge.onStart((payload) => {
+		engineBaseUrl = payload.engineBaseUrl;
 		if (payload.kind === "image") {
 			void runImagePipeline(payload);
 		} else {

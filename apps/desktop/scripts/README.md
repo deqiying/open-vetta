@@ -25,27 +25,21 @@
 
 ## OCR runner 运行时资源
 
-`vite.ocr-runner.config.ts` 的 OCR runner 只复制当前 `onnxruntime-web` 入口实际加载的 ORT WASM 资产：
+`vite.ocr-runner.config.ts` 只把 pdf.js worker 打进 `dist/ocr-runner/pdf/`：读取 PDF 文字层和 `--render-scanned`
+页面渲染不需要 OCR 引擎。
 
-- `ort-wasm-simd-threaded.jsep.mjs`
-- `ort-wasm-simd-threaded.jsep.wasm`
-
-原因：
-
-- OCR 代码通过 `@ocr-web/core` 设置 `runtime: "wasm"` 和 `wasmPaths`，运行时从 `dist/ocr-runner/ort/` 加载 ORT 资产。
-- 当前 `onnxruntime-web/dist/ort.mjs` 的构建常量已折叠到 JSEP 变体，未使用 asyncify、jspi、普通 simd-threaded、webgl、webgpu 等其他变体。
-- Vite 还会因为 ORT 包内的 `new URL(..., import.meta.url)` 自动输出一份 hashed wasm 到 `assets/`；OCR runner 已显式提供 `wasmPaths`，该 hashed wasm 是重复副本，构建插件会从 bundle 中移除。
+onnxruntime-web 的 `ort-wasm-simd-threaded.jsep.{mjs,wasm}` 与 PP-OCRv5 模型（`ppocrv5_det.onnx`、
+`ppocrv5_rec.onnx`、`ppocrv5_dict.txt`）不随包分发（ADR-0176）。用户在「设置 → 环境 → OCR 引擎」下载后，
+它们安装在 `~/.vetta/ocr-engine/<id>/`，主进程把该目录的 file:// URL 随 start 消息传给 runner。来源、长度与
+SHA-256 由 `src/main/ocr/engine-manifest.json` 维护。
 
 维护要求：
 
-- 不删除 `resources/ocr-models` 或 `node_modules/onnxruntime-web` 下的源文件。
-- 如果升级 `onnxruntime-web` 后实际加载文件名变化，`requiredOrtFiles` 的构建期断言会让 `build:ocr-runner` 失败。维护者需要重新检查 ORT 入口文件和最终 bundle，再更新白名单。
-- 如果未来 OCR runner 改为启用 WebGPU/WebNN/多线程/其他 runtime，必须同步扩展 ORT 资产白名单。
-
-影响：
-
-- `dist/ocr-runner` 不再携带未使用的 ORT WASM/MJS 变体。
-- OCR 模型文件仍按原路径复制并打包。
+- 升级 `onnxruntime-web` 时，runner 打包的 JS 与清单中的 wasm 必须同版本：同步更新清单的
+  `onnxruntimeWebVersion`、文件哈希、下载地址与引擎 `id`（新 id 会让用户重新下载）。
+  `ocr-engine.test.ts` 会比对清单与 `node_modules/onnxruntime-web`。
+- Vite 会因为 ORT 包内的 `new URL(..., import.meta.url)` 自动输出一份 hashed wasm 到 `assets/`；
+  构建插件会从 bundle 中移除它，afterPack 也拒绝任何携带 ORT wasm 或 `.onnx` 模型的产物。
 
 ## IM gateway sidecar
 

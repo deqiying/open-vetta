@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, readdirSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import engine from "./src/main/ocr/engine-manifest.json";
 
 // Resolve dependency package locations without depending on workspace
 // hoisting layout. createRequire works regardless of bun's .bun store
@@ -10,21 +11,22 @@ import { defineConfig, type Plugin } from "vite";
 // style lookups, so we resolve a known entry and back out to the package
 // root instead.
 const require = createRequire(import.meta.url);
-const ortEntryPath = require.resolve("onnxruntime-web");
-const ortDistDir = dirname(ortEntryPath);
-
 const pdfjsEntryPath = require.resolve("pdfjs-dist");
 const pdfjsBuildDir = resolve(dirname(pdfjsEntryPath), "../build");
 
-const ocrModelsDir = resolve(process.cwd(), "resources/ocr-models");
 const outDir = resolve(process.cwd(), "dist/ocr-runner");
-const requiredOrtFiles = new Set(["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"]);
+const coreRequire = createRequire(require.resolve("@ocr-web/core"));
+const ortPackagePath = resolve(dirname(coreRequire.resolve("onnxruntime-web")), "../package.json");
+const ortPackage: unknown = JSON.parse(readFileSync(ortPackagePath, "utf8"));
+if (typeof ortPackage !== "object" || !ortPackage || !("version" in ortPackage) || ortPackage.version !== engine.onnxruntimeWebVersion) {
+	throw new Error(`OCR runner requires onnxruntime-web ${engine.onnxruntimeWebVersion} to match its downloadable engine`);
+}
 
-// The OCR runner is a standalone hidden-window page loaded via file:// in
-// CLI mode. Three sets of files must be reachable as stable relative URLs:
-//   - onnxruntime-web wasm/mjs   -> ./ort/
-//   - pdfjs-dist worker          -> ./pdf/pdf.worker.min.mjs
-//   - PP-OCRv5 models + dict     -> ./ocr-models/
+// The OCR runner is a standalone hidden-window page loaded via file://.
+// Only the pdf.js worker ships with the app (./pdf/pdf.worker.min.mjs), so
+// reading PDF text layers and rendering pages works without the OCR engine.
+// onnxruntime-web's wasm and the PP-OCRv5 models are installed on demand into
+// the Vetta user directory (ADR-0176) and passed to the runner as a URL.
 // We hand-roll a tiny copy plugin (instead of vite-plugin-static-copy)
 // because the latter preserves absolute source paths under `dest/` when
 // given absolute src globs, which scatters files into deep directories.
@@ -33,41 +35,18 @@ function copyOcrRunnerAssets(): Plugin {
 		name: "vetta-ocr-runner-copy-assets",
 		apply: "build",
 		generateBundle(_options, bundle) {
+			// onnxruntime-web references its wasm via `new URL(..., import.meta.url)`;
+			// the runner loads it from the installed engine instead, so never emit it.
 			for (const [fileName, item] of Object.entries(bundle)) {
-				if (
-					item.type === "asset" &&
-					fileName.startsWith("assets/ort-wasm-") &&
-					fileName.endsWith(".wasm")
-				) {
+				if (item.type === "asset" && fileName.startsWith("assets/ort-wasm-") && fileName.endsWith(".wasm")) {
 					delete bundle[fileName];
 				}
 			}
 		},
-		writeBundle() {
-			const ortOut = join(outDir, "ort");
-			mkdirSync(ortOut, { recursive: true });
-			const copiedOrtFiles = new Set<string>();
-			for (const f of readdirSync(ortDistDir)) {
-				if (requiredOrtFiles.has(f)) {
-					cpSync(join(ortDistDir, f), join(ortOut, f));
-					copiedOrtFiles.add(f);
-				}
-			}
-			for (const f of requiredOrtFiles) {
-				if (!copiedOrtFiles.has(f)) {
-					throw new Error(`OCR runner missing required onnxruntime-web asset: ${f}`);
-				}
-			}
-
-			const pdfOut = join(outDir, "pdf");
+		writeBundle(options) {
+			const pdfOut = join(options.dir ?? outDir, "pdf");
 			mkdirSync(pdfOut, { recursive: true });
 			cpSync(join(pdfjsBuildDir, "pdf.worker.min.mjs"), join(pdfOut, "pdf.worker.min.mjs"));
-
-			const modelsOut = join(outDir, "ocr-models");
-			mkdirSync(modelsOut, { recursive: true });
-			for (const f of readdirSync(ocrModelsDir)) {
-				cpSync(join(ocrModelsDir, f), join(modelsOut, f));
-			}
 		},
 	};
 }

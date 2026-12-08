@@ -31,9 +31,12 @@ const SETTINGS_CONTENT: Record<ActiveSettingsTab, LazyExoticComponent<ComponentT
 	about: lazy(SETTINGS_TAB_LOADERS.about),
 };
 
-/** 离线语音模型区段追加在「环境」页内容之后，不新增设置分类。 */
+/** 离线语音模型与 OCR 引擎区段追加在「环境」页内容之后，不新增设置分类。 */
 const SpeechInputSettings = lazy(() =>
 	import("./SpeechInputSettings").then((module) => ({ default: module.SpeechInputSettings })),
+);
+const OcrEngineSettings = lazy(() =>
+	import("./OcrEngineSettings").then((module) => ({ default: module.OcrEngineSettings })),
 );
 
 export function SettingsPage(): JSX.Element {
@@ -50,10 +53,14 @@ export function SettingsPage(): JSX.Element {
 			<div key={activeTab} className="w-full min-h-0">
 				<Content />
 				{activeTab === "environment" ? (
-					// 独立 Suspense：语音区段的分块加载不应让已渲染的环境页内容回退为空白。
-					<Suspense fallback={null}>
-						<SpeechInputSettings />
-					</Suspense>
+					<>
+						<Suspense fallback={null}>
+							<SpeechInputSettings />
+						</Suspense>
+						<Suspense fallback={null}>
+							<OcrEngineSettings />
+						</Suspense>
+					</>
 				) : null}
 			</div>
 		</Suspense>

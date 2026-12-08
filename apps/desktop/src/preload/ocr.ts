@@ -1,70 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-export interface OcrProgressEvent {
-	page: number;
-	total: number;
-	phase: "text-layer" | "render" | "ocr" | "done";
-}
-
-export interface OcrPageResult {
-	page: number;
-	text: string;
-	width: number;
-	height: number;
-	source: "text-layer" | "ocr" | "image";
-	ocrDurationMs?: number;
-	confidence?: number;
-	/** Render-only mode: PNG bytes of a page without a usable text layer. */
-	imagePng?: ArrayBuffer;
-}
-
-export interface OcrPdfStartPayload {
-	sessionId: string;
-	kind: "pdf";
-	pdfBytes: ArrayBuffer;
-	pages: string;
-	dpi: number;
-	langs: string[];
-	preferTextLayer: boolean;
-	textLayerMinChars: number;
-	/** Skip OCR: render pages without a usable text layer to PNG instead. */
-	renderScanned?: boolean;
-}
-
-export interface OcrImageStartPayload {
-	sessionId: string;
-	kind: "image";
-	imageBytes: ArrayBuffer;
-	mime: string;
-	langs: string[];
-}
-
-export type OcrStartPayload = OcrPdfStartPayload | OcrImageStartPayload;
-
-export interface OcrFinalResult {
-	totalPages: number;
-	engine: string;
-	pages: OcrPageResult[];
-}
-
-export interface OcrBridge {
-	notifyReady(sessionId: string): void;
-	onStart(handler: (payload: OcrStartPayload) => void): void;
-	reportProgress(sessionId: string, event: OcrProgressEvent): void;
-	reportDone(sessionId: string, result: OcrFinalResult): void;
-	reportError(sessionId: string, code: string, message: string): void;
-}
+import { OCR_RUNNER_CHANNELS, type OcrBridge, type OcrStartPayload } from "../shared/ocr-runner-protocol.js";
 
 const bridge: OcrBridge = {
-	notifyReady: (sessionId) => ipcRenderer.send("vetta:ocr:ready", { sessionId }),
+	notifyReady: (sessionId) => ipcRenderer.send(OCR_RUNNER_CHANNELS.READY, { sessionId }),
 	onStart: (handler) => {
-		ipcRenderer.on("vetta:ocr:start", (_event, payload: OcrStartPayload) => {
-			handler(payload);
-		});
+		ipcRenderer.once(OCR_RUNNER_CHANNELS.START, (_event, payload: OcrStartPayload) => handler(payload));
 	},
-	reportProgress: (sessionId, event) => ipcRenderer.send("vetta:ocr:progress", { sessionId, event }),
-	reportDone: (sessionId, result) => ipcRenderer.send("vetta:ocr:done", { sessionId, result }),
-	reportError: (sessionId, code, message) => ipcRenderer.send("vetta:ocr:error", { sessionId, code, message }),
+	reportProgress: (sessionId, event) => ipcRenderer.send(OCR_RUNNER_CHANNELS.PROGRESS, { sessionId, event }),
+	reportDone: (sessionId, result) => ipcRenderer.send(OCR_RUNNER_CHANNELS.DONE, { sessionId, result }),
+	reportError: (sessionId, code, message) => ipcRenderer.send(OCR_RUNNER_CHANNELS.ERROR, { sessionId, code, message }),
 };
 
 contextBridge.exposeInMainWorld("__vettaOcr", bridge);
