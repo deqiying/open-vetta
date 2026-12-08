@@ -32,6 +32,7 @@ import {
 	browserCapturesAtom,
 	chatMessagesAtom,
 	conversationBucketCwd,
+	conversationFeedAtom,
 	defaultConversationCwdAtom,
 	inputSegmentsAtom,
 	inputValueAtom,
@@ -70,6 +71,8 @@ import { rewindForMessageEdit } from "../services/message-edit";
 import { applyDraftPlanMode } from "../services/plan-mode-draft";
 import { getSessionRuntimeWhenReady } from "../services/session-runtime-readiness";
 import {
+	abortPendingSessionSends,
+	registerPendingSendAbort,
 	restoreStagedNewSessionSend,
 	restoreStagedPendingSessionSend,
 	stagePendingSessionSend,
@@ -93,12 +96,27 @@ function modelKeyToParts(key: string | null | undefined): { provider: string; id
 	return { provider: key.slice(0, separator), id: key.slice(separator + 1) };
 }
 
+async function waitForPluginHostReadyOrAbort(signal: AbortSignal): Promise<void> {
+	if (signal.aborted) return;
+	let onAbort: (() => void) | undefined;
+	try {
+		await Promise.race([
+			waitForPluginHostFirstReady(),
+			new Promise<void>((resolve) => {
+				onAbort = () => resolve();
+				signal.addEventListener("abort", onAbort, { once: true });
+			}),
+		]);
+	} finally {
+		if (onAbort) signal.removeEventListener("abort", onAbort);
+	}
+}
+
 function getProjects() {
 	return getDefaultStore().get(projectsAtom);
 }
 
 export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageSenderOptions): SessionMessageSender {
-	const activeSession = useAtomValue(activeSessionAtom);
 	const setAttachedImages = useSetAtom(attachedImagesAtom);
 	const setMentionedFiles = useSetAtom(mentionedFilesAtom);
 	const [selectedModel] = useAtom(selectedModelAtom);
@@ -189,6 +207,58 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			if (stagedInput && options?.stagedInputOrigin === "new-session") {
 				stagedInput = { ...stagedInput, draftKey: session.sessionPath };
 			}
+			const prePromptAbort = new AbortController();
+			const prePromptAbortId = stagedInput?.optimisticMessage.id ?? nextId("pre-prompt");
+			let activeOptimisticMessageId: string | undefined = stagedInput?.optimisticMessage.id;
+			let sendIsQueued = false;
+			let didSetStreamingForSend = false;
+			let preCommitCancelHandled = false;
+			const buildRestoreSnapshot = (id: string, optimisticMessage?: ConversationUserMessageViewModel) => ({
+				draftKey: stagedInput?.draftKey ?? sendDraftKey,
+				rawText: stagedInput?.rawText ?? inputValue,
+				inputSegments: (stagedInput?.inputSegments ?? inputSegments).slice(),
+				hasOverride,
+				attachedImages,
+				mentionedFiles,
+				appshot,
+				browserCaptures,
+				selectedModel,
+				modelSupportsImages,
+				optimisticMessage:
+					optimisticMessage ??
+					stagedInput?.optimisticMessage ??
+					createConversationUserMessage({ id, deliveryPhase: "pending", text: inputValue }),
+			});
+			const cleanupPreCommitCancellation = (optimisticMessage?: ConversationUserMessageViewModel): void => {
+				if (preCommitCancelHandled) return;
+				preCommitCancelHandled = true;
+				if (stagedInput && store.get(pendingSessionSendAtom)?.messageId === stagedInput.optimisticMessage.id) {
+					store.set(pendingSessionSendAtom, null);
+				}
+				dispatchConversationFeed({ type: "turn.pending.discarded", runtimeId: session.runtimeId });
+				if (activeOptimisticMessageId) {
+					restoreStagedPendingSessionSend(buildRestoreSnapshot(activeOptimisticMessageId, optimisticMessage), {
+						runtimeId: session.runtimeId,
+					});
+				}
+				if (
+					(didSetStreamingForSend || !sendIsQueued) &&
+					store.get(activeSessionAtom)?.runtimeId === session.runtimeId &&
+					store.get(conversationFeedAtom).activeTurnId === null
+				) {
+					setActiveSessionStreaming(false);
+					setRetryProgress(null);
+				}
+			};
+			const unregisterPrePromptAbort = registerPendingSendAbort(prePromptAbortId, () => {
+				prePromptAbort.abort();
+				cleanupPreCommitCancellation();
+			});
+			using _prePromptAbortRegistration = {
+				[Symbol.dispose]() {
+					unregisterPrePromptAbort();
+				},
+			};
 			const previousPreparation = captureSendKey ? preparingCaptureSends.current.get(captureSendKey) : undefined;
 			if (previousPreparation && !stagedInput) return;
 			let finishPreparation: (() => void) | undefined;
@@ -211,6 +281,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 					: null;
 			if (previousPreparation && stagedInput) {
 				await previousPreparation;
+				if (prePromptAbort.signal.aborted) return;
 				if (store.get(activeSessionAtom)?.runtimeId !== session.runtimeId) {
 					restoreStagedPendingSessionSend(stagedInput);
 					return;
@@ -221,6 +292,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 				try {
 					captureImages = await loadBrowserCaptureImages(browserCaptures);
 				} catch (error) {
+					if (prePromptAbort.signal.aborted) return;
 					showToast({
 						variant: "error",
 						message: i18n.t(
@@ -266,6 +338,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 					console.error("[useSessionManager.sendMessage] persistImages failed:", err);
 				}
 			}
+			if (prePromptAbort.signal.aborted) return;
 			if (captureSendKey) {
 				if (store.get(activeSessionAtom)?.runtimeId !== session.runtimeId) {
 					if (stagedInput) restoreStagedPendingSessionSend(stagedInput);
@@ -397,6 +470,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			// 清 todo」这些开启新一轮才该有的副作用，仅在下方组装好 promptReq 快照后入队。
 			// （输入框已在上方清空，符合「入队后清空输入框」语义。）
 			const streaming = pendingEdit ? false : getDefaultStore().get(isStreamingAtom);
+			sendIsQueued = streaming;
 			const createUserSnapshot = (id: string): ConversationUserMessageViewModel => {
 				if (stagedInput) {
 					return {
@@ -460,6 +534,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 				perfSendMark("optimistic-append", interactionId);
 				dispatchConversationFeed({ type: "user.sent", runtimeId: session.runtimeId, message: userMsg });
 				optimisticUserMsgId = userMsg.id;
+				activeOptimisticMessageId = userMsg.id;
 			}
 
 			// Optimistically expose this session in the sidebar before the disk file
@@ -578,6 +653,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			try {
 				await applyDraftPlanMode(session.runtimeId);
 			} catch (err) {
+				if (prePromptAbort.signal.aborted) return;
 				console.error("[useSessionManager.sendMessage] applyDraftPlanMode failed:", err);
 				dispatchConversationFeed({
 					type: "error.appended",
@@ -587,6 +663,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 				});
 				return;
 			}
+			if (prePromptAbort.signal.aborted) return;
 
 			const promptMessageId = optimisticUserMsgId ?? nextId("user");
 			const promptReq: PromptRequest = {
@@ -601,24 +678,15 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			// 排队消息发出前输入框已清空；失败时撤下排队快照，并把正文、附件和截图交回
 			// 现有恢复路径：输入框为空就直接还原，否则进入可找回列表，不覆盖新草稿。
 			const recoverQueuedSend = (id: string): void => {
-				restoreStagedPendingSessionSend({
-					draftKey: stagedInput?.draftKey ?? sendDraftKey,
-					rawText: inputValue,
-					inputSegments: inputSegments.slice(),
-					hasOverride,
-					attachedImages,
-					mentionedFiles,
-					appshot,
-					browserCaptures,
-					selectedModel,
-					modelSupportsImages,
-					optimisticMessage: createUserSnapshot(id),
+				restoreStagedPendingSessionSend(buildRestoreSnapshot(id, createUserSnapshot(id)), {
+					runtimeId: session.runtimeId,
 				});
 			};
 			if (streaming) {
 				// Queued messages stay out of the timeline until the Kernel appends them,
 				// but their editor-only metadata must survive that wait under the same ID.
 				hiddenOptimisticMessageId = promptMessageId;
+				activeOptimisticMessageId = promptMessageId;
 				dispatchConversationFeed({
 					type: "user.queued",
 					runtimeId: session.runtimeId,
@@ -720,15 +788,19 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			promptReq.streamingBehavior = options?.streamingBehavior ?? "followUp";
 			let sendResult: SendMessageResult | undefined;
 			try {
+				if (prePromptAbort.signal.aborted) return;
 				if (stagedInput) {
 					getDefaultStore().set(pendingSessionSendAtom, null);
 					dispatchConversationFeed({ type: "turn.pending", startedAt: Date.now() });
+					didSetStreamingForSend = true;
 					setActiveSessionStreaming(true);
 				}
 				perfSendMark("await-plugin-host", interactionId);
 				// 只等首次激活：热重载期间旧工具注册仍有效（last-known-good），
 				// 不再让插件集合变化把每次发送挡住最长 5 秒。
-				await waitForPluginHostFirstReady();
+				await waitForPluginHostReadyOrAbort(prePromptAbort.signal);
+				if (prePromptAbort.signal.aborted) return;
+				unregisterPrePromptAbort();
 				perfSendMark("prompt-ipc-start", interactionId);
 				capturePreparation?.[Symbol.dispose]();
 				const promptPromise = window.vetta.session.prompt(
@@ -750,6 +822,15 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 						});
 					}
 					sendResult = { status: "queued", queueItemId: outcome.queueItemId };
+				} else if (outcome?.status === "cancelled") {
+					// 未携带 turnId 说明在 Turn 真正落盘开始前即被停止，既不会有 conversation.turn.cancelled
+					// 事件，消息也不在持久化历史中；立即撤下未落盘气泡/草稿、结束流式态，并在输入框为空时还原原文。
+					if (!outcome.turnId) {
+						const cancelledMessageId = optimisticUserMsgId ?? hiddenOptimisticMessageId;
+						activeOptimisticMessageId = cancelledMessageId;
+						cleanupPreCommitCancellation(cancelledMessageId ? createUserSnapshot(cancelledMessageId) : undefined);
+					}
+					return undefined;
 				} else if (outcome?.status === "failed") {
 					// 带 turnId 说明这一轮已收下这条消息、它会留在历史里（同下方 user.failed 的判断）；
 					// 再还原回输入框会让用户重发出第二条。只有没开成一轮的拒绝才找回。
@@ -839,9 +920,11 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 	);
 
 	const abortMessage = useCallback(async () => {
-		if (!activeSession?.runtimeId) return;
-		await window.vetta.session.abort(activeSession.runtimeId);
-	}, [activeSession]);
+		abortPendingSessionSends();
+		const runtimeId = getDefaultStore().get(activeSessionAtom)?.runtimeId;
+		if (!runtimeId) return;
+		await window.vetta.session.abort(runtimeId);
+	}, []);
 
 	// 立即发送某条排队消息。Kernel 原子执行 take → cancel → start；Renderer
 	// 只等待带 Turn/message 身份的事实事件，不在本地猜测消费或中断时机。

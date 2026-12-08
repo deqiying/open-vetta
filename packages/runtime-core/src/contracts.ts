@@ -281,7 +281,7 @@ export interface RuntimeTurnPromptOutcome {
 	/** Structured failure for a terminal failed turn. Kept on the prompt receipt so
 	 * retry adapters cannot mistake a failed turn for a successful one. */
 	readonly error?: SessionError;
-	/** The durable turn identity when this receipt represents a completed turn. */
+	/** The durable turn identity when this receipt represents a turn that started and persisted its input. */
 	readonly turnId?: string;
 	readonly pendingCount?: number;
 	readonly queueItemId?: string;

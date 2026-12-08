@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 	ensureLocalSession: vi.fn(),
 	loadSessions: vi.fn(async () => undefined),
 	navigate: vi.fn(async () => undefined),
-	prompt: vi.fn(async (): Promise<unknown> => ({ status: "completed" })),
+	prompt: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ status: "completed" })),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -65,6 +65,7 @@ interface SessionManagerProbe {
 		executionMode?: SessionExecutionMode,
 		options?: OpenSessionOptions,
 	): Promise<void>;
+	abortMessage(): Promise<void>;
 	sendQueuedNow(runtimeId: string, id: string): Promise<void>;
 }
 
@@ -127,6 +128,7 @@ beforeEach(() => {
 			config: { get: vi.fn(async () => ({})) },
 			dialog: { persistImages: vi.fn(async () => []) },
 			session: withSessionAttach({
+				abort: vi.fn(async () => undefined),
 				autoTitle: vi.fn(),
 				getFullHistory: vi.fn(async () => []),
 				openViewer: vi.fn(async () => ({ history: [] })),
@@ -1213,4 +1215,265 @@ it("排队消息已开始一轮、这一轮失败时，不把消息还原回输�
 	expect(store.get(inputValueAtom)).toBe("");
 	expect(store.get(browserCapturesAtom)).toEqual([]);
 	expect(JSON.stringify(store.get(conversationFeedAtom))).toContain("模型调用失败");
+});
+
+it(
+	"点击停止取消未落盘首条消息后自动还原输入框，切模型重发时输出正确落在第二条消息下方",
+	{ timeout: 30_000 },
+	async () => {
+		const sessionApi = (window as unknown as { vetta: { session: Record<string, unknown> } }).vetta.session;
+		let emitEvent: SessionEventHandler | undefined;
+		const historyEntries: unknown[] = [];
+		const firstPromptStarted = deferred<void>();
+		const firstPromptOutcome = deferred<unknown>();
+		let promptCall = 0;
+
+		sessionApi.create = vi.fn(async () => ({ cwd, sessionId: runtimeId, sessionPath }));
+		sessionApi.getSessionPath = vi.fn(async () => sessionPath);
+		sessionApi.getFullHistory = vi.fn(async () => historyEntries.slice());
+		sessionApi.getState = vi.fn(async () => ({
+			activeToolNames: [],
+			contextPercent: null,
+			contextWindow: 128_000,
+			executionMode: "sandbox",
+			isStreaming: false,
+			messageCount: 0,
+			model: null,
+			scenario: "project",
+		}));
+		sessionApi.updateSettings = vi.fn(async () => undefined);
+		sessionApi.attach = vi.fn(
+			async (
+				_sessionId: string,
+				handlers: { onSnapshot: (snapshot: unknown) => void; onEvent: SessionEventHandler },
+			) => {
+				emitEvent = handlers.onEvent;
+				handlers.onSnapshot({ history: [] });
+				return vi.fn();
+			},
+		);
+		sessionApi.abort = vi.fn(async () => {
+			firstPromptOutcome.resolve({ status: "cancelled" });
+		});
+		mocks.prompt.mockImplementation(async (_sessionId: unknown, rawRequest: unknown) => {
+			const request = rawRequest as { text: string; messageId: string };
+			promptCall += 1;
+			if (promptCall === 1) {
+				firstPromptStarted.resolve(undefined);
+				return firstPromptOutcome.promise;
+			}
+			const base = { schemaVersion: 1, sessionId: runtimeId, timestamp: 2_000 };
+			emitEvent?.({
+				...base,
+				eventId: "e-start",
+				sequence: 1,
+				channel: "runtime",
+				source: "runtime-core",
+				type: "conversation.turn.started",
+				turnId: "turn-2",
+			});
+			emitEvent?.({
+				...base,
+				eventId: "e-user",
+				sequence: 2,
+				channel: "runtime",
+				source: "runtime-core",
+				type: "conversation.message.appended",
+				turnId: "turn-2",
+				messageId: request.messageId,
+				message: { role: "user", content: [{ type: "text", text: request.text }], timestamp: 2_000 },
+			});
+			emitEvent?.(assistantTextDelta(base, "turn-2", "修复方案如下", 3));
+			historyEntries.push(
+				{
+					type: "message",
+					entryId: "entry-u2",
+					messageId: request.messageId,
+					turnId: "turn-2",
+					message: { role: "user", content: [{ type: "text", text: request.text }], timestamp: 2_000 },
+				},
+				{
+					type: "message",
+					entryId: "entry-a2",
+					turnId: "turn-2",
+					message: {
+						role: "assistant",
+						content: [{ type: "text", text: "修复方案如下" }],
+						stopReason: "stop",
+						provider: "load",
+						model: "sol",
+						timestamp: 2_500,
+					},
+				},
+			);
+			emitEvent?.({
+				...base,
+				eventId: "e-end",
+				sequence: 4,
+				channel: "runtime",
+				source: "runtime-core",
+				type: "conversation.turn.completed",
+				turnId: "turn-2",
+				stopReason: "stop",
+			});
+			return { status: "completed", turnId: "turn-2" };
+		});
+
+		const store = await mount("请分析兑换码输入失效问题", false);
+		const {
+			activeInputDraftKeyAtom,
+			activeSessionStreamingAtom,
+			chatMessagesAtom,
+			inputValueAtom,
+			newSessionInputDraftKey,
+			pendingSessionSendAtom,
+			selectedModelAtom,
+		} = await import("@shared/store/atoms");
+		const { stageNewSessionSend } = await import("../services/staged-new-session-send");
+		const { collectModelSwitchLabels } = await import("../components/message-list/message-list-derived");
+
+		let stagedInput: ReturnType<typeof stageNewSessionSend> = null;
+		await act(async () => {
+			store.set(activeInputDraftKeyAtom, newSessionInputDraftKey(cwd));
+			store.set(selectedModelAtom, "cc/opus");
+			stagedInput = stageNewSessionSend(undefined, "new-session-cancel-repro");
+			if (!stagedInput) throw new Error("Expected staged new-session send");
+			store.set(pendingSessionSendAtom, {
+				messageId: stagedInput.optimisticMessage.id,
+				interactionId: "new-session-cancel-repro",
+			});
+		});
+		if (!stagedInput) throw new Error("Expected staged new-session send");
+
+		let firstSendPromise: Promise<unknown> | undefined;
+		await act(async () => {
+			await manager?.openSession(cwd, undefined, "sandbox", {
+				preserveMessagesBeforeCreate: true,
+				onPromptReady: () => {
+					firstSendPromise = manager?.sendMessage(undefined, {
+						stagedInput: stagedInput ?? undefined,
+						stagedInputOrigin: "new-session",
+					});
+				},
+			});
+		});
+		await firstPromptStarted.promise;
+
+		// 用户点击停止：第一条消息尚未落盘即被取消
+		await act(async () => {
+			await manager?.abortMessage();
+			await firstSendPromise;
+		});
+
+		expect(store.get(activeSessionStreamingAtom)).toBe(false);
+		expect(store.get(chatMessagesAtom)).toEqual([]);
+		expect(store.get(inputValueAtom)).toBe("请分析兑换码输入失效问题");
+
+		// 切换模型并再次发送
+		await act(async () => {
+			store.set(selectedModelAtom, "load/sol");
+		});
+		await act(async () => {
+			await manager?.sendMessage();
+		});
+		await act(async () => {
+			await vi.waitFor(() =>
+				expect(
+					store.get(chatMessagesAtom).some((item) => item.kind === "agent" && item.entryId === "entry-a2"),
+				).toBe(true),
+			);
+		});
+
+		const messages = store.get(chatMessagesAtom);
+		expect(messages.map((item) => item.kind)).toEqual(["user", "agent"]);
+		expect(messages[0]).toMatchObject({
+			kind: "user",
+			text: "请分析兑换码输入失效问题",
+			model: { provider: "load", id: "sol" },
+		});
+		expect(messages[1]).toMatchObject({ kind: "agent", phase: "completed", text: "修复方案如下" });
+		expect(collectModelSwitchLabels(messages, new Map()).size).toBe(0);
+	},
+);
+
+it("点击停止取消未落盘消息时，若用户已经开始输入新草稿则不覆盖新内容", async () => {
+	const promptStarted = deferred<void>();
+	const promptOutcome = deferred<unknown>();
+	mocks.prompt.mockImplementation(async () => {
+		promptStarted.resolve(undefined);
+		return promptOutcome.promise;
+	});
+	const store = await mount("旧问题", false);
+	const { activeInputDraftKeyAtom, chatMessagesAtom, inputSegmentsAtom, inputValueAtom } = await import(
+		"@shared/store/atoms"
+	);
+	store.set(activeInputDraftKeyAtom, sessionPath);
+
+	const sendPromise = manager?.sendMessage();
+	await promptStarted.promise;
+	store.set(inputValueAtom, "新的问题");
+	store.set(inputSegmentsAtom, [{ kind: "text", text: "新的问题" }]);
+	promptOutcome.resolve({ status: "cancelled" });
+	await act(async () => {
+		await sendPromise;
+	});
+
+	expect(store.get(chatMessagesAtom)).toEqual([]);
+	expect(store.get(inputValueAtom)).toBe("新的问题");
+});
+
+it("在前置准备阶段（尚未调用 session.prompt）点击停止时直接中止发送并还原输入框", async () => {
+	const persistStarted = deferred<void>();
+	const releasePersist = deferred<unknown[]>();
+	const dispatchedPrompts: unknown[] = [];
+	mocks.prompt.mockImplementation(async (_sessionId: unknown, request: unknown) => {
+		dispatchedPrompts.push(request);
+		return { status: "completed" };
+	});
+	vi.mocked(window.vetta.dialog.persistImages).mockImplementation(async () => {
+		persistStarted.resolve(undefined);
+		return (await releasePersist.promise) as never;
+	});
+	const store = await mount("带图提问", false);
+	const {
+		activeInputDraftKeyAtom,
+		activeSessionStreamingAtom,
+		attachedImagesAtom,
+		chatMessagesAtom,
+		inputValueAtom,
+		pendingSessionSendAtom,
+	} = await import("@shared/store/atoms");
+	const { stageNewSessionSend } = await import("../services/staged-new-session-send");
+	const image = { id: "img-1", data: "aW1n", mimeType: "image/png", name: "shot.png" };
+	let stagedInput: ReturnType<typeof stageNewSessionSend> = null;
+	await act(async () => {
+		store.set(activeInputDraftKeyAtom, sessionPath);
+		store.set(attachedImagesAtom, [image]);
+		stagedInput = stageNewSessionSend(undefined, "abort-during-persist");
+		if (!stagedInput) throw new Error("Expected staged input");
+		store.set(pendingSessionSendAtom, {
+			messageId: stagedInput.optimisticMessage.id,
+			interactionId: "abort-during-persist",
+		});
+	});
+	if (!stagedInput) throw new Error("Expected staged input");
+
+	const sendPromise = manager?.sendMessage(undefined, { stagedInput, stagedInputOrigin: "new-session" });
+	await persistStarted.promise;
+
+	await act(async () => {
+		await manager?.abortMessage();
+	});
+	// 点击停止后立刻撤下气泡并还原输入框，不必等耗时的前置准备结束
+	expect(store.get(pendingSessionSendAtom)).toBeNull();
+	expect(store.get(activeSessionStreamingAtom)).toBe(false);
+	expect(store.get(chatMessagesAtom)).toEqual([]);
+	expect(store.get(inputValueAtom)).toBe("带图提问");
+	expect(store.get(attachedImagesAtom)).toEqual([image]);
+
+	releasePersist.resolve([{ id: "img-1", path: "/cache/shot.png", mimeType: "image/png" }]);
+	await act(async () => {
+		await sendPromise;
+	});
+	expect(dispatchedPrompts).toEqual([]);
 });

@@ -1316,6 +1316,44 @@ describe("KernelRuntimeSessionBackend", () => {
 		]);
 	});
 
+	it("omits turnId on cancelled prompt outcomes before turn start and includes turnId after turn start", async () => {
+		let markPreparing: (() => void) | undefined;
+		const preparing = new Promise<void>((resolve) => {
+			markPreparing = resolve;
+		});
+		const preStartAdapter = new RecordingPromptAdapter();
+		const originalPrepare = preStartAdapter.prepare.bind(preStartAdapter);
+		preStartAdapter.prepare = async (request, context) => {
+			markPreparing?.();
+			await waitForAbort(context.signal);
+			return originalPrepare(request, context);
+		};
+		const { backend: preStartBackend } = createBackend(new CompletingTurnEngine(), preStartAdapter);
+		const preStartSession = await preStartBackend.create({ id: "session-pre-start" });
+		const preStartTurnControl = preStartSession.createCoreAssembly().corePorts.turnControl;
+
+		const preStartOutcomePromise = preStartTurnControl.prompt({ text: "aborted before start", messageId: "u-pre" });
+		await preparing;
+		await preStartTurnControl.abort();
+		const preStartOutcome = await preStartOutcomePromise;
+
+		expect(preStartOutcome).toEqual({ status: "cancelled" });
+		expect(preStartOutcome?.turnId).toBeUndefined();
+		expect(preStartSession.readHistory()).toEqual([]);
+
+		const blockingEngine = new BlockingTurnEngine();
+		const { backend: startedBackend } = createBackend(blockingEngine, new RecordingPromptAdapter());
+		const startedSession = await startedBackend.create({ id: "session-started" });
+		const startedTurnControl = startedSession.createCoreAssembly().corePorts.turnControl;
+
+		const startedOutcomePromise = startedTurnControl.prompt({ text: "aborted after start", messageId: "u-started" });
+		await blockingEngine.started;
+		await startedTurnControl.abort();
+		const startedOutcome = await startedOutcomePromise;
+
+		expect(startedOutcome).toEqual({ status: "cancelled", turnId: expect.any(String) });
+	});
+
 	it("disposes the kernel session and composition-owned resources once", async () => {
 		const dispose = vi.fn(async () => {});
 		const { backend } = createBackend(new CompletingTurnEngine(), new RecordingPromptAdapter(), dispose);

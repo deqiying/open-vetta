@@ -252,6 +252,23 @@ describe("conversation feed", () => {
 		expect(state.items[1]).toMatchObject({ phase: "streaming", startedAt: 5 });
 	});
 
+	it("discards an unadopted pending draft on cancel without touching a started Turn", () => {
+		const pending = reduce(
+			freshFeed(),
+			{ type: "user.sent", message: optimisticUser("u1", "hi") },
+			{ type: "turn.pending", startedAt: 5 },
+		);
+		const cancelled = reduce(
+			pending,
+			{ type: "turn.pending.discarded", runtimeId: RUNTIME },
+			{ type: "user.discarded", runtimeId: RUNTIME, id: "u1" },
+		);
+		expect(cancelled.items).toEqual([]);
+
+		const running = reduce(freshFeed(), events(turnStarted("t1", 10), userAppended("t1", "u1", "hi", 11)));
+		expect(reduce(running, { type: "turn.pending.discarded", runtimeId: RUNTIME })).toBe(running);
+	});
+
 	it("keeps a queued send's editor snapshot until the Kernel appends it", () => {
 		const queued = {
 			...optimisticUser("u2", "later"),
@@ -312,6 +329,55 @@ describe("conversation feed", () => {
 		const state = reduce(withLocalFailure, { type: "history.loaded", items: later, revision: 2 });
 		expect(state.items.map((item) => item.id)).toEqual(["u1", "assistant:t1:1", "u2", "local:1", "u3"]);
 		expect(conversationFeedOutbox(state).visible).toEqual([]);
+	});
+
+	it("keeps a leading non-durable message before the first durable message when history arrives", () => {
+		const live = reduce(
+			freshFeed(),
+			{ type: "user.sent", message: { ...optimisticUser("u1", "first"), model: { provider: "cc", id: "opus" } } },
+			{ type: "user.sent", message: { ...optimisticUser("u2", "second"), model: { provider: "load", id: "sol" } } },
+			events(
+				turnStarted("t2", 10),
+				userAppended("t2", "u2", "second", 11),
+				textDelta("t2", 0, "answer", 12),
+				turnEnded("conversation.turn.completed", "t2", 20),
+			),
+		);
+		const durable = fullHistoryToChat([
+			{
+				type: "message",
+				entryId: "e2",
+				messageId: "u2",
+				turnId: "t2",
+				message: { role: "user", content: "second", timestamp: 11 },
+			},
+			{
+				type: "message",
+				entryId: "e3",
+				turnId: "t2",
+				message: { ...assistant([{ type: "text", text: "answer" }], "stop"), provider: "load", model: "sol" },
+			},
+		] as HistoryEntry[]);
+
+		const state = reduce(live, { type: "history.loaded", runtimeId: RUNTIME, items: durable, revision: 1 });
+		expect(state.items.map((item) => item.id)).toEqual(["u1", "u2", "assistant:t2:1"]);
+	});
+
+	it("keeps an unconfirmed send at the tail when initial history has no overlap with it", () => {
+		const pending = reduce(freshFeed(), { type: "user.sent", message: optimisticUser("u-new", "pending") });
+		const history = fullHistoryToChat([
+			{
+				type: "message",
+				entryId: "e1",
+				messageId: "u1",
+				turnId: "t1",
+				message: { role: "user", content: "old", timestamp: 1 },
+			},
+			{ type: "message", entryId: "e2", turnId: "t1", message: assistant([{ type: "text", text: "a" }], "stop") },
+		] as HistoryEntry[]);
+
+		const state = reduce(pending, { type: "history.loaded", runtimeId: RUNTIME, items: history, revision: 1 });
+		expect(state.items.map((item) => item.id)).toEqual(["u1", "assistant:t1:1", "u-new"]);
 	});
 
 	it("merges durable metadata into live rows without changing their DOM keys", () => {

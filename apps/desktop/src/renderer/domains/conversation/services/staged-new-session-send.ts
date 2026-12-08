@@ -23,6 +23,27 @@ import { isUserImageFile, nextId } from "./chat-service";
 import { dispatchConversationFeed, resetConversationFeed } from "./conversation-feed-store";
 
 const pendingSessionSends = new Map<string, StagedSendInput>();
+const pendingSendAbortHandlers = new Map<string, () => void>();
+
+/**
+ * Registers a cancel handler for an in-flight send that has not yet called
+ * `session.prompt` (e.g. during session creation or attachment preparation).
+ */
+export function registerPendingSendAbort(id: string, onAbort: () => void): () => void {
+	pendingSendAbortHandlers.set(id, onAbort);
+	return () => {
+		if (pendingSendAbortHandlers.get(id) === onAbort) pendingSendAbortHandlers.delete(id);
+	};
+}
+
+/** Cancels all pre-prompt sends currently preparing to dispatch. Returns true if any were active. */
+export function abortPendingSessionSends(): boolean {
+	if (pendingSendAbortHandlers.size === 0) return false;
+	const handlers = [...pendingSendAbortHandlers.values()];
+	pendingSendAbortHandlers.clear();
+	for (const cancel of handlers) cancel();
+	return true;
+}
 
 /** A failed send is only restored into an untouched composer; newer input always wins. */
 const composerEmptyAtom = atom((get) => {
@@ -197,11 +218,18 @@ function applyStagedDraft(staged: StagedSendInput): void {
  */
 export function restoreStagedPendingSessionSend(
 	staged: StagedSendInput,
-	options?: { overwriteComposer?: boolean },
+	options?: { overwriteComposer?: boolean; runtimeId?: string },
 ): void {
 	pendingSessionSends.delete(staged.optimisticMessage.id);
 	const store = getDefaultStore();
-	dispatchConversationFeed({ type: "user.discarded", id: staged.optimisticMessage.id }, store);
+	dispatchConversationFeed(
+		{
+			type: "user.discarded",
+			...(options?.runtimeId ? { runtimeId: options.runtimeId } : {}),
+			id: staged.optimisticMessage.id,
+		},
+		store,
+	);
 	if (staged.hasOverride) return;
 	const activeDraftKey = store.get(activeInputDraftKeyAtom);
 	if (activeDraftKey !== staged.draftKey) {

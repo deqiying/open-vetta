@@ -12,7 +12,9 @@ const perf = vi.hoisted(() => ({
 }));
 
 const stagedSend = vi.hoisted(() => ({
+	abortHandlers: new Map<string, () => void>(),
 	restore: vi.fn(),
+	restorePending: vi.fn(),
 	stage: vi.fn<(overrideText?: string, interactionId?: string) => StagedSendInput | null>(() => ({
 		draftKey: "new:C:/workspace",
 		rawText: "hello",
@@ -32,7 +34,14 @@ vi.mock("@shared/lib/perf-send", () => ({
 }));
 
 vi.mock("../../services/staged-new-session-send", () => ({
+	registerPendingSendAbort: (id: string, onAbort: () => void) => {
+		stagedSend.abortHandlers.set(id, onAbort);
+		return () => {
+			if (stagedSend.abortHandlers.get(id) === onAbort) stagedSend.abortHandlers.delete(id);
+		};
+	},
 	restoreStagedNewSessionSend: stagedSend.restore,
+	restoreStagedPendingSessionSend: stagedSend.restorePending,
 	stageNewSessionSend: stagedSend.stage,
 }));
 
@@ -94,6 +103,7 @@ describe("useNewSessionSend", () => {
 	});
 	beforeEach(() => {
 		vi.clearAllMocks();
+		stagedSend.abortHandlers.clear();
 		stagedSend.stage.mockReturnValue({
 			draftKey: "new:C:/workspace",
 			rawText: "hello",
@@ -147,6 +157,58 @@ describe("useNewSessionSend", () => {
 			opened.resolve(undefined);
 			await firstSend;
 		});
+	});
+
+	it("aborts a pending new-session send while session creation is in flight and restores the draft without dispatching", async () => {
+		const { pendingSessionSendAtom } = await import("@shared/store/atoms");
+		const { getDefaultStore } = await import("jotai");
+		const opened = deferred<void>();
+		let triggerPromptReady: (() => void) | undefined;
+		const dispatched: unknown[] = [];
+		const restoredPending: StagedSendInput[] = [];
+		const restoredNewSession: StagedSendInput[] = [];
+		stagedSend.restorePending.mockImplementation((input: StagedSendInput) => {
+			restoredPending.push(input);
+		});
+		stagedSend.restore.mockImplementation((input: StagedSendInput) => {
+			restoredNewSession.push(input);
+		});
+		const openSession = vi.fn(
+			(_cwd: string, _path?: string, _mode?: SessionExecutionMode, options?: OpenSessionOptions) => {
+				triggerPromptReady = () => {
+					void options?.onPromptReady?.("runtime-1");
+				};
+				return opened.promise;
+			},
+		);
+		const sendMessage = async (text?: string, options?: unknown) => {
+			dispatched.push({ text, options });
+			return { status: "sent" as const };
+		};
+		const { result } = renderHook(() =>
+			useNewSessionSend({ cwd: "C:/workspace", executionMode: "sandbox", openSession, sendMessage }),
+		);
+
+		let pendingSend: Promise<void> | undefined;
+		act(() => {
+			pendingSend = result.current.send();
+		});
+		expect(getDefaultStore().get(pendingSessionSendAtom)).not.toBeNull();
+		expect(stagedSend.abortHandlers.size).toBe(1);
+
+		act(() => {
+			for (const cancel of stagedSend.abortHandlers.values()) cancel();
+		});
+		expect(getDefaultStore().get(pendingSessionSendAtom)).toBeNull();
+		expect(restoredPending.map((item) => item.rawText)).toEqual(["hello"]);
+
+		await act(async () => {
+			triggerPromptReady?.();
+			opened.resolve(undefined);
+			await pendingSend;
+		});
+		expect(dispatched).toEqual([]);
+		expect(restoredNewSession).toEqual([]);
 	});
 
 	it("does not dispatch and releases the duplicate guard after a create failure", async () => {

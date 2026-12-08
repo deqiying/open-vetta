@@ -630,6 +630,7 @@ export class RuntimeSession {
 							status: result.status,
 							...(result.status === "failed" ? { error: result.error, turnId: result.turnId } : {}),
 							...(result.status === "completed" ? { turnId: result.turnId } : {}),
+							...(result.status === "cancelled" && result.started !== false ? { turnId: result.turnId } : {}),
 						};
 					},
 					promptWhenAvailable: async (request, signal) => {
@@ -642,6 +643,7 @@ export class RuntimeSession {
 							status: result.status,
 							...(result.status === "failed" ? { error: result.error, turnId: result.turnId } : {}),
 							...(result.status === "completed" ? { turnId: result.turnId } : {}),
+							...(result.status === "cancelled" && result.started !== false ? { turnId: result.turnId } : {}),
 						};
 					},
 					queuePromptIfRunning: async (request) => this.queuePromptIfRunning(request),

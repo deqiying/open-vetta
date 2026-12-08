@@ -1061,6 +1061,8 @@ export type TurnResult =
 			readonly status: "cancelled";
 			readonly sessionId: string;
 			readonly turnId: string;
+			/** False when cancelled before `turn.started` and the prompt were persisted. */
+			readonly started?: boolean;
 			readonly reason?: string;
 			readonly messages: readonly Message[];
 	  }
