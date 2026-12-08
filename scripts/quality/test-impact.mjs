@@ -171,16 +171,18 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"apps/desktop/scripts/app-frame-layout.node-test.mjs",
 	].map((source) => [source, desktopTests("src/renderer/root-layout/AppFrame.layout.test.ts")]),
 	["apps/desktop/src/renderer/remote-desktop-host.ts", desktopTests("src/renderer/remote-desktop-host.test.ts")],
-	// 测试以子进程运行编译脚本，不在 Vitest 依赖图里；Node bundle 是桌面安装包里 `vetta` 的实际产物。
-	...["apps/cli-host/scripts/compile-standalone.mjs", "apps/cli-host/scripts/compile-standalone-entry.mjs"].map(
-		(source) => [
-			source,
-			{
-				workspaceKey: "cli-host",
-				tests: ["test/compile-standalone-entry.test.ts", "test/node-runtime-bundle.test.ts"],
-			},
-		],
-	),
+	// 编译脚本由子进程执行，声明只参与类型检查；两者均由 CLI 构建合同测试验收。
+	...[
+		"apps/cli-host/scripts/compile-standalone.mjs",
+		"apps/cli-host/scripts/compile-standalone-entry.mjs",
+		"apps/cli-host/scripts/compile-standalone-entry.d.mts",
+	].map((source) => [
+		source,
+		{
+			workspaceKey: "cli-host",
+			tests: ["test/compile-standalone-entry.test.ts", "test/node-runtime-bundle.test.ts"],
+		},
+	]),
 	// contracts.ts 只导出类型，Vitest 依赖图选不出关联测试；会话历史摘要由 Node 会话目录生产，
 	// 用其合同测试兜底，避免这类纯类型合同变更没有任何测试可跑。
 	[

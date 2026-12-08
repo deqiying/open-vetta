@@ -615,6 +615,18 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("selects standalone CLI build contracts for the entry declaration", () => {
+		const plan = createImpactTestPlan(["apps/cli-host/scripts/compile-standalone-entry.d.mts"]);
+		expect(plan.selectionErrors).toEqual([]);
+		expect(plan.targets).toMatchObject([
+			{
+				key: "cli-host",
+				directTests: ["test/compile-standalone-entry.test.ts", "test/node-runtime-bundle.test.ts"],
+				relatedSources: [],
+			},
+		]);
+	});
+
 	it("selects the replacement download and offline build tests for deleted desktop asset scripts", () => {
 		const plan = createImpactTestPlan([
 			"apps/desktop/scripts/fetch-ocr-models.js",
