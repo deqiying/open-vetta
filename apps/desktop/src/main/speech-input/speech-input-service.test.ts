@@ -80,6 +80,7 @@ function createModelAccess(initial: SpeechInputStatus = READY_STATUS) {
 	const access = {
 		supported: true,
 		modelDirectory: "C:/cache/model",
+		engineEntry: "C:/cache/engine/sherpa-onnx.node",
 		getStatus: vi.fn(async () => status),
 		getModelState: vi.fn(
 			async (): Promise<SpeechModelState> => ({
@@ -129,6 +130,12 @@ describe("SpeechInputService", () => {
 
 		await service.preload();
 		expect(child.commands.map((command) => command.type)).toEqual(["initialize"]);
+		// 引擎与模型都来自用户目录的按需安装，宿主按绝对路径加载。
+		expect(child.commands[0]).toMatchObject({
+			type: "initialize",
+			engine: "C:/cache/engine/sherpa-onnx.node",
+			model: { encoder: "C:/cache/model/encoder.int8.onnx" },
+		});
 		expect(events.at(-1)).toMatchObject({ type: "status", status: { phase: "ready" } });
 
 		const { sessionId } = await service.start();

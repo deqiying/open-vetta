@@ -16,7 +16,6 @@ const DEFINITIONS = [
 	{ name: "builder-util-runtime", platforms: "all", unpack: false },
 	{ name: "electron-updater", platforms: "all", unpack: false },
 	{ name: "uiohook-napi", platforms: "all", unpack: true },
-	{ name: "sherpa-onnx-win-x64", platforms: ["win32"], unpack: true, feature: "speech-input" },
 	// 远程接入的中继连接（desktop-websocket）在主进程顶层静态 import，必须随包分发。
 	// 纯 JS，无平台差异，也不需要 unpack。
 	{ name: "ws", platforms: "all", unpack: false },
@@ -39,28 +38,22 @@ const DEFINITIONS = [
 	{ name: "@lydell/node-pty-win32-arm64", platforms: ["win32"], unpack: true, optional: true },
 ];
 
-/** 语音输入的原生依赖：只允许出现在启用语音的 Windows x64 产物中（产物检查见 packaged-resource-contract）。 */
-export const SPEECH_INPUT_NATIVE_DEPENDENCIES = Object.freeze(
-	DEFINITIONS.filter((definition) => definition.feature === "speech-input").map((definition) => definition.name),
-);
+/**
+ * 改为按需下载、不得再随安装包分发的原生依赖（产物检查见 packaged-resource-contract）。
+ * Sherpa-ONNX 语音引擎由用户在应用内安装到 Vetta 用户目录（ADR-0175）。
+ */
+export const ON_DEMAND_NATIVE_DEPENDENCIES = Object.freeze(["sherpa-onnx-win-x64"]);
 
 function matchesPlatform(definition, platformFamilies) {
 	return definition.platforms === "all" || definition.platforms.some((platform) => platformFamilies.has(platform));
-}
-
-function matchesFeature(definition, speechInputEnabled) {
-	return definition.feature !== "speech-input" || speechInputEnabled;
 }
 
 /**
  * Resolve runtime dependencies from target platforms, never from the build host.
  * This keeps cross-built artifacts free of native libraries for other systems.
  */
-export function resolvePackagedNativeDependencies(platformFamilies, { speechInputEnabled = true } = {}) {
-	const selected = DEFINITIONS.filter(
-		(definition) =>
-			matchesPlatform(definition, platformFamilies) && matchesFeature(definition, speechInputEnabled),
-	);
+export function resolvePackagedNativeDependencies(platformFamilies) {
+	const selected = DEFINITIONS.filter((definition) => matchesPlatform(definition, platformFamilies));
 	return {
 		required: selected.filter((definition) => !definition.optional).map((definition) => definition.name),
 		optional: selected.filter((definition) => definition.optional).map((definition) => definition.name),
@@ -118,12 +111,10 @@ export function listPrebuildDirectories() {
  * Vite 主进程构建要标成 external 的包名。
  *
  * 与 staging 不同，这里**不按平台过滤**：bundle 只构建一份，平台专属的包
- * （glass / sherpa / koffi）在代码里是懒加载或平台分支，标成 external 后
+ * （koffi、各平台的 node-pty 二进制）在代码里是懒加载或平台分支，标成 external 后
  * 非目标平台的产物只是没有这个包，不会被 import 到。按平台过滤反而会把它们
  * 打进 bundle，在解析原生模块时直接构建失败。
  */
-export function resolveMainBundleExternals({ speechInputEnabled = true } = {}) {
-	return DEFINITIONS.filter((definition) => matchesFeature(definition, speechInputEnabled)).map(
-		(definition) => definition.name,
-	);
+export function resolveMainBundleExternals() {
+	return DEFINITIONS.map((definition) => definition.name);
 }

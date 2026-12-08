@@ -63,12 +63,13 @@ See [ADR-0161](../../docs/adr/0161-browser-capture-message-context.md) for the m
 ## Windows Voice Input
 
 Local streaming voice input is currently available only on Windows x64. The Windows x64 artifact includes
-the `sherpa-onnx-win-x64` engine, the recognition utility-process entry and the microphone entry; Windows
-ARM64, macOS and Linux artifacts exclude all of them. No package bundles the speech model: users download
-the pinned Chinese Zipformer model inside the app after confirming the prompt, and it is verified and
-installed under the Vetta user data directory. Once installed, recognition runs offline. See
-[`ADR-0070`](../../docs/adr/0070-windows-local-streaming-speech-input.md) and
-[`ADR-0164`](../../docs/adr/0164-on-demand-speech-models.md).
+the recognition utility-process entry and the microphone entry; Windows ARM64, macOS and Linux artifacts
+exclude them. No package bundles the `sherpa-onnx-win-x64` engine or the speech model: after confirming the
+prompt, users download both inside the app, and they are verified and installed under the Vetta user data
+directory. Once installed, recognition runs offline. See
+[`ADR-0070`](../../docs/adr/0070-windows-local-streaming-speech-input.md),
+[`ADR-0164`](../../docs/adr/0164-on-demand-speech-models.md) and
+[`ADR-0175`](../../docs/adr/0175-on-demand-speech-engine.md).
 
 The renderer captures 16 kHz mono PCM with an AudioWorklet. Recognition runs in a dedicated Electron
 utility process so native initialization and decoding do not block the main process.

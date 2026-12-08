@@ -2,27 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
 	createStagedDependencyFilter,
+	ON_DEMAND_NATIVE_DEPENDENCIES,
 	resolveMainBundleExternals,
 	resolvePackagedNativeDependencies,
 	resolvePrebuildDirNames,
 } from "./packaged-native-dependencies.mjs";
 
-test("stages sherpa only for Windows targets", () => {
-	const windows = resolvePackagedNativeDependencies(new Set(["win32"]));
-	assert.ok(windows.required.includes("sherpa-onnx-win-x64"));
-	assert.ok(windows.asarUnpack.includes("node_modules/sherpa-onnx-win-x64/**/*"));
-
-	for (const platform of ["darwin", "linux"]) {
+test("never stages the Sherpa speech engine because users install it on demand", () => {
+	assert.deepEqual(ON_DEMAND_NATIVE_DEPENDENCIES, ["sherpa-onnx-win-x64"]);
+	for (const platform of ["darwin", "win32", "linux"]) {
 		const result = resolvePackagedNativeDependencies(new Set([platform]));
-		assert.ok(!result.required.includes("sherpa-onnx-win-x64"));
+		assert.ok(![...result.required, ...result.optional].includes("sherpa-onnx-win-x64"));
 		assert.ok(!result.asarUnpack.some((pattern) => pattern.includes("sherpa")));
 	}
-});
-
-test("omits sherpa from a speech-disabled Windows artifact", () => {
-	const windows = resolvePackagedNativeDependencies(new Set(["win32"]), { speechInputEnabled: false });
-	assert.ok(!windows.required.includes("sherpa-onnx-win-x64"));
-	assert.ok(!windows.asarUnpack.some((pattern) => pattern.includes("sherpa")));
+	assert.ok(!resolveMainBundleExternals().includes("sherpa-onnx-win-x64"));
 });
 
 test("stages the node-pty wrapper everywhere and only matching-OS binary packages", () => {
@@ -114,6 +107,5 @@ test("keeps platform-specific packages external regardless of build target", () 
 	// bundle 只构建一份：按平台过滤 external 会把原生模块打进 bundle 直接构建失败。
 	const externals = resolveMainBundleExternals();
 	assert.ok(externals.includes("koffi"));
-	assert.ok(externals.includes("sherpa-onnx-win-x64"));
-	assert.ok(!resolveMainBundleExternals({ speechInputEnabled: false }).includes("sherpa-onnx-win-x64"));
+	assert.ok(externals.includes("@lydell/node-pty-win32-x64"));
 });

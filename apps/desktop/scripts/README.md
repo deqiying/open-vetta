@@ -109,7 +109,6 @@ bun run dist:win
 
 关闭时整个功能不进入产物：
 
-- 不暂存或解包 `sherpa-onnx-win-x64`。
 - 不生成 `speech-input-host.js`，不开放主窗口麦克风权限，也不显示 Renderer 麦克风入口。
 
 开关是整个构建范围的语义，不是「模型下载方式」的切换，也没有额外的捆绑模型模式。必须在完整的
@@ -122,16 +121,15 @@ bun run dist:win
 
 ## 默认包资源合同
 
-默认包不包含语音模型数据，也不包含 Node.js / Python 解释器归档或解压目录（ADR-0164、ADR-0165）。
+默认包不包含语音模型数据与 Sherpa 语音引擎，也不包含 Node.js / Python 解释器归档或解压目录
+（ADR-0164、ADR-0175、ADR-0165）。
 两层检查共用 `packaged-resource-contract.mjs`：
 
 - `prepare-pack.js` 在写 electron-builder 配置前拒绝把 `speech-models` 或 `vendor` 登记为 extraResources
   （`from` 或 `to` 任一命中都算）。
 - electron-builder `afterPack`（`after-pack.mjs`，在 Windows 版本目录重排之前）检查真实产物：Resources
-  下不得出现 `speech-models/` 或 `vendor/`；`sherpa-onnx-win-x64` 必须同时出现在 `app.asar` 头部和
-  `app.asar.unpacked/node_modules/` 中且包含原生代码，当且仅当本次产物是 `win32-x64` 且语音开关为启用。
-  Windows ARM64、macOS、Linux 及关闭构建出现 Sherpa 即失败。afterPack 与 `prepare-pack.js` 一样在副本上
-  加载 `.env.<mode>`，所以 `.env` 中的开关值两边一致。
+  下不得出现 `speech-models/` 或 `vendor/`；任何产物的 `app.asar` 或 `app.asar.unpacked` 中出现
+  `sherpa-onnx-win-x64` 即失败。
 - `verify-packaging-contract.mjs`（`bun run verify:desktop:contracts`）静态检查 `build` / `dist` /
   `package` / `pack` / `prepare:desktop-pack` 及其递归调用的 `bun run` 脚本不运行模型或 vendor 准备脚本，
   并检查 `prepare-pack.js` 接入了上述两层检查。

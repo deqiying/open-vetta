@@ -1,14 +1,21 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpeechModelState } from "../../preload/api-types/speech-input.js";
 import type { AssetPackFetch } from "../asset-packs/pack-installer.js";
-import type { SpeechModelDefinition, SpeechModelFileName } from "./model-catalog.js";
-import { SPEECH_MODEL_INSTALL_RECORD, WINDOWS_ZIPFORMER_MODEL } from "./model-catalog.js";
+import type { SpeechEngineDefinition, SpeechModelDefinition, SpeechModelFileName } from "./model-catalog.js";
+import {
+	SPEECH_ENGINE_INSTALL_RECORD,
+	SPEECH_MODEL_INSTALL_RECORD,
+	WINDOWS_SHERPA_ENGINE,
+	WINDOWS_ZIPFORMER_MODEL,
+} from "./model-catalog.js";
 import { SpeechModelManager, type SpeechModelManagerOptions } from "./model-manager.js";
 
 /**
@@ -22,6 +29,8 @@ interface FixtureFile {
 	name: SpeechModelFileName;
 	content: Buffer;
 }
+
+const ENGINE_FIXTURE = { name: "sherpa-onnx.node", content: Buffer.alloc(8 * 1024, 5) };
 
 type RouteBehavior =
 	| { kind: "ok" }
@@ -51,12 +60,18 @@ async function createModelRoot(): Promise<string> {
 	return join(root, "speech-models");
 }
 
+/** 管理器缺省把引擎装在模型根目录的同级 `speech-engine`。 */
+function engineRootOf(modelRoot: string): string {
+	return join(modelRoot, "..", "speech-engine");
+}
+
 function sha256(content: Buffer): string {
 	return createHash("sha256").update(content).digest("hex");
 }
 
 async function startModelServer(): Promise<{
 	model: SpeechModelDefinition;
+	engine: SpeechEngineDefinition;
 	requests: string[];
 	routes: Map<string, RouteBehavior>;
 }> {
@@ -65,7 +80,7 @@ async function startModelServer(): Promise<{
 	const server = createServer((request, response) => {
 		const name = (request.url ?? "/").slice(1);
 		requests.push(name);
-		const fixture = FIXTURE_FILES.find((file) => file.name === name);
+		const fixture = [...FIXTURE_FILES, ENGINE_FIXTURE].find((file) => file.name === name);
 		const behavior = routes.get(name) ?? { kind: "ok" };
 		if (!fixture || behavior.kind === "status") {
 			response.writeHead(behavior.kind === "status" ? behavior.status : 404);
@@ -96,6 +111,19 @@ async function startModelServer(): Promise<{
 			sampleRate: 16_000,
 			totalBytes: files.reduce((total, file) => total + file.size, 0),
 			files,
+		},
+		engine: {
+			id: "test-speech-engine",
+			entry: ENGINE_FIXTURE.name,
+			totalBytes: ENGINE_FIXTURE.content.length,
+			files: [
+				{
+					name: ENGINE_FIXTURE.name,
+					size: ENGINE_FIXTURE.content.length,
+					sha256: sha256(ENGINE_FIXTURE.content),
+					urls: [`http://127.0.0.1:${port}/${ENGINE_FIXTURE.name}`],
+				},
+			],
 		},
 		requests,
 		routes,
@@ -180,7 +208,7 @@ describe("SpeechModelManager", () => {
 		expect(network.requestedUrls).toEqual([]);
 	});
 
-	it("reports a missing model as downloadable without touching the network", async () => {
+	it("reports the missing engine and model as one download without touching the network", async () => {
 		const modelRoot = await createModelRoot();
 		const network = offlineNetwork();
 		const { manager } = createManager({ modelRoot, model: WINDOWS_ZIPFORMER_MODEL, fetch: network.fetch });
@@ -190,16 +218,17 @@ describe("SpeechModelManager", () => {
 			supported: true,
 			phase: "not-installed",
 			modelId: WINDOWS_ZIPFORMER_MODEL.id,
-			totalBytes: WINDOWS_ZIPFORMER_MODEL.totalBytes,
+			totalBytes: WINDOWS_ZIPFORMER_MODEL.totalBytes + WINDOWS_SHERPA_ENGINE.totalBytes,
 		});
 		expect(network.requestedUrls).toEqual([]);
 		expect(await listEntries(modelRoot)).toEqual([]);
+		expect(await listEntries(engineRootOf(modelRoot))).toEqual([]);
 	});
 
-	it("downloads, verifies, and atomically publishes the model with progress", async () => {
+	it("downloads, verifies, and atomically publishes the engine and the model with progress", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, requests } = await startModelServer();
-		const { manager, states } = createManager({ modelRoot, model });
+		const { model, engine, requests } = await startModelServer();
+		const { manager, states } = createManager({ modelRoot, model, engine });
 
 		const first = manager.install();
 		const second = manager.install();
@@ -208,11 +237,14 @@ describe("SpeechModelManager", () => {
 
 		await expect(first).resolves.toMatchObject({ phase: "ready" });
 		// 重复点击复用同一任务：每个文件只请求一次。
-		expect(requests.sort()).toEqual(["decoder.onnx", "tokens.txt"]);
+		// 引擎先于模型下载。
+		expect(requests[0]).toBe(ENGINE_FIXTURE.name);
+		expect([...requests].sort()).toEqual(["decoder.onnx", ENGINE_FIXTURE.name, "tokens.txt"]);
 
+		const totalBytes = model.totalBytes + engine.totalBytes;
 		const downloading = states.filter((state) => state.phase === "downloading");
-		expect(downloading[0]).toMatchObject({ downloadedBytes: 0, totalBytes: model.totalBytes });
-		expect(downloading.at(-1)).toMatchObject({ downloadedBytes: model.totalBytes });
+		expect(downloading[0]).toMatchObject({ downloadedBytes: 0, totalBytes });
+		expect(downloading.at(-1)).toMatchObject({ downloadedBytes: totalBytes, totalBytes });
 		const progress = downloading.map((state) => state.downloadedBytes ?? 0);
 		expect(progress).toEqual([...progress].sort((a, b) => a - b));
 		expect(states.at(-1)).toMatchObject({ phase: "ready" });
@@ -225,21 +257,25 @@ describe("SpeechModelManager", () => {
 		for (const file of FIXTURE_FILES) {
 			expect(await readFile(join(modelDirectory, file.name))).toEqual(file.content);
 		}
+		const engineDirectory = join(engineRootOf(modelRoot), engine.id);
+		expect(await listEntries(engineDirectory)).toEqual([SPEECH_ENGINE_INSTALL_RECORD, ENGINE_FIXTURE.name].sort());
+		expect(manager.engineEntry).toBe(join(engineDirectory, ENGINE_FIXTURE.name));
 		await expect(manager.getStatus()).resolves.toMatchObject({ phase: "ready" });
+		await expect(manager.getModelState()).resolves.toMatchObject({ phase: "ready", totalBytes });
 
 		// 已就绪时再次安装不会访问网络。
 		await expect(manager.install()).resolves.toMatchObject({ phase: "ready" });
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(3);
 	});
 
 	it("rejects a corrupted download, keeps nothing on disk, and succeeds on retry", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, routes } = await startModelServer();
+		const { model, engine, routes } = await startModelServer();
 		const corrupted = Buffer.from(FIXTURE_FILES[1]?.content ?? []);
 		corrupted[0] = 0;
 		routes.set("decoder.onnx", { kind: "body", body: corrupted });
 		const failures: unknown[] = [];
-		const { manager } = createManager({ modelRoot, model, onInstallFailed: (error) => failures.push(error) });
+		const { manager } = createManager({ modelRoot, model, engine, onInstallFailed: (error) => failures.push(error) });
 
 		await expect(manager.install()).resolves.toMatchObject({ phase: "failed", errorCode: "integrity" });
 		expect(failures).toEqual([expect.objectContaining({ code: "integrity" })]);
@@ -252,12 +288,12 @@ describe("SpeechModelManager", () => {
 
 	it("stops reading when the source sends more bytes than the manifest allows", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, routes } = await startModelServer();
+		const { model, engine, routes } = await startModelServer();
 		routes.set("tokens.txt", {
 			kind: "body",
 			body: Buffer.concat([FIXTURE_FILES[0]?.content ?? Buffer.alloc(0), Buffer.alloc(1024)]),
 		});
-		const { manager } = createManager({ modelRoot, model });
+		const { manager } = createManager({ modelRoot, model, engine });
 
 		await expect(manager.install()).resolves.toMatchObject({ phase: "failed", errorCode: "integrity" });
 		expect(await listEntries(modelRoot)).toEqual([]);
@@ -265,9 +301,9 @@ describe("SpeechModelManager", () => {
 
 	it("maps HTTP failures to a retryable network error", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, routes } = await startModelServer();
+		const { model, engine, routes } = await startModelServer();
 		routes.set("tokens.txt", { kind: "status", status: 503 });
-		const { manager } = createManager({ modelRoot, model });
+		const { manager } = createManager({ modelRoot, model, engine });
 
 		await expect(manager.install()).resolves.toMatchObject({ phase: "failed", errorCode: "network" });
 		expect(await listEntries(modelRoot)).toEqual([]);
@@ -275,9 +311,9 @@ describe("SpeechModelManager", () => {
 
 	it("times out a stalled download and discards the partial file", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, routes } = await startModelServer();
+		const { model, engine, routes } = await startModelServer();
 		routes.set("decoder.onnx", { kind: "stall", sendBytes: 1024 });
-		const { manager } = createManager({ modelRoot, model, timeouts: { responseMs: 2_000, idleMs: 150 } });
+		const { manager } = createManager({ modelRoot, model, engine, timeouts: { responseMs: 2_000, idleMs: 150 } });
 
 		await expect(manager.install()).resolves.toMatchObject({ phase: "failed", errorCode: "timeout" });
 		expect(await listEntries(modelRoot)).toEqual([]);
@@ -285,9 +321,9 @@ describe("SpeechModelManager", () => {
 
 	it("cancels an in-flight download back to the installable state", async () => {
 		const modelRoot = await createModelRoot();
-		const { model, routes } = await startModelServer();
+		const { model, engine, routes } = await startModelServer();
 		routes.set("decoder.onnx", { kind: "stall", sendBytes: 1024 });
-		const { manager, states } = createManager({ modelRoot, model });
+		const { manager, states } = createManager({ modelRoot, model, engine });
 
 		const installation = manager.install();
 		await waitFor(() =>
@@ -303,7 +339,7 @@ describe("SpeechModelManager", () => {
 
 	it("treats a model that does not match the current manifest as damaged and replaces it", async () => {
 		const modelRoot = await createModelRoot();
-		const { model } = await startModelServer();
+		const { model, engine } = await startModelServer();
 		const modelDirectory = join(modelRoot, model.id);
 		await mkdir(modelDirectory, { recursive: true });
 		for (const file of FIXTURE_FILES) await writeFile(join(modelDirectory, file.name), file.content);
@@ -311,7 +347,7 @@ describe("SpeechModelManager", () => {
 			join(modelDirectory, SPEECH_MODEL_INSTALL_RECORD),
 			JSON.stringify({ id: model.id, files: [{ name: "tokens.txt", size: 1, sha256: "0".repeat(64) }] }),
 		);
-		const { manager } = createManager({ modelRoot, model });
+		const { manager } = createManager({ modelRoot, model, engine });
 
 		await expect(manager.getStatus()).resolves.toMatchObject({ phase: "unavailable", errorCode: "model-invalid" });
 		await expect(manager.getModelState()).resolves.toMatchObject({ phase: "not-installed", damaged: true });
@@ -322,26 +358,48 @@ describe("SpeechModelManager", () => {
 
 	it("never treats leftovers from an interrupted install as installed, and cleans them up", async () => {
 		const modelRoot = await createModelRoot();
-		const { model } = await startModelServer();
+		const { model, engine } = await startModelServer();
 		const leftover = join(modelRoot, `.${model.id}.download-crashed`);
 		await mkdir(leftover, { recursive: true });
 		for (const file of FIXTURE_FILES) await writeFile(join(leftover, file.name), file.content);
-		const { manager } = createManager({ modelRoot, model });
+		const { manager } = createManager({ modelRoot, model, engine });
 
 		await expect(manager.getModelState()).resolves.toMatchObject({ phase: "not-installed" });
 		await expect(manager.install()).resolves.toMatchObject({ phase: "ready" });
 		expect(await listEntries(modelRoot)).toEqual([model.id]);
 	});
 
+	it("downloads only the engine for a user who already has the model from an earlier version", async () => {
+		const modelRoot = await createModelRoot();
+		const { model, engine, requests } = await startModelServer();
+		const modelDirectory = join(modelRoot, model.id);
+		await mkdir(modelDirectory, { recursive: true });
+		for (const file of FIXTURE_FILES) await writeFile(join(modelDirectory, file.name), file.content);
+		await writeFile(
+			join(modelDirectory, SPEECH_MODEL_INSTALL_RECORD),
+			JSON.stringify({ id: model.id, files: model.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })) }),
+		);
+		const { manager } = createManager({ modelRoot, model, engine });
+
+		await expect(manager.getStatus()).resolves.toMatchObject({ phase: "unavailable", errorCode: "model-missing" });
+		await expect(manager.getModelState()).resolves.toMatchObject({
+			phase: "not-installed",
+			totalBytes: engine.totalBytes,
+		});
+		await expect(manager.install()).resolves.toMatchObject({ phase: "ready" });
+		expect(requests).toEqual([ENGINE_FIXTURE.name]);
+	});
+
 	it("removes an installed model so it must be downloaded again", async () => {
 		const modelRoot = await createModelRoot();
-		const { model } = await startModelServer();
-		const { manager, states } = createManager({ modelRoot, model });
+		const { model, engine } = await startModelServer();
+		const { manager, states } = createManager({ modelRoot, model, engine });
 		await manager.install();
 
 		await expect(manager.remove()).resolves.toMatchObject({ phase: "not-installed" });
 		expect(states.at(-1)).toMatchObject({ phase: "not-installed" });
 		expect(await listEntries(modelRoot)).toEqual([]);
+		expect(await listEntries(engineRootOf(modelRoot))).toEqual([]);
 		await expect(manager.getStatus()).resolves.toMatchObject({ errorCode: "model-missing" });
 	});
 
@@ -354,6 +412,44 @@ describe("SpeechModelManager", () => {
 				`https://huggingface.co/csukuangfj/${WINDOWS_ZIPFORMER_MODEL.id}/resolve/${UPSTREAM_REVISION}/${file.name}`,
 			]);
 			expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
+		}
+	});
+
+	it("pins the engine to the npm package release and mirrors every file", () => {
+		expect(WINDOWS_SHERPA_ENGINE.id).toBe("sherpa-onnx-win-x64-1.13.5");
+		expect(WINDOWS_SHERPA_ENGINE.files.map((file) => file.name)).toContain(WINDOWS_SHERPA_ENGINE.entry);
+		expect(WINDOWS_SHERPA_ENGINE.totalBytes).toBe(
+			WINDOWS_SHERPA_ENGINE.files.reduce((total, file) => total + file.size, 0),
+		);
+		for (const file of WINDOWS_SHERPA_ENGINE.files) {
+			expect(file.urls).toEqual([
+				`https://cdn.jsdelivr.net/npm/sherpa-onnx-win-x64@1.13.5/${file.name}`,
+				`https://fastly.jsdelivr.net/npm/sherpa-onnx-win-x64@1.13.5/${file.name}`,
+			]);
+			expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
+		}
+		// 开发依赖（供语音宿主冒烟使用）与清单必须是同一个版本，升级时两边一起改。
+		const desktopPackage = JSON.parse(readFileSync(join(__dirname, "../../../package.json"), "utf8")) as {
+			optionalDependencies: Record<string, string>;
+		};
+		expect(desktopPackage.optionalDependencies["sherpa-onnx-win-x64"]).toBe("1.13.5");
+	});
+
+	it("matches the engine manifest byte-for-byte with the installed npm package when it is present", () => {
+		let packageDirectory: string;
+		try {
+			packageDirectory = dirname(createRequire(import.meta.url).resolve("sherpa-onnx-win-x64/package.json"));
+		} catch {
+			// 只有 Windows x64 会安装这个 optional 依赖。
+			return;
+		}
+		for (const file of WINDOWS_SHERPA_ENGINE.files) {
+			const content = readFileSync(join(packageDirectory, file.name));
+			expect({ name: file.name, size: content.length, sha256: sha256(content) }).toEqual({
+				name: file.name,
+				size: file.size,
+				sha256: file.sha256,
+			});
 		}
 	});
 });

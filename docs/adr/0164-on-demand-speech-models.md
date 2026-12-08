@@ -4,6 +4,8 @@ status: accepted
 
 # 语音模型由用户按需安装，安装包只带 Windows x64 语音引擎
 
+> 「安装包携带 Sherpa 引擎」的部分已由 [ADR-0175](./0175-on-demand-speech-engine.md) 取代：引擎与模型一起按需安装。
+
 ## 背景
 
 [ADR-0070](./0070-windows-local-streaming-speech-input.md) 让启用语音的 Windows x64 构建在打包时下载约 160 MiB 的中文 Zipformer 模型，作为 `Resources/speech-models/` 随包分发，运行时不联网、不提供下载入口。Desktop 改为面向开发者后，大多数用户不使用语音输入，却要为它承担安装包体积；v0.6.42 的 Windows x64 发布 ZIP 中，模型约占 120 MiB（压缩后，不含 Sherpa）。默认构建还因此依赖模型上游的可达性。

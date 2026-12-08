@@ -30,7 +30,7 @@ function handleCommand(message: unknown): void {
 			case "initialize": {
 				const command = message as SpeechHostCommand & { type: "initialize" };
 				post({ type: "initializing" });
-				recognizer = new SherpaStreamingRecognizer(command.model, command.sampleRate);
+				recognizer = new SherpaStreamingRecognizer(command.engine, command.model, command.sampleRate);
 				post({ type: "initialized" });
 				break;
 			}

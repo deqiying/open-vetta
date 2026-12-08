@@ -24,8 +24,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
 
-function loadNativeAddon(): SherpaNativeAddon {
-	const candidate: unknown = createRequire(import.meta.url)("sherpa-onnx-win-x64");
+/** 引擎是用户目录里按需安装的原生模块（ADR-0175），按绝对路径加载；同目录的 DLL 由 Windows 随模块解析。 */
+function loadNativeAddon(enginePath: string): SherpaNativeAddon {
+	const candidate: unknown = createRequire(import.meta.url)(enginePath);
 	if (!isRecord(candidate)) throw new Error("Invalid sherpa-onnx native module");
 	const requiredFunctions = [
 		"createOnlineRecognizer",
@@ -64,10 +65,11 @@ export class SherpaStreamingRecognizer {
 	private lastPartial = "";
 
 	constructor(
+		enginePath: string,
 		model: SpeechModelPaths,
 		private readonly sampleRate: number,
 	) {
-		this.addon = loadNativeAddon();
+		this.addon = loadNativeAddon(enginePath);
 		this.recognizer = this.addon.createOnlineRecognizer({
 			featConfig: { sampleRate, featureDim: 80 },
 			modelConfig: {

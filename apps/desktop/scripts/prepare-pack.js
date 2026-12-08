@@ -137,15 +137,15 @@ function resolvePlatformFamilies() {
 	return families;
 }
 
-// 语音开关只决定是否编入 Windows x64 的 Sherpa 引擎、识别宿主与麦克风入口；模型数据不随包分发，
-// 由用户在应用内按需下载（ADR-0164）。显式的模型准备脚本仅保留给开发与实模型 smoke，不进入本链路。
+// 语音开关只决定是否编入 Windows x64 的识别宿主与麦克风入口；Sherpa 引擎与模型都不随包分发，
+// 由用户在应用内按需下载（ADR-0164、ADR-0175）。显式的模型准备脚本仅保留给开发与实模型 smoke。
 const speechInputBuildConfig = resolveSpeechInputBuildConfig({
 	env: process.env,
 	platformTags: resolvePlatformTagsFromEnv(),
 });
 console.log(
 	speechInputBuildConfig.enabled
-		? `[prepare-pack] speech input engine enabled for ${speechInputBuildConfig.platformTags.join(", ")} (model not bundled)`
+		? `[prepare-pack] speech input enabled for ${speechInputBuildConfig.platformTags.join(", ")} (engine and model installed on demand)`
 		: speechInputBuildConfig.configuredEnabled
 			? `[prepare-pack] speech input skipped for ${speechInputBuildConfig.platformTags.join(", ")}`
 			: "[prepare-pack] speech input disabled by VETTA_SPEECH_INPUT_ENABLED=false",
@@ -188,13 +188,10 @@ function resolveSandboxResourceFilters() {
 // createRequire 真能 resolve 到，恢复图片缩放路径。photon-node 是纯 WASM、
 // 无平台二进制差异，可安全跨平台打包。
 //
-// uiohook-napi（应用快照双键同按全局监听）与 sherpa-onnx-win-x64（Windows 语音输入）同为被 external
-// 的运行时原生模块，必须复制进 staging，否则 packaged 环境 require 不到。uiohook 各平台都有 prebuild、
-// 需全平台带；Sherpa 是 win32-x64-only；依赖策略按目标产物平台选择，
-// 不按构建主机选择，避免把另一个系统的原生包带入产物。
-const packagedNativeDependencies = resolvePackagedNativeDependencies(resolvePlatformFamilies(), {
-	speechInputEnabled: speechInputBuildConfig.enabled,
-});
+// uiohook-napi（应用快照双键同按全局监听）同为被 external 的运行时原生模块，必须复制进 staging，
+// 否则 packaged 环境 require 不到。依赖策略按目标产物平台选择，不按构建主机选择，避免把另一个
+// 系统的原生包带入产物。Sherpa 语音引擎改为用户按需安装，不再随包分发（ADR-0175）。
+const packagedNativeDependencies = resolvePackagedNativeDependencies(resolvePlatformFamilies());
 const externalDeps = packagedNativeDependencies.required;
 const optionalExternalDeps = packagedNativeDependencies.optional;
 
