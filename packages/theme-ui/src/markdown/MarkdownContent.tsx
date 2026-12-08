@@ -28,7 +28,7 @@ import { type OpenUrlHandler, UrlLinkBadge } from "./UrlLinkBadge";
 import { WebsiteIcon } from "./WebsiteIcon";
 import { useRenderSnapshot } from "./use-render-snapshot";
 import { chatUrlTransform, classifyMarkdownLink, normalizeLocalFileLinksInMarkdown } from "./markdown-link";
-import { useStreamingDisplayText } from "./streaming";
+import { useAppendedTextFade, useStreamingDisplayText } from "./streaming";
 import {
 	rehypeStreamingFade,
 	STREAMING_FADE_TAG,
@@ -66,6 +66,11 @@ export interface MarkdownContentProps {
 	definition?: MarkdownDefinition;
 	text: string;
 	isStreamingTail?: boolean;
+	/**
+	 * 流式尾块的放出节奏由谁驱动。`internal`（默认）：组件自己把 `text` 匀速放出；
+	 * `external`：宿主传入的 `text` 已经按节奏放出，组件只给新追加的文字淡入。
+	 */
+	pacing?: "internal" | "external";
 	className?: string;
 	theme: "light" | "dark";
 	labels: MarkdownLabels;
@@ -183,6 +188,7 @@ const MarkdownDocument = memo(function MarkdownDocument(props: MarkdownDocumentP
 export const MarkdownContent = memo(function MarkdownContent({
 	text,
 	isStreamingTail = false,
+	pacing = "internal",
 	className,
 	theme,
 	labels,
@@ -198,7 +204,9 @@ export const MarkdownContent = memo(function MarkdownContent({
 	const definition = definitionOverride ?? inheritedDefinition;
 	const definitionRef = useRef(definition);
 	definitionRef.current = definition;
-	const { text: displayText, reveals } = useStreamingDisplayText(text, isStreamingTail);
+	const selfPaced = useStreamingDisplayText(text, isStreamingTail, pacing === "internal");
+	const externallyPaced = useAppendedTextFade(text, isStreamingTail && pacing === "external");
+	const { text: displayText, reveals } = pacing === "external" ? externallyPaced : selfPaced;
 	const frozenBlocksRef = useRef(false);
 	if (isStreamingTail && !inlineTokens) frozenBlocksRef.current = true;
 	const splitDocuments = frozenBlocksRef.current && !inlineTokens;
