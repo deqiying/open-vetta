@@ -1,7 +1,7 @@
 import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
 import { ThinkingBlock } from "@vetta-org/theme-ui/chat/ThinkingBlockView";
 import { liveThinkingMarkdownDefinition, thinkingMarkdownDefinition } from "@vetta-org/theme-ui/markdown";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useExpansion } from "../message-list/expansionStore";
 
@@ -79,15 +79,20 @@ function ThinkingBlockRecipe({
 	const resolvedTitle = title ?? t("thinkingBlock.title");
 	const [expanded, toggle] = useExpansion(`thinking:${blockId}`, live || defaultExpanded);
 	const liveWindowShown = useLiveWindowShown(live, expanded);
+	const excerptId = useId();
+	// 收起时标题栏带一行思考摘要；展开时正文就在下方，不重复。
+	const showExcerpt = !expanded && !exportMode && text.trim().length > 0;
 	return (
 		<ThinkingBlock.Root expanded={expanded} onExpandedChange={toggle} exportMode={exportMode}>
 			<ThinkingBlock.Frame>
 				<ThinkingBlock.Trigger
 					data-export-label-collapsed={resolvedTitle}
 					data-export-label-expanded={resolvedTitle}
+					aria-describedby={showExcerpt ? excerptId : undefined}
 				>
 					<ThinkingBlock.Icon active={live} />
 					<ThinkingBlock.Title>{resolvedTitle}</ThinkingBlock.Title>
+					{showExcerpt ? <ThinkingBlock.Excerpt id={excerptId} text={text} live={live} /> : null}
 					{showLineCount && !live ? (
 						<ThinkingBlock.LineCount>
 							{t("thinkingBlock.lineCount", { count: text.split("\n").length })}

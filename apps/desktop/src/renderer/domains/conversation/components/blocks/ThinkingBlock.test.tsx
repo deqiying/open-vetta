@@ -164,6 +164,65 @@ describe("思考进行中", () => {
 	});
 });
 
+describe("思考单行摘要", () => {
+	it("收起的历史思考在标题栏显示末尾摘要并作为按钮描述，展开后摘要让位给正文", async () => {
+		const user = userEvent.setup();
+		const text = "先确认问题出在哪一层。\n\n**结论**：显示层需要统一放字节奏。";
+		render(<ConciseThinkingBlockView blockId="thinking-1" title="思考" text={text} />);
+
+		const toggle = screen.getByRole("button", { name: "思考" });
+		const describedBy = toggle.getAttribute("aria-describedby");
+		expect(describedBy).toBeTruthy();
+		const excerpt = document.getElementById(describedBy as string);
+		expect(excerpt?.textContent).toBe("…一层。 结论：显示层需要统一放字节奏。");
+		expect(toggle.contains(excerpt)).toBe(true);
+
+		await user.click(toggle);
+		expect(toggle.getAttribute("aria-describedby")).toBeNull();
+		expect(document.getElementById(describedBy as string)).toBeNull();
+	});
+
+	it("思考中收起标题栏后，摘要按整块推进，放满一块后稍等片刻只显示最新一块", async () => {
+		const user = userEvent.setup();
+		const first = "第一块思考内容正在分析问题来龙去脉以及涉及的模块";
+		const second = "第二块思考内容开始比较两种修复方案的取舍与风险点";
+		const third = "第三块思考内容确定最终方案并准备动手修改实现代码";
+		expect([first, second, third].map((block) => Array.from(block).length)).toEqual([24, 24, 24]);
+		const { rerender } = render(
+			<ConciseThinkingBlockView blockId="thinking-live" title="思考" text={first} live defaultExpanded={false} />,
+		);
+		const toggle = screen.getByRole("button", { name: "思考" });
+		await user.click(toggle);
+		const excerpt = () => document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent;
+		expect(excerpt()).toBe(first);
+
+		// 不满一块时不动。
+		rerender(
+			<ConciseThinkingBlockView
+				blockId="thinking-live"
+				title="思考"
+				text={`${first}${second.slice(0, 10)}`}
+				live
+				defaultExpanded={false}
+			/>,
+		);
+		expect(excerpt()).toBe(first);
+
+		// 合并窗口内放满两块：等窗口结束后只显示最新一块。
+		rerender(
+			<ConciseThinkingBlockView
+				blockId="thinking-live"
+				title="思考"
+				text={`${first}${second}${third}`}
+				live
+				defaultExpanded={false}
+			/>,
+		);
+		expect(excerpt()).toBe(first);
+		await waitFor(() => expect(excerpt()).toBe(`…${third}`));
+	});
+});
+
 describe("LiveThinkingView", () => {
 	it("进行中时直接展示正文，不给标题也不给折叠开关", () => {
 		render(<LiveThinkingView text={"第一行\n第二行"} />);

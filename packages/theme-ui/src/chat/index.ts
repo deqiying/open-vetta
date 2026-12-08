@@ -459,6 +459,7 @@ export { TextBlockView } from "./TextBlockView";
 export type { TextPreviewLabels, TextPreviewProps } from "./TextPreview";
 export { TextPreview } from "./TextPreview";
 export type {
+	ThinkingBlockExcerptProps,
 	ThinkingBlockPrimitiveProps,
 	ThinkingBlockRootProps,
 	ThinkingBlockTriggerProps,
@@ -467,6 +468,7 @@ export {
 	ThinkingBlock,
 	ThinkingBlockChevron,
 	ThinkingBlockContent,
+	ThinkingBlockExcerpt,
 	ThinkingBlockFrame,
 	ThinkingBlockIcon,
 	ThinkingBlockLineCount,
