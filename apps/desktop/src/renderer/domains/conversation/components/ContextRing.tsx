@@ -1,12 +1,21 @@
 import { Button } from "@shared/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/components/ui/popover";
 import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
 import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
 import { ContextRingView } from "@vetta-org/theme-ui/chat/ContextRingView";
-import { ScrollFade, StageDialogContent } from "@vetta-org/theme-ui/shared";
-import { cn } from "@vetta-org/ui/utils";
+import { ScrollFade } from "@vetta-org/theme-ui/shared";
+import { cn, FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
 import { useAtomValue } from "jotai";
-import { Dialog } from "radix-ui";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { ContextRingModel, ContextRingScopeModel } from "../hooks/useContextRingModel";
 import {
@@ -42,7 +51,7 @@ const ContextRingContext = createContext<ContextRingState | null>(null);
 
 export interface ContextRingRootProps {
 	readonly model: ContextRingModel | null;
-	readonly children: ReactNode;
+	readonly children?: ReactNode;
 }
 
 export function ContextRingRoot({ model, children }: ContextRingRootProps): JSX.Element | null {
@@ -72,7 +81,7 @@ export function ContextRingRoot({ model, children }: ContextRingRootProps): JSX.
 	}, [open]);
 	if (!activeModel) return null;
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
+		<Popover open={open} onOpenChange={setOpen}>
 			<ContextRingContext.Provider
 				value={{
 					model: activeModel,
@@ -89,7 +98,7 @@ export function ContextRingRoot({ model, children }: ContextRingRootProps): JSX.
 			>
 				{children}
 			</ContextRingContext.Provider>
-		</Dialog.Root>
+		</Popover>
 	);
 }
 
@@ -98,7 +107,7 @@ export function ContextRingTrigger({ className }: { readonly className?: string 
 	const { showContextPercent } = useAtomValue(chatDisplayPreferencesAtom);
 	const percentLabel = showContextPercent ? context.model.percentLabel : null;
 	return (
-		<Dialog.Trigger asChild>
+		<PopoverTrigger asChild>
 			<Button
 				type="button"
 				variant="ghost"
@@ -117,89 +126,92 @@ export function ContextRingTrigger({ className }: { readonly className?: string 
 					isCompacting={context.model.isCompacting}
 					tooltip={context.model.tooltip}
 					label={percentLabel}
-					hint={context.model.hint}
-					onHintAction={() => context.setOpen(true)}
-					// 构成舞台开着时不再弹悬停提示，免得关掉舞台后气泡还挂在圈上。
+					// 小窗开着时不再弹悬停提示，免得关掉后气泡还挂在圈上。
 					tooltipDisabled={context.open}
 				/>
 			</Button>
-		</Dialog.Trigger>
+		</PopoverTrigger>
 	);
 }
 
-export interface ContextRingContentProps {
-	/** 舞台左侧的主体，通常是 `ContextRing.Details`，团队会话在它上面再放一排成员切换。 */
+export interface ContextRingContentProps
+	extends Omit<ComponentProps<typeof PopoverContent>, "children" | "className"> {
+	/** 浮层主体，通常是 `ContextRing.Details`，团队会话在它上面再放一排成员切换。 */
 	readonly children?: ReactNode;
+	readonly className?: string;
 }
 
 /**
- * 构成舞台：左侧是读数、分段色块与分组（或某一组的明细），右侧是标题、说明与模型信息。
- * 主体由调用方组合；标题与说明栏由这里按当前模型画出。
+ * 上下文构成小窗：锚定在触发圆环正上方右对齐弹出，只展示读数、分段色块与分组（或某一组的明细）。
  */
-export function ContextRingContent({ children }: ContextRingContentProps = {}): JSX.Element | null {
+export function ContextRingContent({
+	children,
+	className,
+	side = "top",
+	align = "end",
+	sideOffset = 8,
+	collisionPadding = 12,
+	onOpenAutoFocus,
+	"aria-label": ariaLabel,
+	...props
+}: ContextRingContentProps = {}): JSX.Element | null {
 	const context = useContext(ContextRingContext);
 	const { t } = useTranslation("chat");
-	if (!context?.open) return null;
-	const details = context.model.details;
+	if (context && !context.open) return null;
 	return (
-		<StageDialogContent
-			closeLabel={t("contextRing.details.close")}
-			// 焦点留在舞台上，不落到第一条分组：免得一打开就像选中了什么。
-			onOpenAutoFocus={(event) => event.preventDefault()}
-			artwork={
-				<div className="flex max-h-[calc(100vh-112px)] w-[min(480px,calc(100vw-64px))] flex-col gap-6">
-					{children}
-				</div>
-			}
+		<PopoverContent
+			side={side}
+			align={align}
+			sideOffset={sideOffset}
+			collisionPadding={collisionPadding}
+			aria-label={ariaLabel ?? t("contextRing.details.stageTitle")}
+			// 焦点留在浮层上，不落到第一条分组：免得一打开就像选中了什么。
+			onOpenAutoFocus={(event) => {
+				onOpenAutoFocus?.(event);
+				if (!event.defaultPrevented) event.preventDefault();
+			}}
+			{...props}
+			// 与模型选择、待办弹层同一层皮：沿用外投影与深色细线，底色换成同款毛玻璃。
+			className={cn(
+				"max-h-[min(420px,calc(100vh-120px))] w-[min(340px,calc(100vw-24px))] gap-3.5 overflow-hidden p-3.5",
+				FROSTED_SURFACE_CLASS,
+				className,
+			)}
 		>
-			<Dialog.Title className="text-[20px] font-semibold text-foreground">
-				{t("contextRing.details.stageTitle")}
-			</Dialog.Title>
-			<Dialog.Description className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-				{details ? t("contextRing.details.description") : t("contextRing.details.unavailableAfterRestart")}
-			</Dialog.Description>
-			{details ? (
-				<dl className="mt-6 flex flex-col gap-2.5 text-[12px]">
-					<div className="flex items-baseline justify-between gap-3">
-						<dt className="shrink-0 text-muted-foreground">{t("contextRing.details.model")}</dt>
-						<dd className="truncate font-medium text-foreground" title={details.model}>
-							{details.model}
-						</dd>
-					</div>
-					<div className="flex items-baseline justify-between gap-3">
-						<dt className="shrink-0 text-muted-foreground">{t("contextRing.details.actual")}</dt>
-						<dd className="truncate font-medium tabular-nums text-foreground">
-							{details.actualTokens ?? t("contextRing.details.unknown")} / {details.windowLabel}
-						</dd>
-					</div>
-				</dl>
-			) : null}
-		</StageDialogContent>
+			{children}
+		</PopoverContent>
 	);
 }
 
 /** Default context composition body shared by ordinary and Team conversations. */
 export function ContextRingDetails(): JSX.Element {
 	const context = useContextRingContext("Details");
+	const { t } = useTranslation("chat");
 	const details = context.model.details;
 	const selected = details?.groups.find((group) => group.id === context.activeGroup) ?? null;
 	if (selected) return <GroupDetailPane group={selected} onBack={() => context.setActiveGroup(null)} />;
 	return (
 		<>
 			<UsageReadout model={context.model} />
-			{details ? <OverviewPane details={details} onSelect={context.setActiveGroup} /> : null}
+			{details ? (
+				<OverviewPane details={details} onSelect={context.setActiveGroup} />
+			) : (
+				<p className="px-0.5 text-[12px] leading-relaxed text-muted-foreground">
+					{t("contextRing.details.unavailableAfterRestart")}
+				</p>
+			)}
 		</>
 	);
 }
 
 export interface ContextRingScopeListProps {
-	readonly children: ReactNode;
+	readonly children?: ReactNode;
 	readonly className?: string;
 }
 
-/** 团队会话的成员切换：舞台主体最上面的一排胶囊。 */
+/** 团队会话的成员切换：小窗主体最上面的一排胶囊。 */
 export function ContextRingScopeList({ children, className }: ContextRingScopeListProps): JSX.Element {
-	return <div className={cn("-mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-1", className)}>{children}</div>;
+	return <div className={cn("-mx-0.5 flex shrink-0 gap-1 overflow-x-auto px-0.5 pb-0.5", className)}>{children}</div>;
 }
 
 export type ContextRingScopeProps = ContextRingScopeModel;
@@ -225,14 +237,14 @@ export function ContextRingScope({ id, label, avatar, blueprintId, model }: Cont
 				context.setActiveGroup(null);
 			}}
 			className={cn(
-				"flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-1 text-[12px] transition-colors",
+				"flex shrink-0 items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-[11px] transition-colors",
 				selected
 					? "bg-muted text-foreground dark:bg-card"
 					: "text-muted-foreground hover:bg-muted/60 hover:text-foreground dark:hover:bg-card/60",
 			)}
 		>
 			<AgentAvatarView name={label} avatar={avatar} size="sm" />
-			<span className="max-w-28 truncate">{label}</span>
+			<span className="max-w-24 truncate">{label}</span>
 		</button>
 	);
 }
@@ -263,20 +275,20 @@ export const ContextRing = Object.assign(ContextRingDefault, {
 	Scope: ContextRingScope,
 });
 
-/** 舞台主体的大号读数：窗口占用百分比，下面一行用量。读数用等宽数字，变化时不左右跳。 */
+/** 小窗主体的读数：窗口占用百分比，下面一行用量。读数用等宽数字，变化时不左右跳。 */
 function UsageReadout({ model }: { model: ContextRingModel }): JSX.Element {
 	const { value, detail, critical } = model.hint;
 	return (
-		<div className="flex shrink-0 flex-col gap-2 px-1">
+		<div className="flex shrink-0 flex-col gap-1 px-0.5">
 			<span
 				className={cn(
-					"text-[56px] leading-none font-semibold tracking-tight tabular-nums",
+					"text-[32px] leading-none font-semibold tracking-tight tabular-nums",
 					critical ? "text-destructive" : "text-foreground",
 				)}
 			>
 				{value ?? "—"}
 			</span>
-			<span className="text-[13px] tabular-nums text-muted-foreground">{detail}</span>
+			<span className="text-[12px] tabular-nums text-muted-foreground">{detail}</span>
 		</div>
 	);
 }
@@ -292,7 +304,7 @@ function OverviewPane({
 	const segments = useMemo(() => buildContextRingBarSegments(details.groups), [details.groups]);
 	return (
 		<>
-			<div className="flex h-12 shrink-0 gap-[3px] px-1">
+			<div className="flex h-7 shrink-0 gap-0.5 px-0.5">
 				{segments.map((segment) => {
 					const group = details.groups.find((item) => item.id === segment.id);
 					return (
@@ -303,28 +315,28 @@ function OverviewPane({
 							aria-label={group?.title}
 							onClick={() => onSelect(segment.id)}
 							style={{ width: `${segment.percent}%`, backgroundColor: GROUP_COLORS[segment.id] }}
-							className="h-full min-w-1 rounded-[6px] transition-opacity hover:opacity-80"
+							className="h-full min-w-1 rounded-md transition-opacity hover:opacity-80"
 						/>
 					);
 				})}
 			</div>
-			<ScrollFade edges="both" fadeSize={24} className="-mt-2 min-h-0 flex-1 overflow-y-auto">
-				<div className="flex flex-col">
+			<ScrollFade edges="both" fadeSize={16} className="-mx-1.5 -mb-1 min-h-0 flex-1 overflow-y-auto">
+				<div className="flex flex-col pb-1">
 					{details.groups.map((group) => (
 						<button
 							key={group.id}
 							type="button"
 							onClick={() => onSelect(group.id)}
-							className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-muted dark:hover:bg-card"
+							className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted dark:hover:bg-card"
 						>
 							<span
-								className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+								className="h-2 w-2 shrink-0 rounded-xs"
 								style={{ backgroundColor: GROUP_COLORS[group.id] }}
 								aria-hidden="true"
 							/>
-							<span className="truncate text-[13px] text-foreground">{group.title}</span>
-							<span className="text-[13px] font-medium tabular-nums text-foreground">{group.tokens}</span>
-							<span className="w-12 text-right text-[12px] tabular-nums text-muted-foreground">{group.share}</span>
+							<span className="truncate text-[12px] text-foreground">{group.title}</span>
+							<span className="text-[12px] font-medium tabular-nums text-foreground">{group.tokens}</span>
+							<span className="w-11 text-right text-[11px] tabular-nums text-muted-foreground">{group.share}</span>
 							<span
 								className="icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
 								aria-hidden="true"
@@ -349,25 +361,27 @@ function GroupDetailPane({
 	const largest = Math.max(1, ...group.sections.map((section) => section.tokenCount));
 	return (
 		<>
-			<div className="flex shrink-0 items-center gap-3 px-1">
-				<button
+			<div className="flex shrink-0 items-center gap-2.5 px-0.5">
+				<Button
 					type="button"
+					variant="ghost"
+					size="icon-sm"
 					onClick={onBack}
 					aria-label={t("contextRing.details.back")}
-					className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent dark:bg-card dark:hover:bg-accent"
+					className="shrink-0 rounded-full bg-muted text-foreground hover:bg-accent dark:bg-card dark:hover:bg-accent"
 				>
-					<span className="icon-[solar--alt-arrow-left-linear] h-4 w-4" aria-hidden="true" />
-				</button>
+					<span className="icon-[solar--alt-arrow-left-linear] h-3.5 w-3.5" aria-hidden="true" />
+				</Button>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<div className="flex items-center gap-2">
+					<div className="flex items-center gap-1.5">
 						<span
-							className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+							className="h-2 w-2 shrink-0 rounded-xs"
 							style={{ backgroundColor: GROUP_COLORS[group.id] }}
 							aria-hidden="true"
 						/>
-						<span className="truncate text-[15px] font-semibold text-foreground">{group.title}</span>
+						<span className="truncate text-[13px] font-semibold text-foreground">{group.title}</span>
 					</div>
-					<span className="text-[12px] text-muted-foreground">
+					<span className="text-[11px] text-muted-foreground">
 						{t("contextRing.details.items", { count: group.itemCount })}
 						{group.unknownCount > 0
 							? ` · ${t("contextRing.details.unknownItems", { count: group.unknownCount })}`
@@ -375,12 +389,12 @@ function GroupDetailPane({
 					</span>
 				</div>
 				<div className="flex shrink-0 flex-col items-end gap-0.5">
-					<span className="text-[15px] font-semibold tabular-nums text-foreground">{group.tokens}</span>
-					<span className="text-[12px] tabular-nums text-muted-foreground">{group.share}</span>
+					<span className="text-[13px] font-semibold tabular-nums text-foreground">{group.tokens}</span>
+					<span className="text-[11px] tabular-nums text-muted-foreground">{group.share}</span>
 				</div>
 			</div>
-			<ScrollFade edges="both" fadeSize={24} className="min-h-0 flex-1 overflow-y-auto">
-				<div className="flex flex-col gap-1">
+			<ScrollFade edges="both" fadeSize={16} className="-mx-1.5 -mb-1 min-h-0 flex-1 overflow-y-auto">
+				<div className="flex flex-col gap-0.5 pb-1">
 					{group.sections.map((section) => {
 						const meta = [
 							section.metadata,
@@ -392,24 +406,24 @@ function GroupDetailPane({
 							.filter(Boolean)
 							.join(" · ");
 						return (
-							<div key={section.id} className="flex flex-col gap-2 rounded-xl px-3 py-2.5">
-								<div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3">
+							<div key={section.id} className="flex flex-col gap-1.5 rounded-lg px-2 py-1.5">
+								<div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-2.5">
 									<div className="min-w-0">
-										<div className="truncate text-[13px] text-foreground" title={section.title}>
+										<div className="truncate text-[12px] text-foreground" title={section.title}>
 											{section.title}
 										</div>
 										{meta ? (
-											<div className="truncate text-[12px] text-muted-foreground" title={meta}>
+											<div className="truncate text-[11px] text-muted-foreground" title={meta}>
 												{meta}
 											</div>
 										) : null}
 									</div>
-									<span className="text-[13px] font-medium tabular-nums text-foreground">{section.tokens}</span>
-									<span className="w-12 text-right text-[12px] tabular-nums text-muted-foreground">
+									<span className="text-[12px] font-medium tabular-nums text-foreground">{section.tokens}</span>
+									<span className="w-11 text-right text-[11px] tabular-nums text-muted-foreground">
 										{section.share}
 									</span>
 								</div>
-								<div className="h-1 overflow-hidden rounded-full bg-foreground/[0.06]">
+								<div className="h-1 overflow-hidden rounded-full bg-foreground/10">
 									<div
 										className="h-full rounded-full"
 										style={{
