@@ -7,7 +7,8 @@
  *   dark 是深色底的小圆脸，binary 是二进制背景版；
  * - animals：ermine 是旧版出厂的白鼬，router … translator 是黑底毛绒动物头像（柯基、猫头鹰、狐狸等）；
  * - pixel：场景像素白鼬。
- * 图片在 build/app-icons/<id>.png。
+ * 图片在 build/app-icons/：<id>.png 是作图源文件，运行时只读 macOS 的 <id>-mac.png 与其余平台的 <id>-round.png，
+ * 安装包也只带本平台那一组。
  */
 export const APP_ICON_GROUPS = [
 	{ id: "picks", icons: ["default", "penguin", "mini", "strap", "rabbit", "prompt", "block"] },

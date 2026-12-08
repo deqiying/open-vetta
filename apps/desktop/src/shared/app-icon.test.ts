@@ -58,10 +58,15 @@ describe("app-icon", () => {
 		expect(APP_ICON_GROUPS[0].icons[0]).toBe(APP_ICON_DEFAULT);
 	});
 
-	it("除默认外，每个图标都有打包进应用的图片和设置页预览图", () => {
+	it("除默认外，每个图标都有各平台打包进应用的图片和设置页预览图", () => {
+		// macOS 包只带 -mac，Windows / Linux 包只带 -round（见 scripts/build-resource-filters.mjs）。
 		for (const id of APP_ICON_IDS) {
 			if (id === APP_ICON_DEFAULT) continue;
-			expect(existsSync(join(__dirname, `../../build/app-icons/${id}.png`)), `build/app-icons/${id}.png`).toBe(true);
+			for (const suffix of ["-mac", "-round"]) {
+				expect(existsSync(join(__dirname, `../../build/app-icons/${id}${suffix}.png`)), `${id}${suffix}`).toBe(
+					true,
+				);
+			}
 		}
 		for (const id of APP_ICON_IDS) {
 			expect(
