@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import {
 	findLastProcessBlockIndex,
 	getAssistantFoldData,
+	getLiveProcessBlocks,
 	groupBlocks,
 	isAssistantMessageStreaming,
 	selectLiveThinkingId,
@@ -61,7 +62,9 @@ export function useAssistantMessageModel({
 		}
 		return ids;
 	}, [message.blocks, presentationToolCallIds]);
-	const isCurrentlyStreaming = revealing || isAssistantMessageStreaming({ message, isStreaming, isTailMessage });
+	const isReceiving = isAssistantMessageStreaming({ message, isStreaming, isTailMessage });
+	const isCurrentlyStreaming = revealing || isReceiving;
+	const liveToolDiff = isReceiving && !exportMode;
 	const foldData = useMemo(
 		() => getAssistantFoldData(message.blocks, customToolNames),
 		[message.blocks, customToolNames],
@@ -103,13 +106,17 @@ export function useAssistantMessageModel({
 		groupOptions,
 	]);
 
-	const processSummary = useMemo(
-		() =>
-			foldData
-				? summarizeProcessBlocks(foldData.processBlocks, { showThinking: displayPreferences.showThinking })
-				: null,
-		[foldData, displayPreferences.showThinking],
-	);
+	const processSummary = useMemo(() => {
+		const processBlocks =
+			foldData?.processBlocks ??
+			(isCurrentlyStreaming ? getLiveProcessBlocks(message.blocks, customToolNames) : null);
+		return processBlocks
+			? summarizeProcessBlocks(processBlocks, {
+					showThinking: displayPreferences.showThinking,
+					liveDiff: liveToolDiff,
+				})
+			: null;
+	}, [foldData, isCurrentlyStreaming, message.blocks, customToolNames, displayPreferences.showThinking, liveToolDiff]);
 
 	const workFoldCount = useMemo(() => {
 		if (!foldData) return 0;
@@ -165,6 +172,7 @@ export function useAssistantMessageModel({
 		exportProcessSegments,
 		foldData,
 		isCurrentlyStreaming,
+		liveToolDiff,
 		isPredicting: isTailMessage && !isCurrentlyStreaming && predicting,
 		liveThinkingId,
 		workFoldCount,

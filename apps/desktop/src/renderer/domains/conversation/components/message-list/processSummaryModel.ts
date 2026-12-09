@@ -3,6 +3,7 @@ import type {
 	AssistantMessageFoldChip,
 	AssistantMessageFoldMetric,
 } from "@vetta-org/theme-ui/chat/AssistantMessageView";
+import { getToolCallDiffStats, type ToolDiffDisplay } from "../blocks/tool-views/shared/tool-diff-stats";
 import { PROGRESS_TOOL_NAME } from "./messageBlockModel";
 
 function parseMcpServerName(toolName: string): string | null {
@@ -55,6 +56,7 @@ export interface ProcessSummaryStats {
 	readonly shellCount: number;
 	readonly thinkingCount: number;
 	readonly errorCount: number;
+	readonly diff: ToolDiffDisplay | null;
 	readonly skills: readonly string[];
 	readonly mcpServers: readonly string[];
 	readonly categories: readonly ToolCategory[];
@@ -62,7 +64,7 @@ export interface ProcessSummaryStats {
 
 export function summarizeProcessBlocks(
 	blocks: readonly ContentBlock[],
-	options: { readonly showThinking?: boolean } = {},
+	options: { readonly showThinking?: boolean; readonly liveDiff?: boolean } = {},
 ): ProcessSummaryStats {
 	const showThinking = options.showThinking ?? true;
 	let toolCount = 0;
@@ -72,6 +74,7 @@ export function summarizeProcessBlocks(
 	const skillSet = new Set<string>();
 	const mcpServerSet = new Set<string>();
 	const categorySet = new Set<ToolCategory>();
+	const fileCalls = new Map<string, ToolCallBlock>();
 
 	for (const block of blocks) {
 		if (block.type === "thinking") {
@@ -86,6 +89,7 @@ export function summarizeProcessBlocks(
 		toolCount += 1;
 		const category = classifyToolName(block.toolName);
 		categorySet.add(category);
+		if (block.toolName === "edit" || block.toolName === "write") fileCalls.set(block.toolCallId, block);
 
 		if (category === "shell") {
 			shellCount += 1;
@@ -102,11 +106,22 @@ export function summarizeProcessBlocks(
 		}
 	}
 
+	let additions = 0;
+	let deletions = 0;
+	let estimated = false;
+	for (const call of fileCalls.values()) {
+		const diff = getToolCallDiffStats(call, options.liveDiff);
+		if (!diff) continue;
+		additions += diff.additions;
+		deletions += diff.deletions;
+		estimated ||= diff.estimated;
+	}
 	return {
 		toolCount,
 		shellCount,
 		thinkingCount,
 		errorCount,
+		diff: additions > 0 || deletions > 0 ? { additions, deletions, estimated } : null,
 		skills: Array.from(skillSet),
 		mcpServers: Array.from(mcpServerSet),
 		categories: Array.from(categorySet),

@@ -782,6 +782,8 @@
 			}
 		},
 		"processSummary": {
+			"diffCounts": "Total tool changes (not net file changes): {{counts}}",
+			"estimatedDiffCounts": "Total tool changes, including estimates (not net file changes): {{counts}}",
 			"toolCount": "{{count}} tools",
 			"shellCount": "{{count}} commands",
 			"hasThinking": "Thinking",
@@ -1246,6 +1248,8 @@
 		"title": "Thinking"
 	},
 	"toolCall": {
+		"diffCounts": "Changed lines: {{counts}}",
+		"estimatedDiffCounts": "Estimated changed lines: {{counts}}",
 		"args": "Input",
 		"error": "Error",
 		"meta": "meta",

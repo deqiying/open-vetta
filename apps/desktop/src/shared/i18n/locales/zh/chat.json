@@ -782,6 +782,8 @@
 			}
 		},
 		"processSummary": {
+			"diffCounts": "工具累计变更（非文件净变更）：{{counts}}",
+			"estimatedDiffCounts": "工具累计变更（含预估，非文件净变更）：{{counts}}",
 			"toolCount": "{{count}} 个工具",
 			"shellCount": "{{count}} 条命令",
 			"hasThinking": "含思考",
@@ -1246,6 +1248,8 @@
 		"title": "思考过程"
 	},
 	"toolCall": {
+		"diffCounts": "变更行数：{{counts}}",
+		"estimatedDiffCounts": "预估变更行数：{{counts}}",
 		"args": "输入参数",
 		"error": "Error",
 		"meta": "meta",

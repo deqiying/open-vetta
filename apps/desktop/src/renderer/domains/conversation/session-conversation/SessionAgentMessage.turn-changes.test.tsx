@@ -2,11 +2,14 @@
 import { createConversationAgentMessage, createConversationUserMessage } from "@shared/conversation";
 import {
 	activeSessionAtom,
+	chatDisplayPreferencesAtom,
 	type ChatConversationItem,
 	liveTurnChangesByRuntimeAtom,
 } from "@shared/store/atoms";
-import { cleanup, render, screen } from "@testing-library/react";
-import type { TurnFileChangesRecord } from "@vetta/runtime-core";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createAssistantMessage, type AssistantMessageEvent } from "@vetta/ai";
+import type { SessionEvent, TurnFileChangesRecord } from "@vetta/runtime-core";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,6 +121,106 @@ afterEach(() => {
 	cleanup();
 	resetConversationFeed(store);
 	vi.unstubAllGlobals();
+});
+
+it("projects streamed edit counts into the tool row and both process headers, then settles by tool result", async () => {
+	store.set(chatDisplayPreferencesAtom, {
+		...store.get(chatDisplayPreferencesAtom),
+		processDisplayMode: "collapsed",
+		smoothStreaming: false,
+	});
+	let sequence = 0;
+	type EventInput = SessionEvent extends infer Event
+		? Event extends SessionEvent
+			? Omit<Event, "sessionId" | "eventId" | "schemaVersion" | "timestamp" | "sequence">
+			: never
+		: never;
+	function send(event: EventInput) {
+		sequence += 1;
+		act(() => dispatchConversationFeed({
+			type: "runtime.events",
+			runtimeId: "runtime-1",
+			events: [{ ...event, sequence, schemaVersion: 1, sessionId: "runtime-1", eventId: String(sequence), timestamp: sequence }],
+		}, store));
+	}
+	function assistant(event: AssistantMessageEvent) {
+		send({ ...event, channel: "assistant", source: "agent", turnId: "turn-1", modelCallIndex: 0 });
+	}
+	function argumentsDelta(toolCallId: string, name: string, args: Record<string, unknown>) {
+		const partial = createAssistantMessage({ api: "openai-completions", provider: "test", model: "test" });
+		partial.content.push({ type: "toolCall", id: toolCallId, name, arguments: args });
+		assistant({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(args), partial });
+	}
+	function endEdit(toolCallId: string, isError: boolean) {
+		const diff = [
+			...Array.from({ length: 45 }, (_, index) => `+${index + 1} new`),
+			...Array.from({ length: 14 }, (_, index) => `-${index + 1} old`),
+		].join("\n");
+		send({
+			channel: "runtime", source: "tool", type: "tool.end", toolCallId, toolName: "edit", isError,
+			result: { content: [{ type: "text", text: isError ? "Edit rejected" : "Edited" }], ...(isError ? {} : { details: { diff } }) },
+			startedAt: 0, durationMs: 1, phases: [],
+		});
+	}
+
+	const { container } = render(
+		<Provider store={store}>
+			<SessionConversation sessionId="/history/session-1.jsonl" workspace={{ id: "/repo", cwd: "/repo", runtimeIds: ["runtime-1"] }} />
+		</Provider>,
+	);
+	send({ channel: "runtime", source: "runtime-core", type: "conversation.turn.started", turnId: "turn-1" });
+	argumentsDelta("stage", "progress", { label: "更新测试" });
+	argumentsDelta("edit-1", "edit", { path: "a.ts", edits: [{ oldText: "start", oldEndText: "end", newText: "one\ntwo" }] });
+	const badges = () => Array.from(container.querySelectorAll('[data-slot="tool-call-diff-stats"]'));
+	expect(badges()).toHaveLength(3);
+	for (const badge of badges()) {
+		expect(badge.textContent).toBe("≈+2");
+		expect(badge.getAttribute("aria-label")).toContain("estimatedDiffCounts");
+	}
+	const liveTotal = badges()[0];
+
+	argumentsDelta("edit-1", "edit", { path: "a.ts", edits: [{ oldText: "start", oldEndText: "end", newText: "one\ntwo\nthree" }] });
+	expect(badges().map((badge) => badge.getAttribute("aria-label"))).toEqual([
+		expect.stringContaining('+3'), expect.stringContaining('+3'), expect.stringContaining('+3'),
+	]);
+	endEdit("edit-1", false);
+	expect(badges().map((badge) => badge.getAttribute("aria-label"))).toEqual([
+		expect.stringContaining('+45 −14'), expect.stringContaining('+45 −14'), expect.stringContaining('+45 −14'),
+	]);
+
+	argumentsDelta("edit-2", "edit", { path: "a.ts", edits: [{ oldText: "start", oldEndText: "end", newText: "four\nfive" }] });
+	expect(badges()[0]?.textContent).toContain("+47");
+	endEdit("edit-2", true);
+	argumentsDelta("stage-2", "progress", { label: "写入说明" });
+	argumentsDelta("write-1", "write", { path: "readme.md", content: "line\n" });
+	send({
+		channel: "runtime", source: "tool", type: "tool.end", toolCallId: "write-1", toolName: "write", isError: false,
+		result: { details: { additions: 2, deletions: 0 } }, startedAt: 0, durationMs: 1, phases: [],
+	});
+	const partial = createAssistantMessage({ api: "openai-completions", provider: "test", model: "test" });
+	assistant({ type: "text_delta", contentIndex: 0, delta: "完成。", partial });
+	send({ channel: "runtime", source: "runtime-core", type: "conversation.turn.completed", turnId: "turn-1", stopReason: "stop" });
+
+	const total = screen.getByRole("button", { name: /assistantFoldTip.work.expand/ });
+	expect(total.querySelector('[data-slot="tool-call-diff-stats"]')).toBe(liveTotal);
+	expect(total.querySelector('[data-slot="tool-call-diff-stats"]')?.getAttribute("aria-label")).toContain("+47 −14");
+	const user = userEvent.setup();
+	await user.click(total);
+	const stageHeader = screen.getByRole("button", { name: /更新测试/ });
+	expect(stageHeader.textContent).toContain("+45−14");
+	const secondStage = screen.getByRole("button", { name: /写入说明/ });
+	expect(secondStage.querySelector('[data-slot="tool-call-diff-stats"]')?.textContent).toBe("+2");
+	for (const [header, count] of [[total, "+47"], [stageHeader, "+45"]] as const) {
+		const text = header.textContent ?? "";
+		expect(text.indexOf("processSummary.toolCount")).toBeLessThan(text.indexOf(count));
+		expect(text.indexOf(count)).toBeLessThan(text.indexOf("processSummary.errorCount"));
+	}
+	await user.click(stageHeader);
+	expect(stageHeader.getAttribute("aria-expanded")).toBe("true");
+	expect(screen.getByRole("img", { name: /toolCall.diffCounts.*\+45 −14/ })).toBeTruthy();
+	await user.click(stageHeader);
+	expect(stageHeader.getAttribute("aria-expanded")).toBe("false");
+	expect(stageHeader.textContent).toContain("+45−14");
 });
 
 describe("SessionConversation TurnChangesCard mounting", () => {

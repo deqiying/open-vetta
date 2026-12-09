@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Provider, createStore } from "jotai";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import type * as ThemeChat from "@vetta-org/theme-ui/chat";
@@ -23,6 +23,7 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
 			if (key === "messageList.processSummary.errorCount") return `${values?.count} 项异常`;
 			if (key === "messageList.processSummary.moreChip") return `+${values?.count}`;
+			if (key.endsWith(".diffCounts")) return `${key}: ${values?.counts}`;
 			return key;
 		},
 	}),
@@ -550,7 +551,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.queryByLabelText("含思考")).toBeNull();
 	});
 
-	it("工作组内成功完成的 write 与 edit 子行在文件名旁展示绿增红减行数，进行中或失败不展示", () => {
+	it("工作组标题显示累计行数，已完成的 write 与 edit 子行各自展示增删，非实时的未完成工具不展示", () => {
 		const store = createStore();
 		render(
 			<Provider store={store}>
@@ -583,8 +584,10 @@ describe("WorkSegmentRenderer live activity", () => {
 		);
 
 		expect(screen.getByText("+20").className).toContain("text-emerald-400");
-		expect(screen.getByText("+3").className).toContain("text-emerald-400");
-		expect(screen.getByText("−1").className).toContain("text-destructive");
+		const editDiff = screen.getByRole("img", { name: "toolCall.diffCounts: +3 −1" });
+		expect(within(editDiff).getByText("+3").className).toContain("text-emerald-400");
+		expect(within(editDiff).getByText("−1").className).toContain("text-destructive");
+		expect(screen.getByRole("img", { name: "messageList.processSummary.diffCounts: +23 −1" }).textContent).toBe("+23−1");
 		expect(screen.queryByText("+1")).toBeNull();
 	});
 

@@ -24,11 +24,13 @@ import { ReadImageView } from "./tool-views/ReadImageView";
 import { WriteContentView } from "./tool-views/WriteContentView";
 import { formatDurationPrecise, formatPhases, formatStartedAt } from "./tool-views/shared/format";
 import { getStringArg, parseMcpTool } from "./tool-views/shared/parse-tool";
+import { diffStatsViewProps, getToolCallDiffStats } from "./tool-views/shared/tool-diff-stats";
 import { ToolPathTooltip } from "./tool-views/shared/ToolPathTooltip";
 
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
 	exportMode?: boolean;
+	liveDiff?: boolean;
 	/** Work 模式传 true：工具名走 i18n 语义别名。 */
 	aliased?: boolean;
 }
@@ -387,8 +389,11 @@ function EmbeddedToolCallDetails({
 export function ToolCallBlockViewHost({
 	block,
 	exportMode = false,
+	liveDiff = false,
 	aliased = false,
 }: ToolCallBlockProps): JSX.Element {
+	const { t } = useTranslation("chat");
+	const diff = diffStatsViewProps(getToolCallDiffStats(block, liveDiff && !exportMode), t, "tool", !exportMode);
 	const projection = projectToolCallBlock(block, exportMode);
 	const label = useToolCallLabel(block, aliased);
 	const pluginSlot = useToolCallPluginSlot(block.toolName);
@@ -450,12 +455,7 @@ export function ToolCallBlockViewHost({
 							</ToolCall.Secondary>
 						)
 					) : null}
-					{projection.diffStats ? (
-						<ToolCall.DiffStats
-							additions={projection.diffStats.additions}
-							deletions={projection.diffStats.deletions}
-						/>
-					) : null}
+					{diff ? <ToolCall.DiffStats {...diff} /> : null}
 					{projection.isPending && projection.currentPhase ? (
 						<ToolCall.Phase>{projection.currentPhase}</ToolCall.Phase>
 					) : null}

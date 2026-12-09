@@ -18,9 +18,11 @@ import {
 } from "@vetta-org/theme-ui/chat/AssistantMessageView";
 import { Message } from "@vetta-org/theme-ui/chat/MessageView";
 import { MessageLayout } from "@vetta-org/theme-ui/chat/MessageLayoutView";
+import type { ToolCallDiffStatsProps } from "@vetta-org/theme-ui/chat/ToolCallBlockView";
 import { useAtomValue } from "jotai";
 import { createContext, type ReactNode, useCallback, useContext, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { diffStatsViewProps } from "../components/blocks/tool-views/shared/tool-diff-stats";
 import { MessageCardsHost } from "../components/MessageCardsHost";
 import { CopyButton, formatTime, RelativeTimeLabel } from "../components/message-list/MessageActions";
 import { SegmentRenderer } from "../components/message-list/MessageBlockSegments";
@@ -52,7 +54,15 @@ export interface AgentMessageInput {
 	readonly openTeamMember?: (memberId: string) => void;
 }
 
-type FoldState =
+interface FoldSummary {
+	readonly metrics: readonly AssistantMessageFoldMetric[];
+	readonly summaryParts: readonly string[];
+	readonly chips: readonly AssistantMessageFoldChip[];
+	readonly hasError: boolean;
+	readonly diff: ToolCallDiffStatsProps | undefined;
+}
+
+type FoldState = (
 	| {
 			readonly kind: "streaming";
 			readonly count: number;
@@ -63,11 +73,8 @@ type FoldState =
 			readonly kind: "complete";
 			readonly count: number;
 			readonly exportPanelId: string | undefined;
-			readonly metrics: readonly AssistantMessageFoldMetric[];
-			readonly summaryParts: readonly string[];
-			readonly chips: readonly AssistantMessageFoldChip[];
-			readonly hasError: boolean;
-	  };
+	  }
+) & FoldSummary;
 
 interface AgentMessageState {
 	readonly input: AgentMessageInput;
@@ -199,8 +206,18 @@ function useAgentMessageInputState(receivedInput: AgentMessageInput): AgentMessa
 				: null,
 		[model.processSummary, labels.summaryLabels, durationLabel],
 	);
+	const diff = diffStatsViewProps(model.processSummary?.diff, t, "process", !exportMode);
+	const showSummary = !model.isCurrentlyStreaming || diff !== undefined;
+	const foldSummary: FoldSummary = {
+		metrics: (showSummary && summaryView?.metrics) || [],
+		summaryParts: (showSummary && summaryView?.summaryParts) || [],
+		chips: (showSummary && summaryView?.chips) || [],
+		hasError: (showSummary && summaryView?.hasError) || false,
+		diff,
+	};
 	const fold: FoldState | null = model.isCurrentlyStreaming
 		? {
+				...foldSummary,
 				kind: "streaming",
 				count: message.blocks.length,
 				startedAt:
@@ -211,13 +228,10 @@ function useAgentMessageInputState(receivedInput: AgentMessageInput): AgentMessa
 			}
 		: model.foldData
 			? {
+					...foldSummary,
 					kind: "complete",
 					count: model.workFoldCount,
 					exportPanelId: exportFoldPanelId,
-					metrics: summaryView?.metrics ?? [],
-					summaryParts: summaryView?.summaryParts ?? [],
-					chips: summaryView?.chips ?? [],
-					hasError: summaryView?.hasError ?? false,
 				}
 			: null;
 	const showTokenUsage = !exportMode && Boolean(message.usages?.length);
@@ -351,36 +365,25 @@ function AgentMessageHeader() {
 /** The work summary bar: elapsed time while running, then a toggle for the process steps. */
 function AgentMessageFold() {
 	const { fold, expanded, toggleExpanded, labels } = useAgentMessagePart("AgentMessage.Fold");
-	if (fold?.kind === "streaming") {
-		return (
-			<AssistantMessagePrimitive.Fold
-				state="streaming"
-				count={fold.count}
-				expanded
-				startedAt={fold.startedAt}
-				waitingForFirstActivity={fold.waitingForFirstActivity}
-				onToggle={() => undefined}
-				labels={labels}
-			/>
-		);
-	}
-	if (fold?.kind === "complete") {
-		return (
-			<AssistantMessagePrimitive.Fold
-				state="complete"
-				count={fold.count}
-				expanded={expanded}
-				onToggle={toggleExpanded}
-				exportPanelId={fold.exportPanelId}
-				metrics={fold.metrics}
-				summaryParts={fold.summaryParts}
-				chips={fold.chips}
-				hasError={fold.hasError}
-				labels={labels}
-			/>
-		);
-	}
-	return null;
+	if (!fold) return null;
+	const streaming = fold.kind === "streaming";
+	return (
+		<AssistantMessagePrimitive.Fold
+			state={fold.kind}
+			count={fold.count}
+			expanded={streaming || expanded}
+			startedAt={streaming ? fold.startedAt : undefined}
+			waitingForFirstActivity={streaming && fold.waitingForFirstActivity}
+			onToggle={toggleExpanded}
+			exportPanelId={streaming ? undefined : fold.exportPanelId}
+			metrics={fold.metrics}
+			summaryParts={fold.summaryParts}
+			chips={fold.chips}
+			hasError={fold.hasError}
+			diff={fold.diff}
+			labels={labels}
+		/>
+	);
 }
 
 /** Thinking, tool calls and text of the reply, grouped into work segments. */
@@ -395,6 +398,7 @@ function AgentMessageContent() {
 		exportProcessSegments,
 		streamingTailIndex,
 		isCurrentlyStreaming,
+		liveToolDiff,
 		liveThinkingId,
 		foldData,
 	} = model;
@@ -503,6 +507,7 @@ function AgentMessageContent() {
 							isStreamingTail={index === streamingTailIndex}
 							isLiveActivity={isCurrentlyStreaming && index === segments.length - 1}
 							isStreamingMessage={isCurrentlyStreaming}
+						liveDiff={liveToolDiff}
 							isProcessSegment={isCurrentlyStreaming && index < streamingTailIndex}
 							liveThinkingId={liveThinkingId}
 							presentation={presentationFor(segment as BlockSegment)}
@@ -525,6 +530,7 @@ function AgentMessageContent() {
 						isStreamingTail={isTailSegment}
 						isLiveActivity={isCurrentlyStreaming && isLastSegment}
 						isStreamingMessage={isCurrentlyStreaming}
+						liveDiff={liveToolDiff}
 						isProcessSegment={!hasFoldedProcess && isCurrentlyStreaming && segmentIndex < streamingTailIndex}
 						liveThinkingId={liveThinkingId}
 						presentation={presentationFor(segment as BlockSegment)}

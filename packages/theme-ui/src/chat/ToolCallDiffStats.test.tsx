@@ -26,6 +26,30 @@ describe("ToolCallDiffStats", () => {
 		container.remove();
 	});
 
+	it("只在已挂载数字变化时滚动，并立即采用最新的可访问值", async () => {
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		const render = (additions: number, animate = true) =>
+			act(async () => root.render(createElement(ToolCallDiffStats, { additions, deletions: 0, animate, label: `+${additions}` })));
+		await render(42);
+		expect(container.querySelector("[data-direction]")).toBeNull();
+		await render(45);
+		const up = container.querySelector('[data-direction="up"]');
+		expect(up?.textContent).toBe("52");
+		expect(up?.querySelector('[aria-hidden="true"]')?.textContent).toBe("2");
+		await render(43);
+		expect(container.querySelector('[data-direction="up"]')).toBeNull();
+		expect(container.querySelector('[data-direction="down"]')?.textContent).toBe("35");
+		expect(container.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("+43");
+		await act(async () => {
+			container.querySelector('[data-direction="down"]')?.dispatchEvent(new Event("animationend", { bubbles: true }));
+		});
+		expect(container.textContent).toBe("+43");
+		await render(44, false);
+		expect(container.textContent).toBe("+44");
+		await act(async () => root.unmount());
+	});
+
 	it("仅新增或仅删除时只展示非零项，均为 0 时不渲染", async () => {
 		const container = document.createElement("div");
 		document.body.append(container);

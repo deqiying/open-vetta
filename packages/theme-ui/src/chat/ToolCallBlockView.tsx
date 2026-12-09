@@ -16,6 +16,10 @@ import {
 	type ProcessRowSlot,
 	processRowSlotClassName,
 } from "./process-typography";
+import { ToolCallDiffStats } from "./ToolCallDiffStats";
+
+export type { ToolCallDiffStatsProps } from "./ToolCallDiffStats";
+export { ToolCallDiffStats };
 
 const ROW_BUTTON =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
@@ -183,29 +187,6 @@ export const ToolCallBadge = createTextPrimitive(
 	"ToolCall.Badge",
 	`ml-auto shrink-0 tabular-nums ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
 );
-
-export interface ToolCallDiffStatsProps {
-	readonly additions: number;
-	readonly deletions: number;
-	readonly className?: string;
-}
-
-export function ToolCallDiffStats({
-	additions,
-	deletions,
-	className,
-}: ToolCallDiffStatsProps): JSX.Element | null {
-	if (additions <= 0 && deletions <= 0) return null;
-	return (
-		<span
-			data-slot="tool-call-diff-stats"
-			className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums${className ? ` ${className}` : ""}`}
-		>
-			{additions > 0 ? <span className="text-emerald-400">+{additions}</span> : null}
-			{deletions > 0 ? <span className="text-destructive">−{deletions}</span> : null}
-		</span>
-	);
-}
 
 export function ToolCallChevron(): JSX.Element | null {
 	const { canExpand, expanded } = useToolCallContext("ToolCall.Chevron");
