@@ -171,22 +171,58 @@ describe("edit tool block mode", () => {
 
 		expect(failure).toContain("matches 2 different places");
 		expect(failure).toContain("lines 3, 6");
-		expect(failure).toContain("Add a neighbouring line");
+		expect(failure).toContain("Add distinctive lines from the intended candidate to oldText");
 		expect(readFileSync(file, "utf-8").split("\n")[2]).toBe("</div>");
 	});
 
-	test("adding the neighbouring line makes the same edit unique", async () => {
-		file = join(dir, "sample.tsx");
-		writeFileSync(file, ["<div>", "  <span>a</span>", "</div>", "<div>", "  <span>b</span>", "</div>"].join("\n"));
+	test("shows distinguishing context and lets the caller retry an atomic batch", async () => {
+		const commandRun = ["const COMMAND_RUN = run(", "  input,", "  args,", "  options,", ");"];
+		const providerRun = ["const CLI_PROVIDER_RUN = run(", ...commandRun.slice(1)];
+		const initial = ["const enabled = false;", ...commandRun, "", ...providerRun].join("\n");
+		writeFileSync(file, initial);
+
+		const enable = { oldText: "const enabled = false;", newText: "const enabled = true;" };
+		const failure = await failureOf({
+			path: file,
+			edits: [enable, { oldText: "options,", newText: "  commandOptions," }],
+		});
+		expect(failure).toContain("2:const COMMAND_RUN = run(");
+		expect(failure).toContain("8:const CLI_PROVIDER_RUN = run(");
+		expect(readFileSync(file, "utf-8")).toBe(initial);
 
 		await tool().execute("t", {
 			path: file,
-			edits: [{ oldText: "<span>b</span>\n</div>", newText: "  <span>B</span>\n</div>" }],
+			edits: [
+				enable,
+				{
+					oldText: commandRun.slice(0, 4).join("\n"),
+					newText: [...commandRun.slice(0, 3), "  commandOptions,"].join("\n"),
+				},
+			],
 		});
+		expect(readFileSync(file, "utf-8")).toBe(
+			initial.replace("enabled = false", "enabled = true").replace("  options,", "  commandOptions,"),
+		);
+	});
 
-		const written = readFileSync(file, "utf-8").split("\n");
-		expect(written[4]).toBe("  <span>B</span>");
-		expect(written[5]).toBe("</div>");
+	test("suggests reading wider without choosing between identical nearby contexts", async () => {
+		const copies = ["const first = [", "const second = ["].map((start) =>
+			[
+				start,
+				...Array.from({ length: 9 }, () => "  0,"),
+				"  target,",
+				...Array.from({ length: 9 }, () => "  0,"),
+				"];",
+			].join("\n"),
+		);
+		const source = copies.join("\n\n");
+		writeFileSync(file, source);
+
+		const failure = await failureOf({ path: file, edits: [{ oldText: "  target,", newText: "  replacement," }] });
+		expect(failure).toContain("matches 2 different places");
+		expect(failure).toContain("read a wider region");
+		expect(failure).not.toContain("const first = [");
+		expect(readFileSync(file, "utf-8")).toBe(source);
 	});
 
 	test("strips line numbers the model copied out of read output", async () => {
@@ -289,21 +325,55 @@ describe("edit tool structural regression guard", () => {
 		}
 	};
 
-	test("rejects a replacement that drops a JSX closing tag", async () => {
+	test("allows editing a self-closing JSX input and then joining it to its parent line", async () => {
 		const file = join(dir, "sample.tsx");
-		const source = ["export const Card = () => (", "  <section>ok</section>", "  <aside>", "  </aside>", ");"].join(
+		const source = [
+			"export const Field = (",
+			"  <label>",
+			"    <input onChange={setValue} />",
+			"  </label>",
+			");",
+		].join("\n");
+		writeFileSync(file, source);
+		const input = "<input onChange={(event) => setValue(event.target.value)} />";
+		await run({ path: file, edits: [{ oldText: "<input onChange={setValue} />", newText: `    ${input}` }] });
+		await run({ path: file, oldText: `  <label>\n    ${input}\n  </label>`, newText: `  <label>${input}</label>` });
+		expect(readFileSync(file, "utf-8")).toBe(`export const Field = (\n  <label>${input}</label>\n);`);
+	});
+
+	test("rejects a dropped JSX closer before writing and identifies its diagnostic", async () => {
+		const file = join(dir, "sample.tsx");
+		const source = ["export const Card = () => (", "  <aside>", "    <section>ok</section>", "  </aside>", ");"].join(
 			"\n",
 		);
 		writeFileSync(file, source);
 
 		const failure = await failureOf({
 			path: file,
-			edits: [{ oldText: "  <aside>", oldEndText: "  </aside>", newText: "  <aside>" }],
+			edits: [{ oldText: "<aside>", oldEndText: "</aside>", newText: "  <aside>\n    <section>ok</section>" }],
 		});
 
 		expect(failure).toContain("structurally broken");
-		expect(failure).toContain("<aside>");
+		expect(failure).toContain("line 2, column");
+		expect(failure).toContain("edits[0]");
+		expect(failure).toContain("2:  <aside>");
+		expect(failure).not.toContain("`write`");
 		expect(readFileSync(file, "utf-8")).toBe(source);
+	});
+
+	test("allows an existing JSX error to shift and reports a new occurrence at its own location", async () => {
+		const file = join(dir, "sample.jsx");
+		const source = ["const broken = ;", "const good = 1;", "const field = <label />;"].join("\n");
+		writeFileSync(file, source);
+
+		await run({ path: file, oldText: "const broken = ;", newText: "// existing error\nconst broken = ;" });
+		const shifted = readFileSync(file, "utf-8");
+		expect(shifted).toBe(`// existing error\n${source}`);
+		const failure = await failureOf({ path: file, oldText: "const good = 1;", newText: "const good = ;" });
+		expect(failure).toContain("Expression expected");
+		expect(failure).toContain("line 3, column 14");
+		expect(failure).toContain("3:const good = ;");
+		expect(readFileSync(file, "utf-8")).toBe(shifted);
 	});
 
 	test("rejects a replacement that drops a brace", async () => {

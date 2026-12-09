@@ -1,14 +1,4 @@
-/**
- * Whole-file structural regression detection.
- *
- * The rule is comparative, never absolute: reject only when the edit leaves the file *more* broken
- * than it found it. A file that already has unbalanced braces somewhere can still be edited; an edit
- * that makes the imbalance worse is refused before it is written.
- *
- * This is a lexer-level check (comment/string/regex aware, JSX tag names matched), not a parser.
- * A real parser would need a per-language dependency; see
- * docs/adr/0157-edit-content-anchored-locating.md for why that was left out.
- */
+import { diffChars, diffLines } from "diff";
 
 const CODE_EXTENSIONS = new Set([
 	"c",
@@ -23,7 +13,6 @@ const CODE_EXTENSIONS = new Set([
 	"js",
 	"json",
 	"jsonc",
-	"jsx",
 	"kt",
 	"kts",
 	"mjs",
@@ -32,227 +21,156 @@ const CODE_EXTENSIONS = new Set([
 	"rs",
 	"swift",
 	"ts",
-	"tsx",
 ]);
 
-const JSX_EXTENSIONS = new Set(["jsx", "tsx"]);
-
-/** Whether this file type has structure worth checking. Prose is skipped on purpose: unbalanced
- * braces in a document are normal, and a "regression" there would be a false rejection. */
-export function isStructuredSource(path: string): boolean {
-	const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-	return CODE_EXTENSIONS.has(extension);
-}
-
-export function hasJsx(path: string): boolean {
-	const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-	return JSX_EXTENSIONS.has(extension);
-}
-
-export type StructureKind = "brace" | "bracket" | "paren" | "jsx";
-
-export interface StructureIssue {
-	readonly kind: StructureKind;
-	readonly line: number;
+interface StructureIssue {
+	readonly offset: number;
 	readonly message: string;
+	readonly key: string;
 }
 
-export interface StructureSnapshot {
-	/** Openers left without a closer. */
-	readonly unclosed: Readonly<Record<StructureKind, number>>;
-	/** Closers that closed nothing. Both directions are breakage, so both are compared. */
-	readonly stray: Readonly<Record<StructureKind, number>>;
-	readonly issues: readonly StructureIssue[];
+interface StructureRegression {
+	readonly method: "syntax" | "balance";
+	readonly issue: StructureIssue;
 }
 
-/** Replace comments, strings and regex literals with spaces, preserving every offset and newline so
- * a position in the mask maps to the same position in the source. */
-function maskNonCode(text: string): string {
+/** Only use position mapping on files with existing diagnostics. Bound the character diff for large
+ * rewrites; unchanged lines can still be aligned without a character-by-character comparison. */
+function findNewIssue(
+	before: string,
+	after: string,
+	previousIssues: readonly StructureIssue[],
+	candidateIssues: readonly StructureIssue[],
+): StructureIssue | undefined {
+	if (candidateIssues.length === 0) return undefined;
+	if (previousIssues.length === 0) return candidateIssues[0];
+
+	const previous = new Set(previousIssues.map((issue) => `${issue.offset}:${issue.key}`));
+	const changes = diffChars(before, after, { maxEditLength: 1024 }) ?? diffLines(before, after);
+	let previousOffset = 0;
+	let candidateOffset = 0;
+	let diagnosticIndex = 0;
+	for (const change of changes) {
+		const length = change.value.length;
+		if (!change.removed) {
+			while (diagnosticIndex < candidateIssues.length) {
+				const issue = candidateIssues[diagnosticIndex];
+				if (issue.offset >= candidateOffset + length) break;
+				const mappedOffset = previousOffset + issue.offset - candidateOffset;
+				if (change.added || !previous.has(`${mappedOffset}:${issue.key}`)) return issue;
+				diagnosticIndex++;
+			}
+			candidateOffset += length;
+		}
+		if (!change.added) previousOffset += length;
+	}
+
+	// An existing diagnostic at EOF can move even if the last line is edited.
+	return candidateIssues.slice(diagnosticIndex).find((issue) => !previous.has(`${before.length}:${issue.key}`));
+}
+
+async function detectJsxRegression(
+	before: string,
+	after: string,
+	extension: "jsx" | "tsx",
+): Promise<StructureRegression | undefined> {
+	const ts = (await import("typescript")).default;
+	const name = `/edit.${extension}`;
+	const options = { allowJs: true, jsx: ts.JsxEmit.Preserve, noLib: true, noResolve: true, types: [] };
+	const diagnose = (text: string): StructureIssue[] => {
+		const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);
+		// The edit guard parses a single file; it must not read the user's project or resolve imports.
+		const program = ts.createProgram([name], options, {
+			getSourceFile: (fileName) => (fileName === name ? source : undefined),
+			fileExists: (fileName) => fileName === name,
+			readFile: (fileName) => (fileName === name ? text : undefined),
+			getCurrentDirectory: () => "/",
+			getCanonicalFileName: (fileName) => fileName,
+			getDefaultLibFileName: () => "",
+			getNewLine: () => "\n",
+			useCaseSensitiveFileNames: () => true,
+			writeFile: () => {
+				throw new Error("The edit syntax check must not emit files");
+			},
+		});
+		return program
+			.getSyntacticDiagnostics(source)
+			.map((diagnostic) => {
+				const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+				return { offset: diagnostic.start ?? text.length, key: `TS${diagnostic.code}:${message}`, message };
+			})
+			.sort((left, right) => left.offset - right.offset);
+	};
+
+	const candidateIssues = diagnose(after);
+	if (candidateIssues.length === 0) return undefined;
+	const issue = findNewIssue(before, after, diagnose(before), candidateIssues);
+	return issue && { method: "syntax", issue };
+}
+
+const OPENERS = { "}": "{", "]": "[", ")": "(" } as const;
+type Opener = (typeof OPENERS)[keyof typeof OPENERS];
+
+interface DelimiterIssue extends StructureIssue {
+	readonly opener: Opener;
+	readonly unclosed: boolean;
+}
+
+/** Other source formats retain the comparative delimiter check, not language-specific parsing. */
+function analyzeDelimiters(text: string): DelimiterIssue[] {
 	const masked = text.replace(
 		/(?:\/(?![*/])(?:\\.|[^/\\\n])+\/[dgimsuvy]*)|(?:\/\*[\s\S]*?\*\/|\/\/[^\n]*)|(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/g,
 		(match) => match.replace(/[^\n]/g, " "),
 	);
-	return masked;
-}
-
-function lineStarts(text: string): number[] {
-	const starts = [0];
-	for (let index = 0; index < text.length; index++) {
-		if (text[index] === "\n") starts.push(index + 1);
-	}
-	return starts;
-}
-
-function lineAt(starts: readonly number[], index: number): number {
-	let low = 0;
-	let high = starts.length - 1;
-	while (low < high) {
-		const mid = (low + high + 1) >> 1;
-		if (starts[mid] <= index) low = mid;
-		else high = mid - 1;
-	}
-	return low + 1;
-}
-
-const CLOSER_OF: Record<string, StructureKind> = { "}": "brace", "]": "bracket", ")": "paren" };
-const OPENER_OF: Record<string, StructureKind> = { "{": "brace", "[": "bracket", "(": "paren" };
-const OPENER_TEXT: Record<StructureKind, string> = { brace: "{", bracket: "[", paren: "(", jsx: "<" };
-
-interface OpenEntry {
-	readonly kind: StructureKind;
-	readonly line: number;
-	readonly name?: string;
-}
-
-/** A `<` begins JSX only when it is not a generic argument list. `Foo<Bar>` and `useState<T>` are
- * preceded by an identifier, while `return <div>` is preceded by a keyword. */
-function startsJsx(masked: string, index: number): boolean {
-	let cursor = index - 1;
-	while (cursor >= 0 && /\s/.test(masked[cursor])) cursor--;
-	if (cursor < 0) return true;
-	const previous = masked[cursor];
-	if (!/[A-Za-z0-9_$]/.test(previous)) return true;
-	let wordStart = cursor;
-	while (wordStart >= 0 && /[A-Za-z0-9_$]/.test(masked[wordStart])) wordStart--;
-	const word = masked.slice(wordStart + 1, cursor + 1);
-	return /^(?:return|yield|await|case|default|else|do|in|of)$/.test(word);
-}
-
-function analyzeJsx(
-	masked: string,
-	starts: readonly number[],
-	issues: StructureIssue[],
-	unclosed: Record<StructureKind, number>,
-	stray: Record<StructureKind, number>,
-): void {
-	const stack: string[] = [];
-	const tagPattern = /<(\/)?([A-Za-z][\w.:-]*)(?:\s[^<>]*?)?(\/?)>|<>|<\/>/g;
-	for (const match of masked.matchAll(tagPattern)) {
-		const [full, closing, name, selfClosing] = match;
-		const index = match.index ?? 0;
-		if (full === "<>" || full === "</>") {
-			if (full === "</>") {
-				if (stack.length === 0) {
-					stray.jsx += 1;
-					issues.push({ kind: "jsx", line: lineAt(starts, index), message: "`</>` closes nothing" });
-				} else {
-					stack.pop();
-				}
-			} else {
-				stack.push("<>");
-			}
-			continue;
-		}
-		// Only openers can be confused with a generic argument list; a closer is always JSX.
-		if (selfClosing) continue;
-		if (closing) {
-			const open = stack.pop();
-			if (open !== name) {
-				stray.jsx += 1;
+	const open: { opener: Opener; offset: number }[] = [];
+	const issues: DelimiterIssue[] = [];
+	for (let offset = 0; offset < masked.length; offset++) {
+		const character = masked[offset];
+		if (character === "{" || character === "[" || character === "(") {
+			open.push({ opener: character, offset });
+		} else if (character === "}" || character === "]" || character === ")") {
+			const opener = OPENERS[character];
+			let match = open.length - 1;
+			while (match >= 0 && open[match].opener !== opener) match--;
+			if (match === -1) {
 				issues.push({
-					kind: "jsx",
-					line: lineAt(starts, index),
-					message: `\`</${name}>\` closes \`<${open ?? "nothing"}>\``,
+					opener,
+					offset,
+					unclosed: false,
+					key: character,
+					message: `\`${character}\` closes nothing`,
 				});
-				// Re-open nothing: the stack is already popped, so the file keeps being analysed
-				// from a best-effort position rather than cascading one mismatch into many.
-			}
-			continue;
-		}
-		if (!startsJsx(masked, index)) continue;
-		stack.push(name);
-	}
-	if (stack.length > 0) {
-		unclosed.jsx += stack.length;
-		issues.push({
-			kind: "jsx",
-			line: 0,
-			message: `\`<${stack.at(-1)}>\` is never closed`,
-		});
-	}
-}
-
-/**
- * Snapshot the file's delimiter balance. Unclosed counts are what the regression rule compares;
- * `issues` only describes the first few problems for the model-facing error.
- */
-export function analyzeStructure(text: string, options: { jsx: boolean }): StructureSnapshot {
-	const masked = maskNonCode(text);
-	const starts = lineStarts(text);
-	const open: OpenEntry[] = [];
-	const unclosed: Record<StructureKind, number> = { brace: 0, bracket: 0, paren: 0, jsx: 0 };
-	const stray: Record<StructureKind, number> = { brace: 0, bracket: 0, paren: 0, jsx: 0 };
-	const issues: StructureIssue[] = [];
-
-	for (let index = 0; index < masked.length; index++) {
-		const character = masked[index];
-		const openerKind = OPENER_OF[character];
-		if (openerKind !== undefined) {
-			open.push({ kind: openerKind, line: lineAt(starts, index) });
-			continue;
-		}
-		const closerKind = CLOSER_OF[character];
-		if (closerKind === undefined) continue;
-		// Find the nearest opener of the same kind; anything opened after it is unclosed.
-		let matchIndex = -1;
-		for (let cursor = open.length - 1; cursor >= 0; cursor--) {
-			if (open[cursor].kind === closerKind) {
-				matchIndex = cursor;
-				break;
+			} else {
+				open.length = match;
 			}
 		}
-		if (matchIndex === -1) {
-			stray[closerKind] += 1;
-			issues.push({
-				kind: closerKind,
-				line: lineAt(starts, index),
-				message: `\`${character}\` closes nothing`,
-			});
-			continue;
-		}
-		open.length = matchIndex;
 	}
-
-	for (const entry of open) unclosed[entry.kind] += 1;
-	if (open.length > 0) {
-		// Describe the innermost unclosed delimiter: that is the one an author most likely broke.
-		const last = open.at(-1);
-		if (last) {
-			issues.push({
-				kind: last.kind,
-				line: last.line,
-				message: `\`${OPENER_TEXT[last.kind]}\` opened at line ${last.line} is never closed`,
-			});
-		}
+	for (const { opener, offset } of open) {
+		issues.push({ opener, offset, unclosed: true, key: opener, message: `\`${opener}\` is never closed` });
 	}
-
-	if (options.jsx) {
-		analyzeJsx(masked, starts, issues, unclosed, stray);
-	}
-
-	return { unclosed, stray, issues };
+	return issues.sort((left, right) => left.offset - right.offset);
 }
 
-/**
- * The edit's structural effect, or `undefined` when it does not make things worse.
- * Only the first issue is returned; the caller turns it into a model-facing message.
- */
-export function detectStructuralRegression(
+export async function detectStructuralRegression(
 	before: string,
 	after: string,
-	options: { jsx: boolean },
-): { issue: StructureIssue; kind: StructureKind } | undefined {
-	const beforeSnapshot = analyzeStructure(before, options);
-	const afterSnapshot = analyzeStructure(after, options);
-	for (const kind of ["jsx", "brace", "bracket", "paren"] as const) {
-		const worse =
-			afterSnapshot.unclosed[kind] > beforeSnapshot.unclosed[kind] ||
-			afterSnapshot.stray[kind] > beforeSnapshot.stray[kind];
-		if (!worse) continue;
-		const issue =
-			afterSnapshot.issues.find((candidate) => candidate.kind === kind) ??
-			({ kind, line: 0, message: `one more unclosed \`${OPENER_TEXT[kind]}\`` } as StructureIssue);
-		return { issue, kind };
+	path: string,
+): Promise<StructureRegression | undefined> {
+	const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+	if (extension === "jsx" || extension === "tsx") return detectJsxRegression(before, after, extension);
+	if (!CODE_EXTENSIONS.has(extension)) return undefined;
+
+	const previous = analyzeDelimiters(before);
+	const candidate = analyzeDelimiters(after);
+	for (const opener of ["{", "[", "("] as const) {
+		for (const unclosed of [true, false]) {
+			const matching = (issue: DelimiterIssue) => issue.opener === opener && issue.unclosed === unclosed;
+			const previousIssues = previous.filter(matching);
+			const candidateIssues = candidate.filter(matching);
+			if (candidateIssues.length <= previousIssues.length) continue;
+			const issue = findNewIssue(before, after, previousIssues, candidateIssues);
+			if (issue) return { method: "balance", issue };
+		}
 	}
 	return undefined;
 }
