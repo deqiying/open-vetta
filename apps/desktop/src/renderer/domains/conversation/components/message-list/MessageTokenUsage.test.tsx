@@ -22,6 +22,8 @@ const labels: Record<string, string> = {
 	"messageList.tokenUsage.session": "会话总计",
 	"messageList.tokenUsage.message": "当前消息",
 	"messageList.tokenUsage.total": "总计",
+	"messageList.tokenUsage.cost": "估算花费",
+	"messageList.tokenUsage.costHint": "按模型单价估算，未计价模型不计入",
 	"messageList.tokenUsage.prompt": "Prompt Token",
 	"messageList.tokenUsage.uncachedInput": "输入",
 	"messageList.tokenUsage.output": "输出",
@@ -218,6 +220,47 @@ describe("MessageTokenUsage", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
+	it("shows estimated cost and breakdown for the selected scope", async () => {
+		const user = userEvent.setup();
+		const earlier = pricedUsage({ input: 0.01, output: 0.02, cacheRead: 0.003, cacheWrite: 0 });
+		const current = pricedUsage({ input: 0.001, output: 0.0025, cacheRead: 0, cacheWrite: 0.0005 });
+		render(<MessageTokenUsage usages={[current]} sessionUsages={[earlier, current]} />);
+
+		await user.click(screen.getByRole("button", { name: "查看 Token 用量" }));
+		const panel = await screen.findByRole("dialog");
+		expect(within(panel).getByText("估算花费 $0.0370")).toBeTruthy();
+		expect(within(panel).getByText("$0.0110")).toBeTruthy();
+		expect(within(panel).getByText("$0.0030")).toBeTruthy();
+		expect(within(panel).getByText("$0.0005")).toBeTruthy();
+		expect(within(panel).getByText("$0.0225")).toBeTruthy();
+
+		await user.click(within(panel).getByRole("button", { name: "当前消息" }));
+		expect(within(panel).getByText("估算花费 $0.0040")).toBeTruthy();
+		expect(within(panel).getByText("$0.0010")).toBeTruthy();
+		expect(within(panel).getByText("$0.0025")).toBeTruthy();
+		expect(within(panel).queryByText("$0.0030")).toBeNull();
+	});
+
+	it("shows no amount when no call has a price", async () => {
+		const user = userEvent.setup();
+		render(<MessageTokenUsage usages={[usage({ input: 40, output: 10 })]} />);
+
+		await user.click(screen.getByRole("button", { name: "查看 Token 用量" }));
+		const panel = await screen.findByRole("dialog");
+		expect(within(panel).queryByText(/估算花费/)).toBeNull();
+		expect(within(panel).queryByText(/\$/)).toBeNull();
+	});
+
+	it("tolerates old persisted usages without a cost field", async () => {
+		const user = userEvent.setup();
+		const legacy = { ...usage({ input: 40, output: 10 }), cost: undefined } as unknown as Usage;
+		render(<MessageTokenUsage usages={[legacy]} />);
+
+		await user.click(screen.getByRole("button", { name: "查看 Token 用量" }));
+		const panel = await screen.findByRole("dialog");
+		expect(within(panel).queryByText(/估算花费/)).toBeNull();
+	});
+
 	it("renders nothing when a historical message has no usage", () => {
 		const { container } = render(<MessageTokenUsage usages={[]} />);
 		expect(container.childElementCount).toBe(0);
@@ -238,6 +281,13 @@ function usage(overrides: Partial<Usage>): Usage {
 		cacheUsageReporting: overrides.cacheUsageReporting,
 		promptCache: overrides.promptCache,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+}
+
+function pricedUsage(cost: Omit<Usage["cost"], "total">): Usage {
+	return {
+		...usage({ input: 100, output: 50, cacheRead: 100, cacheWrite: 10 }),
+		cost: { ...cost, total: cost.input + cost.output + cost.cacheRead + cost.cacheWrite },
 	};
 }
 

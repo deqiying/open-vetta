@@ -111,7 +111,9 @@ describe("UpdateCheckerAction", () => {
 				</I18nextProvider>
 			</Provider>,
 		);
-		expect(screen.getByText(/same channel you installed it from/).textContent).toContain("1.0.0");
+		expect(screen.getByRole("button", { name: /same channel you installed it from/ }).getAttribute("aria-label")).toContain(
+			"1.0.0",
+		);
 		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
 		expect(screen.queryByRole("button", { name: settings.updaterViewReleases })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: settings.updaterViewCurrent }));
@@ -127,7 +129,7 @@ describe("UpdateCheckerAction", () => {
 		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
 		resolveInitialState?.({ currentVersion: "1.0.0", phase: "idle", manualUpdate: true, releasePageUrl });
 		const releases = await screen.findByRole("button", { name: settings.updaterViewReleases });
-		expect(screen.getByText(/manually/).textContent).toContain("1.0.0");
+		expect(screen.getByRole("button", { name: /manually/ }).getAttribute("aria-label")).toContain("1.0.0");
 		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
 
 		await user.click(releases);

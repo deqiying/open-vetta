@@ -33,9 +33,9 @@ export function ModelsProvidersSectionView({
 }: ModelsProvidersSectionViewProps): JSX.Element {
 	return (
 		<div className="mb-6 py-1.5" data-setting-section-highlight-target={section.id}>
-			<div className="mb-3 flex items-center justify-between gap-3 px-1">
+			<div className="mb-3 flex items-center justify-between gap-3 px-4">
 				<div className="flex items-center gap-2">
-					<h2 id={section.id} className="text-[15px] font-semibold text-foreground">
+					<h2 id={section.id} className="text-[13px] font-medium text-foreground">
 						{labels.localProviders}
 					</h2>
 					{typeof count === "number" && count > 0 && (

@@ -6,6 +6,8 @@ import {
 	turnReviewSelectionAtom,
 } from "@shared/store/atoms";
 import { showToast } from "@shared/store/toast-atoms";
+import { FilePreview } from "@vetta-org/theme-ui/file-preview/host-file-preview";
+import { SegmentedControl } from "@vetta-org/theme-ui/shared";
 import type { TurnFileChangeItem } from "@vetta/runtime-core";
 import { useAtom, useSetAtom } from "jotai";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +50,65 @@ function toCommentRange(range: SelectedLineRange): CommentRange {
 function basename(path: string): string {
 	const index = path.lastIndexOf("/");
 	return index < 0 ? path : path.slice(index + 1);
+}
+
+function decodeBase64Bytes(encoded: string): Uint8Array {
+	const binary = atob(encoded);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i += 1) {
+		bytes[i] = binary.charCodeAt(i);
+	}
+	return bytes;
+}
+
+type BinaryPreviewSide = "after" | "before";
+
+function TurnBinaryPreview({
+	name,
+	beforeBase64,
+	afterBase64,
+}: {
+	readonly name: string;
+	readonly beforeBase64?: string;
+	readonly afterBase64?: string;
+}): JSX.Element {
+	const { t } = useTranslation("chat");
+	const sides = useMemo<readonly BinaryPreviewSide[]>(
+		() =>
+			(["after", "before"] as const).filter((side) =>
+				side === "after" ? afterBase64 !== undefined : beforeBase64 !== undefined,
+			),
+		[afterBase64, beforeBase64],
+	);
+	const [picked, setPicked] = useState<BinaryPreviewSide>("after");
+	const side = sides.includes(picked) ? picked : (sides[0] ?? "after");
+	const data = useMemo(() => {
+		const raw = side === "after" ? afterBase64 : beforeBase64;
+		return raw !== undefined ? decodeBase64Bytes(raw) : null;
+	}, [afterBase64, beforeBase64, side]);
+	const items = useMemo(
+		() =>
+			sides.map((key) => ({
+				key,
+				label: t(key === "after" ? "turnReview.panel.binaryAfter" : "turnReview.panel.binaryBefore"),
+			})),
+		[sides, t],
+	);
+
+	if (!data) {
+		return <div className="px-3 py-2 text-[12px] text-muted-foreground">{t("turnReview.panel.binaryDiff")}</div>;
+	}
+
+	return (
+		<div className="flex h-full min-h-[360px] flex-col">
+			{sides.length > 1 && (
+				<div className="flex shrink-0 px-2.5 pt-2 pb-1.5">
+					<SegmentedControl items={items} value={side} onChange={setPicked} />
+				</div>
+			)}
+			<FilePreview key={side} name={name} data={data} className="min-h-0 flex-1" />
+		</div>
+	);
 }
 
 function CommentCard({
@@ -268,29 +329,31 @@ function ReviewDiffPane({
 					</Button>
 				)}
 
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					onClick={() => {
-						const next = diffStyle === "unified" ? "split" : "unified";
-						setDiffStyle(next);
-						try {
-							localStorage.setItem(DIFF_STYLE_STORAGE_KEY, next);
-						} catch {}
-					}}
-					title={t(diffStyle === "unified" ? "turnReview.panel.switchToSplit" : "turnReview.panel.switchToUnified")}
-					aria-label={t(diffStyle === "unified" ? "turnReview.panel.switchToSplit" : "turnReview.panel.switchToUnified")}
-				>
-					<span
-						className={
-							diffStyle === "unified"
-								? "icon-[solar--sidebar-minimalistic-linear] h-3.5 w-3.5"
-								: "icon-[solar--document-text-linear] h-3.5 w-3.5"
-						}
-						aria-hidden
-					/>
-				</Button>
+				{!file.binary && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						onClick={() => {
+							const next = diffStyle === "unified" ? "split" : "unified";
+							setDiffStyle(next);
+							try {
+								localStorage.setItem(DIFF_STYLE_STORAGE_KEY, next);
+							} catch {}
+						}}
+						title={t(diffStyle === "unified" ? "turnReview.panel.switchToSplit" : "turnReview.panel.switchToUnified")}
+						aria-label={t(diffStyle === "unified" ? "turnReview.panel.switchToSplit" : "turnReview.panel.switchToUnified")}
+					>
+						<span
+							className={
+								diffStyle === "unified"
+									? "icon-[solar--sidebar-minimalistic-linear] h-3.5 w-3.5"
+									: "icon-[solar--document-text-linear] h-3.5 w-3.5"
+							}
+							aria-hidden
+						/>
+					</Button>
+				)}
 			</div>
 
 			{reverted ? (
@@ -310,7 +373,11 @@ function ReviewDiffPane({
 					<div className="px-3 py-2 text-[12px] text-muted-foreground">{t("turnReview.panel.loadingDiff")}</div>
 				)}
 				{!error && result?.status === "binary" && (
-					<div className="px-3 py-2 text-[12px] text-muted-foreground">{t("turnReview.panel.binaryDiff")}</div>
+					<TurnBinaryPreview
+						name={basename(file.path)}
+						beforeBase64={result.beforeBase64}
+						afterBase64={result.afterBase64}
+					/>
 				)}
 				{!error && result?.status === "oversized" && (
 					<div className="px-3 py-2 text-[12px] text-muted-foreground">{t("turnReview.panel.oversizedDiff")}</div>

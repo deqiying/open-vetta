@@ -50,6 +50,10 @@ export class AuthStorage implements CodingAgentAuthRuntime {
 		this.runtimeOverrides.delete(provider);
 	}
 
+	getRuntimeApiKey(provider: string): string | undefined {
+		return this.runtimeOverrides.get(provider);
+	}
+
 	hasRuntimeApiKey(provider: string): boolean {
 		return this.runtimeOverrides.has(provider);
 	}

@@ -436,6 +436,28 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			tests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
 		},
 	],
+	// plugin-sdk/src/command.ts 是纯类型合同，其运行时行为由桌面端命令执行器合同测试覆盖。
+	[
+		"packages/plugins/plugin-sdk/src/command.ts",
+		desktopTests("src/main/plugins/command-runner.test.ts", "src/main/plugins/remote-command-runner.test.ts"),
+	],
+	// Git 插件提交正文改用宿主 Markdown 渲染器，旧 CommitMessage.tsx 已删除。
+	[
+		"packages/plugins/presets/git/src/components/graph/CommitMessage.tsx",
+		{
+			workspaceKey: "presets/git",
+			tests: ["test/commitDetail.test.tsx"],
+		},
+	],
+	// 设置侧栏分组/彩色图标与外观主题颜色合同由桌面端组件测试以公开入口覆盖。
+	[
+		"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+		desktopTests("src/renderer/domains/settings/components/SettingsSidebar.test.tsx"),
+	],
+	[
+		"packages/theme-sdk/src/appearance/types.ts",
+		desktopTests("src/renderer/domains/settings/components/AppearanceSettingsView.test.tsx"),
+	],
 	// `updater.e2e.ts` 由 packaged Electron WDIO 流水线执行，不在 Desktop Vitest 依赖图内；
 	// 在 `quality` 门禁下映射到其依赖的设置弹窗、关于页与更新检查器组件测试。
 	[
@@ -653,6 +675,20 @@ function qualityTestsForFiles(files, pathExists) {
 	return [...new Set(tests)].sort();
 }
 
+function workspaceDeclaredDependencies(workspace) {
+	try {
+		const pkg = JSON.parse(readFileSync(join(repoRoot, workspace.dir, "package.json"), "utf8"));
+		return new Set([
+			...Object.keys(pkg.dependencies ?? {}),
+			...Object.keys(pkg.devDependencies ?? {}),
+			...Object.keys(pkg.optionalDependencies ?? {}),
+			...Object.keys(pkg.peerDependencies ?? {}),
+		]);
+	} catch {
+		return new Set();
+	}
+}
+
 export function createImpactTestPlan(
 	files,
 	pathExists = (file) => existsSync(join(repoRoot, file)),
@@ -664,25 +700,6 @@ export function createImpactTestPlan(
 	const selectionErrors = [];
 
 	const grouped = new Map();
-	for (const impact of lockfileImpacts) {
-		const workspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === impact.key);
-		if (!workspace) {
-			selectionErrors.push(`bun.lock changed unknown workspace ${impact.key}`);
-			continue;
-		}
-		if (impact.dependencies.length === 0) {
-			selectionErrors.push(`bun.lock changed ${impact.key} without an identifiable direct dependency`);
-			continue;
-		}
-		const importers = dependencyImporterFiles(workspace, impact.dependencies);
-		if (importers.length === 0) {
-			selectionErrors.push(
-				`bun.lock changed ${impact.key} dependencies ${impact.dependencies.join(", ")} without importing source files`,
-			);
-			continue;
-		}
-		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
-	}
 	for (const file of normalizedFiles) {
 		if (file.startsWith("scripts/") || ROOT_GLOBAL_TEST_FILES.has(file) || REPOSITORY_CONTRACT_TESTS.has(file))
 			continue;
@@ -713,6 +730,28 @@ export function createImpactTestPlan(
 		}
 		if (!CODE_FILE_PATTERN.test(relativeFile)) continue;
 		addTargetFile(grouped, workspace, relativeFile, selectionErrors);
+	}
+	for (const impact of lockfileImpacts) {
+		const workspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === impact.key);
+		if (!workspace) {
+			selectionErrors.push(`bun.lock changed unknown workspace ${impact.key}`);
+			continue;
+		}
+		if (impact.dependencies.length === 0) {
+			selectionErrors.push(`bun.lock changed ${impact.key} without an identifiable direct dependency`);
+			continue;
+		}
+		const importers = dependencyImporterFiles(workspace, impact.dependencies);
+		if (importers.length === 0) {
+			const declared = workspaceDeclaredDependencies(workspace);
+			const allRemoved = impact.dependencies.every((dep) => !declared.has(dep));
+			if (allRemoved && grouped.has(workspace.key)) continue;
+			selectionErrors.push(
+				`bun.lock changed ${impact.key} dependencies ${impact.dependencies.join(", ")} without importing source files`,
+			);
+			continue;
+		}
+		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
 	}
 
 	return {

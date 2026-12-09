@@ -14,10 +14,11 @@ import {
 	setLinkOpenTargetAtom,
 	workspacePathAtom,
 } from "@shared/store/atoms";
+import type { NotificationSoundPlaybackView } from "@vetta-org/theme-ui/settings";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/shared/notification-preferences";
+import { DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_NOTIFICATION_SOUND_ID } from "@/shared/notification-preferences";
 import { type AvailableTerminalShell, isTerminalShellId, type TerminalShellId } from "@/shared/terminal-ipc";
 import { SETTINGS_SECTION } from "../registry";
 import { recordSettingsUsage } from "./recordSettingsUsage";
@@ -42,14 +43,15 @@ export interface GeneralSettingsModel {
 		changeNotificationSoundScope: (scope: NotificationDeliveryScope) => void;
 		changeNotificationSoundVolume: (volume: number) => void;
 		changeNotificationEventSystem: (event: NotificationEventType, enabled: boolean) => void;
-		changeNotificationEventSound: (event: NotificationEventType, soundId: BuiltinNotificationSoundId | null) => void;
-		previewNotificationSound: (soundId?: BuiltinNotificationSoundId) => void;
+		changeNotificationSound: (soundId: BuiltinNotificationSoundId) => void;
 	};
 	executionMode: SessionExecutionMode;
 	linkOpenTarget: LinkOpenTarget;
 	labels: GeneralSettingsLabels;
 	notificationsEnabled: boolean;
 	notificationPreferences: DesktopNotificationPreferences;
+	notificationSoundId: BuiltinNotificationSoundId;
+	notificationSoundPlayback: NotificationSoundPlaybackView | null;
 	sandboxUnavailableReason: string | null;
 	terminalShell: TerminalShellId | "";
 	terminalShellOptions: readonly GeneralSettingsTerminalShellOption[];
@@ -84,11 +86,12 @@ interface GeneralSettingsLabels {
 	notificationEventFailed: string;
 	notificationEventActionRequired: string;
 	notificationSystemBanner: string;
-	notificationPreview: string;
-	notificationPreviewAction: string;
-	notificationNoSound: string;
+	notificationSoundPicker: string;
+	notificationSoundPickerDescription: string;
+	notificationSoundPickerClose: string;
 	notificationScopes: Record<NotificationDeliveryScope, string>;
 	notificationSounds: Record<BuiltinNotificationSoundId, string>;
+	notificationSoundDescriptions: Record<BuiltinNotificationSoundId, string>;
 	title: string;
 	terminalShell: string;
 	terminalShellDescription: string;
@@ -106,6 +109,9 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 	const [sandboxUnavailableReason, setSandboxUnavailableReason] = useState<string | null>(null);
 	const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 	const [notificationPreferences, setNotificationPreferences] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
+	const [notificationSoundPlayback, setNotificationSoundPlayback] = useState<NotificationSoundPlaybackView | null>(
+		null,
+	);
 	const [availableTerminalShells, setAvailableTerminalShells] = useState<readonly AvailableTerminalShell[]>([]);
 	const [configuredTerminalShell, setConfiguredTerminalShell] = useState<TerminalShellId | undefined>(undefined);
 
@@ -291,9 +297,9 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			notificationEventFailed: t("notificationEventFailed"),
 			notificationEventActionRequired: t("notificationEventActionRequired"),
 			notificationSystemBanner: t("notificationSystemBanner"),
-			notificationPreview: t("notificationPreview"),
-			notificationPreviewAction: t("notificationPreviewAction"),
-			notificationNoSound: t("notificationNoSound"),
+			notificationSoundPicker: t("notificationSoundPicker.title"),
+			notificationSoundPickerDescription: t("notificationSoundPicker.description"),
+			notificationSoundPickerClose: t("notificationSoundPicker.close"),
 			notificationScopes: {
 				"background-only": t("notificationScopeBackground"),
 				"away-from-session": t("notificationScopeAway"),
@@ -301,9 +307,23 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 			},
 			notificationSounds: {
 				"soft-chime": t("notificationSoundSoftChime"),
-				"single-bell": t("notificationSoundSingleBell"),
-				"wood-tap": t("notificationSoundWoodTap"),
-				"digital-pulse": t("notificationSoundDigitalPulse"),
+				"warm-tone": t("notificationSoundWarmTone"),
+				"quick-double": t("notificationSoundQuickDouble"),
+				"crisp-drop": t("notificationSoundCrispDrop"),
+				"falling-chime": t("notificationSoundFallingChime"),
+				"crystal-bell": t("notificationSoundCrystalBell"),
+				bounce: t("notificationSoundBounce"),
+				"rising-triad": t("notificationSoundRisingTriad"),
+			},
+			notificationSoundDescriptions: {
+				"soft-chime": t("notificationSoundSoftChimeDescription"),
+				"warm-tone": t("notificationSoundWarmToneDescription"),
+				"quick-double": t("notificationSoundQuickDoubleDescription"),
+				"crisp-drop": t("notificationSoundCrispDropDescription"),
+				"falling-chime": t("notificationSoundFallingChimeDescription"),
+				"crystal-bell": t("notificationSoundCrystalBellDescription"),
+				bounce: t("notificationSoundBounceDescription"),
+				"rising-triad": t("notificationSoundRisingTriadDescription"),
 			},
 			title: t("general"),
 			terminalShell: t("terminalShell"),
@@ -333,16 +353,29 @@ export function useGeneralSettingsModel(): GeneralSettingsModel {
 				updateNotificationPreferences((current) => ({ ...current, soundVolume })),
 			changeNotificationEventSystem: (event, systemEnabled) =>
 				changeNotificationEvent(event, (current) => ({ ...current, systemEnabled })),
-			changeNotificationEventSound: (event, soundId) =>
-				changeNotificationEvent(event, (current) => ({ ...current, soundId })),
-			previewNotificationSound: (soundId?: BuiltinNotificationSoundId) =>
-				void playNotificationSound(soundId ?? "soft-chime", notificationPreferences.soundVolume),
+			changeNotificationSound: (soundId) => {
+				const playback = { soundId, key: Date.now() };
+				setNotificationSoundPlayback(playback);
+				void playNotificationSound(soundId, notificationPreferences.soundVolume).then(() =>
+					setNotificationSoundPlayback((current) => (current === playback ? null : current)),
+				);
+				updateNotificationPreferences((current) => ({
+					...current,
+					events: {
+						completed: { ...current.events.completed, soundId },
+						failed: { ...current.events.failed, soundId },
+						actionRequired: { ...current.events.actionRequired, soundId },
+					},
+				}));
+			},
 		},
 		executionMode,
 		linkOpenTarget,
 		labels,
 		notificationsEnabled,
 		notificationPreferences,
+		notificationSoundId: notificationPreferences.events.completed.soundId ?? DEFAULT_NOTIFICATION_SOUND_ID,
+		notificationSoundPlayback,
 		sandboxUnavailableReason,
 		terminalShell,
 		terminalShellOptions,

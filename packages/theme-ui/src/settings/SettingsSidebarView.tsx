@@ -6,6 +6,7 @@ export interface SettingsSidebarTabItem {
 	readonly group?: string;
 	readonly groupLabel?: string;
 	readonly icon: string;
+	readonly iconTone?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 	readonly key: string;
 	readonly label: string;
 	readonly title?: string;
@@ -130,7 +131,17 @@ export function SettingsSidebarView({
 										narrow ? "justify-center px-0 py-2" : "gap-2.5 py-[7px] ps-2.5 pe-2.5",
 									)}
 								>
-									<span className={cn(item.icon, "h-4 w-4 shrink-0")} />
+									{item.iconTone ? (
+										<span
+											className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-white"
+											style={{ backgroundColor: `var(--settings-icon-${item.iconTone})` }}
+											aria-hidden="true"
+										>
+											<span className={cn(item.icon, "h-3.5 w-3.5")} />
+										</span>
+									) : (
+										<span className={cn(item.icon, "h-4 w-4 shrink-0")} />
+									)}
 									{!narrow && <span className="flex-1 truncate text-left">{item.label}</span>}
 									{!narrow && item.beta && (
 										<span className="rounded-full border border-primary/40 px-1.5 py-px text-[9px] font-semibold uppercase leading-tight tracking-wide text-primary">

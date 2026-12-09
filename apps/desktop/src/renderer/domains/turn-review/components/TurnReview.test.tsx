@@ -10,6 +10,10 @@ import {
 } from "@shared/store/atoms";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+	type FilePreviewProps,
+	HostFilePreviewProvider,
+} from "@vetta-org/theme-ui/file-preview/host-file-preview";
 import type { TurnFileChangesRecord } from "@vetta/runtime-core";
 import { createStore, Provider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -179,5 +183,84 @@ describe("Native TurnChangesCard and TurnReviewPanel user workflows", () => {
 			expect(sent).toHaveLength(1);
 			expect(sent[0]).toContain("Please simplify helper");
 		});
+	});
+
+	it("previews modified binary files (Word/Excel/images) through host FilePreview with after/before switching", async () => {
+		const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 600));
+		try {
+			const user = userEvent.setup();
+			const store = createStore();
+			const beforeBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x01]);
+			const afterBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x02]);
+			getFileDiffMock.mockResolvedValue({
+				status: "binary",
+				beforeBase64: Buffer.from(beforeBytes).toString("base64"),
+				afterBase64: Buffer.from(afterBytes).toString("base64"),
+			});
+			const record: TurnFileChangesRecord = {
+				schemaVersion: 1,
+				turnId: "turn-bin",
+				cwd: "/repo",
+				additions: 0,
+				deletions: 0,
+				files: [
+					{
+						path: "docs/report.docx",
+						status: "M",
+						additions: 0,
+						deletions: 0,
+						binary: true,
+						beforeBlobId: "1".repeat(64),
+						afterBlobId: "2".repeat(64),
+						beforeHash: "1".repeat(64),
+						afterHash: "2".repeat(64),
+						reversible: true,
+					},
+				],
+			};
+			store.set(activeSessionAtom, {
+				runtimeId: "rt-1",
+				sessionPath: "/sessions/s1.jsonl",
+				cwd: "/repo",
+				name: "s1",
+			} as never);
+			store.set(chatMessagesAtom, [
+				{
+					kind: "agent",
+					role: "assistant",
+					id: "m1",
+					turnId: "turn-bin",
+					authorId: "a",
+					phase: "completed",
+					blocks: [],
+					turnFileChanges: record,
+				},
+			]);
+			store.set(turnReviewSelectionAtom, {
+				sessionPath: "/sessions/s1.jsonl",
+				turnId: "turn-bin",
+				path: "docs/report.docx",
+			});
+
+			const FakeHostPreview = ({ name, data }: FilePreviewProps) => (
+				<div data-testid="native-binary-preview">
+					{name}:{data instanceof Uint8Array ? Array.from(data).join(",") : ""}
+				</div>
+			);
+
+			render(
+				<Provider store={store}>
+					<HostFilePreviewProvider renderer={FakeHostPreview}>
+						<TurnReviewPanel />
+					</HostFilePreviewProvider>
+				</Provider>,
+			);
+
+			expect((await screen.findByTestId("native-binary-preview")).textContent).toBe("report.docx:80,75,3,4,2");
+			await user.click(screen.getByRole("button", { name: "turnReview.panel.binaryBefore" }));
+			expect((await screen.findByTestId("native-binary-preview")).textContent).toBe("report.docx:80,75,3,4,1");
+		} finally {
+			rectSpy.mockRestore();
+		}
 	});
 });

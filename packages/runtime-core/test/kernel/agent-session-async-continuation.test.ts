@@ -411,6 +411,54 @@ describe("AgentSession asynchronous continuation", () => {
 		expect(lifecyclePhases.filter((phase) => phase === "turn_start")).toHaveLength(2);
 		expect(lifecyclePhases.filter((phase) => phase === "turn_end")).toHaveLength(2);
 	});
+
+	it("rejects undelivered continuation waiter when session is cancelled while waiting for prior event delivery", async () => {
+		let releaseToolResultPersist!: () => void;
+		const toolResultPersistStarted = new Promise<void>((resolve) => {
+			releaseToolResultPersist = resolve;
+		});
+		let unblockToolResultPersist!: () => void;
+		const toolResultPersistGate = new Promise<void>((resolve) => {
+			unblockToolResultPersist = resolve;
+		});
+		let continuationPromise!: Promise<void>;
+		let callCount = 0;
+
+		const harness = createRealSessionHarness({
+			responses: () => {
+				callCount += 1;
+				return recordedStream(assistantMessage([toolCall("call-1", "work", { step: "build" })], "toolUse"));
+			},
+			executeTool: async () => {
+				continuationPromise = harness.session.requestContinuation([
+					contextRecord("<task-notification>late cancel</task-notification>"),
+				]);
+				return { content: [{ type: "text", text: "build done" }] };
+			},
+			beforeAppend: async (nextEvents) => {
+				const isToolResult = nextEvents.some(
+					(event) => event.type === "message.appended" && event.message.role === "toolResult",
+				);
+				if (isToolResult) {
+					releaseToolResultPersist();
+					await toolResultPersistGate;
+				}
+			},
+		});
+		await harness.init();
+
+		const turnPromise = harness.session.send({ message: userMessage("start") });
+		await toolResultPersistStarted;
+		const cancelPromise = harness.session.cancel();
+		unblockToolResultPersist();
+
+		const [turnResult] = await Promise.all([turnPromise, cancelPromise]);
+		expect(turnResult.status).toBe("cancelled");
+		await expect(continuationPromise).rejects.toThrow(/cancel/i);
+		expect(callCount).toBe(1);
+		const stored = await harness.repository.load("session-real");
+		expect(stored.events.filter((event) => event.type === "context.appended")).toHaveLength(0);
+	});
 });
 
 function createFixture(options: { readonly blockRun?: boolean } = {}) {
@@ -548,6 +596,7 @@ function createRealSessionHarness(options: {
 	readonly responses: NonNullable<ConstructorParameters<typeof AgentCoreTurnEngine>[0]["streamFn"]>;
 	readonly executeTool?: (input: Record<string, unknown>) => Promise<{ content: [{ type: "text"; text: string }] }>;
 	readonly onQueueChange?: (snapshot: SessionInputQueueSnapshot) => void;
+	readonly beforeAppend?: (nextEvents: readonly StoredSessionEvent[]) => Promise<void>;
 }) {
 	const conversations = new Map<string, StoredConversation>();
 	const events: KernelEvent[] = [];
@@ -569,6 +618,7 @@ function createRealSessionHarness(options: {
 			return stored;
 		},
 		async append(sessionId: string, expectedVersion: number, nextEvents: readonly StoredSessionEvent[]) {
+			await options.beforeAppend?.(nextEvents);
 			const stored = await this.load(sessionId);
 			if (stored.version !== expectedVersion) {
 				throw new Error(`Version mismatch: expected ${expectedVersion}, received ${stored.version}`);

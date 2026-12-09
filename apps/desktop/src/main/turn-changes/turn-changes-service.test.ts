@@ -218,4 +218,41 @@ describe("TurnChangesService and NodeTurnSnapshotStore", () => {
 		expect(await store.getBlob(sessionPath, blob)).toBeNull();
 		expect((await service.getSessionState(sessionPath)).turns).toEqual({});
 	});
+
+	it("returns before and after base64 payloads for binary turn snapshots", async () => {
+		const store = new NodeTurnSnapshotStore({ rootDir: snapshotRoot });
+		const service = new TurnChangesService({ snapshotStore: store });
+		const beforeBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01]);
+		const afterBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x02]);
+		const beforeBlobId = await store.putBlob(sessionPath, beforeBytes);
+		const afterBlobId = await store.putBlob(sessionPath, afterBytes);
+		writeSessionRecord(sessionPath, {
+			schemaVersion: 1,
+			turnId: "turn-bin",
+			cwd: workspace,
+			additions: 0,
+			deletions: 0,
+			files: [
+				{
+					path: "report.docx",
+					status: "M",
+					additions: 0,
+					deletions: 0,
+					binary: true,
+					beforeBlobId,
+					afterBlobId,
+					beforeHash: sha256(Buffer.from(beforeBytes).toString("latin1")),
+					afterHash: sha256(Buffer.from(afterBytes).toString("latin1")),
+					reversible: true,
+				},
+			],
+		});
+
+		const diff = await service.getFileDiff({ sessionPath, turnId: "turn-bin", path: "report.docx" });
+		expect(diff).toEqual({
+			status: "binary",
+			beforeBase64: Buffer.from(beforeBytes).toString("base64"),
+			afterBase64: Buffer.from(afterBytes).toString("base64"),
+		});
+	});
 });

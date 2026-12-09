@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { chatDisplayPreferencesAtom, DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@shared/store/atoms";
+import { chatDisplayPreferencesAtom, chatMessagesAtom, DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@shared/store/atoms";
 import { FROSTED_SURFACE_CLASS } from "@vetta-org/ui/utils";
 import { getDefaultStore } from "jotai";
 import { act, createElement, type ReactElement } from "react";
@@ -35,7 +35,7 @@ vi.mock("../hooks/useContextRingModel", () => ({
 }));
 
 vi.mock("react-i18next", () => ({
-	useTranslation: () => ({ t: (key: string) => key }),
+	useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 
 vi.mock("@vetta-org/theme-ui/chat/ContextRingView", () => ({
@@ -77,6 +77,24 @@ describe("ContextRing", () => {
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		getDefaultStore().set(chatMessagesAtom, []);
+	});
+
+	it("shows what the session has cost so far inside the popover, and nothing when no call was priced", async () => {
+		const first = render();
+		await toggle(first.container);
+		expect(popover()?.textContent).not.toContain("contextRing.details.sessionCost");
+		await first.unmount();
+
+		getDefaultStore().set(chatMessagesAtom, [
+			agentMessage("a1", [0.004, 0.0083]),
+			agentMessage("a2", [1.5]),
+		] as never);
+		const second = render();
+		await toggle(second.container);
+		expect(popover()?.textContent).toContain("contextRing.details.sessionCost");
+		expect(popover()?.textContent).toContain("$1.51");
+		await second.unmount();
 	});
 
 	it("shows percentage next to the ring by default and hides it when showContextPercent is off", async () => {
@@ -333,4 +351,8 @@ function details(): ContextRingDetailsModel {
 			},
 		],
 	};
+}
+
+function agentMessage(id: string, costs: readonly number[]) {
+	return { id, kind: "agent", usages: costs.map((total) => ({ cost: { total } })) };
 }

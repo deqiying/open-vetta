@@ -389,6 +389,22 @@ describe("affected package selection", () => {
 		]);
 	});
 
+	it("allows removed lockfile dependencies when the same workspace already has selected tests, and rejects unimported removals without tests", () => {
+		const covered = createChangedTestPlan(
+			["bun.lock", "packages/plugins/presets/git/src/components/graph/CommitMeta.tsx"],
+			[{ key: "presets/git", dependencies: ["react-markdown", "remark-gfm"] }],
+		);
+		expect(covered.selectionErrors).toEqual([]);
+
+		const uncovered = createChangedTestPlan(
+			["bun.lock"],
+			[{ key: "presets/git", dependencies: ["react-markdown", "remark-gfm"] }],
+		);
+		expect(uncovered.selectionErrors).toContain(
+			"bun.lock changed presets/git dependencies react-markdown, remark-gfm without importing source files",
+		);
+	});
+
 	it("finds only workspaces whose resolved lockfile dependency closure changed", () => {
 		const before = `{
 			"lockfileVersion": 1,

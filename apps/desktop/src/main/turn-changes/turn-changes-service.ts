@@ -208,7 +208,21 @@ export class TurnChangesService {
 			(request.item?.path === request.path ? request.item : undefined);
 		if (!item) return { status: "not-found" };
 		if (item.oversized) return { status: "oversized" };
-		if (item.binary) return { status: "binary" };
+		if (item.binary) {
+			const [beforeBytes, afterBytes] = await Promise.all([
+				item.beforeBlobId
+					? this.#snapshotStore.getBlob(request.sessionPath, item.beforeBlobId)
+					: Promise.resolve(null),
+				item.afterBlobId
+					? this.#snapshotStore.getBlob(request.sessionPath, item.afterBlobId)
+					: Promise.resolve(null),
+			]);
+			return {
+				status: "binary",
+				...(beforeBytes ? { beforeBase64: Buffer.from(beforeBytes).toString("base64") } : {}),
+				...(afterBytes ? { afterBase64: Buffer.from(afterBytes).toString("base64") } : {}),
+			};
+		}
 		if (!item.afterBlobId) return { status: "missing-snapshot" };
 
 		const afterBytes = await this.#snapshotStore.getBlob(request.sessionPath, item.afterBlobId);
