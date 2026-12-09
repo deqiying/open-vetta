@@ -4,6 +4,7 @@ import { ContextMenuView, type ContextMenuNode } from "../shared/ContextMenuView
 export interface SessionContextMenuViewLabels {
 	pin: string;
 	rename: string;
+	copySessionId?: string;
 	openInFolder: string;
 	delete: string;
 }
@@ -20,6 +21,7 @@ export interface SessionContextMenuViewProps {
 	/** 挂在「重命名」之后的附加节点，例如标签二级菜单。 */
 	extraItems?: readonly ContextMenuNode[];
 	onClose: () => void;
+	onCopySessionId?: () => void;
 	onDelete: () => void;
 	onOpenInFolder: () => void;
 	onRename: () => void;
@@ -35,6 +37,7 @@ export function SessionContextMenuView({
 	labels,
 	extraItems,
 	onClose,
+	onCopySessionId,
 	onDelete,
 	onOpenInFolder,
 	onRename,
@@ -55,6 +58,15 @@ export function SessionContextMenuView({
 		});
 	}
 	if (extraItems && extraItems.length > 0) items.push(...extraItems);
+	if (onCopySessionId && labels.copySessionId) {
+		items.push({
+			kind: "item",
+			id: "copy-session-id",
+			label: labels.copySessionId,
+			iconClassName: "icon-[solar--copy-linear]",
+			onSelect: onCopySessionId,
+		});
+	}
 	if (canOpenInFolder) {
 		items.push({
 			kind: "item",

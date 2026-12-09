@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { PROCESS_ICON_TONE, PROCESS_TEXT_SIZE, PROCESS_TEXT_TONE } from "./process-typography";
+import { ToolCallDiffStats, type ToolCallDiffStatsProps } from "./ToolCallDiffStats";
 
 /**
  * 逐字符入场改为纯 CSS：原来每个字符一个 motion.span，流式全程 JS 每帧写内联
@@ -142,6 +143,7 @@ export function AssistantMessageFold({
 	metrics,
 	summaryParts,
 	chips,
+	diff,
 	hasError: _hasError = false,
 }: {
 	state: "streaming" | "complete";
@@ -155,52 +157,49 @@ export function AssistantMessageFold({
 	metrics?: readonly AssistantMessageFoldMetric[];
 	summaryParts?: readonly string[];
 	chips?: readonly AssistantMessageFoldChip[];
+	diff?: ToolCallDiffStatsProps;
 	hasError?: boolean;
 }): JSX.Element {
-	const elapsedSeconds = useElapsedSeconds(startedAt, state === "streaming");
-	if (state === "streaming") {
+	const streaming = state === "streaming";
+	const elapsedSeconds = useElapsedSeconds(startedAt, streaming);
+	if (streaming && waitingForFirstActivity) {
 		return (
-			<div className={waitingForFirstActivity ? "mb-1" : "mb-2.5"}>
-				<div className={waitingForFirstActivity ? "flex items-center gap-1.5" : "mb-2 flex items-center gap-1.5"}>
-					<span
-						aria-hidden="true"
-						className="icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70"
-					/>
-					<span className="processing-shimmer text-[12px] font-medium">
-						{waitingForFirstActivity
-							? labels.waitingFold(elapsedSeconds)
-							: labels.streamingFold(elapsedSeconds)}
-					</span>
-				</div>
-				{!waitingForFirstActivity && <div className="h-px w-full bg-border/50" />}
+			<div className="mb-1 flex items-center gap-1.5">
+				<span aria-hidden="true" className="icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70" />
+				<span className="processing-shimmer text-[12px] font-medium">{labels.waitingFold(elapsedSeconds)}</span>
 			</div>
 		);
 	}
 	const collapsedLabel = labels.expandFold(count);
 	const expandedLabel = labels.collapseFold(count);
-	const primaryLabel = expanded ? expandedLabel : collapsedLabel;
+	const primaryLabel = streaming ? labels.streamingFold(elapsedSeconds) : expanded ? expandedLabel : collapsedLabel;
 	const hasMetrics = Boolean(metrics && metrics.length > 0);
 	const hasSummary = Boolean(summaryParts && summaryParts.length > 0);
 	const hasChips = Boolean(chips && chips.length > 0);
 
 	return (
-		<div className={expanded ? "mb-1" : "mb-3"}>
+		<div className={streaming ? "mb-2.5" : expanded ? "mb-1" : "mb-3"}>
 			<button
 				type="button"
 				onClick={onToggle}
+				disabled={streaming}
 				data-export-toggle={exportPanelId}
 				data-export-label-collapsed={collapsedLabel}
 				data-export-label-expanded={expandedLabel}
-				aria-expanded={expanded}
-				className="group -mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/40"
+				aria-expanded={streaming ? undefined : expanded}
+				className={streaming
+					? "mb-2 flex w-full min-w-0 items-center gap-1.5 text-left"
+					: "group -mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/40"}
 			>
 				<span
 					aria-hidden="true"
-					className="icon-[solar--check-circle-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"
+					className={streaming
+						? "icon-[solar--refresh-linear] h-3.5 w-3.5 shrink-0 animate-spin text-primary/70"
+						: "icon-[solar--check-circle-linear] h-3.5 w-3.5 shrink-0 text-emerald-400"}
 				/>
 				<span
 					data-export-toggle-label=""
-					className="shrink-0 text-[12px] font-medium text-foreground/85"
+					className={`min-w-0 truncate text-[12px] font-medium ${streaming ? "processing-shimmer" : "text-foreground/85"}`}
 				>
 					{primaryLabel}
 				</span>
@@ -216,13 +215,16 @@ export function AssistantMessageFold({
 						))}
 					</span>
 				) : null}
+				{diff ? <ToolCallDiffStats {...diff} /> : null}
 				{hasChips ? <ProcessSummaryChips chips={chips!} /> : null}
-				<span
-					aria-hidden="true"
-					className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/45 transition-transform duration-200 group-hover:text-muted-foreground/80 ${expanded ? "rotate-90" : ""}`}
-				/>
+				{!streaming ? (
+					<span
+						aria-hidden="true"
+						className={`icon-[solar--alt-arrow-right-linear] ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/45 transition-transform duration-200 group-hover:text-muted-foreground/80 ${expanded ? "rotate-90" : ""}`}
+					/>
+				) : null}
 			</button>
-			<div className="mt-1 h-px w-full bg-border/40" aria-hidden="true" />
+			<div className={streaming ? "h-px w-full bg-border/50" : "mt-1 h-px w-full bg-border/40"} aria-hidden="true" />
 		</div>
 	);
 }

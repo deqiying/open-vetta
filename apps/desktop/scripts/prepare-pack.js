@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { buildGitSshLauncher } from "./build-git-ssh.mjs";
 import { resolveBuildResourceFilters } from "./build-resource-filters.mjs";
 import { validateDesktopBuildEnvironment } from "./desktop-build-environment.mjs";
 import { DESKTOP_BUILD_OUTPUTS, VETTA_PLUGIN_FILE_ASSOCIATION } from "./desktop-packaging-layout.mjs";
@@ -550,6 +551,8 @@ for (const required of [bundledVettaCli, join(stagedCodingAgentDir, "dist", "pho
 for (const target of resolveCliAppCompileTargets()) {
 	const stagedCliAppBinDir = join(stagedCliAppDir, "bin", target.platformTag);
 	const stagedCliAppBinary = join(stagedCliAppBinDir, target.binaryName);
+	const [platform, arch] = target.platformTag.split("-");
+	buildGitSshLauncher(stagedCliAppBinDir, platform, arch);
 	mkdirSync(stagedCliAppBinDir, { recursive: true });
 	console.log(`[prepare-pack] building vetta CLI launcher (${target.platformTag}) -> ${stagedCliAppBinary}`);
 	execFileSync(

@@ -29,6 +29,13 @@ describe("ThinkingBlockView", () => {
 		expect(toggle.closest("[data-font-scope='process']")).not.toBeNull();
 	});
 
+	it("折叠条的「思考」与工具名同在位置一，思考摘要没有描述可让、就在位置二", () => {
+		render(<ConciseThinkingBlockView blockId="thinking-1" text="先核对样式定义。" title="思考" />);
+
+		expect(screen.getByText("思考").getAttribute("data-process-slot")).toBe("title");
+		expect(screen.getByText(/先核对样式定义/).getAttribute("data-process-slot")).toBe("detail");
+	});
+
 	it("展开后将思考过程内容按 Markdown 渲染且保留执行过程字号作用域", async () => {
 		const user = userEvent.setup();
 		const { container } = render(

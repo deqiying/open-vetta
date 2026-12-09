@@ -20,6 +20,7 @@ export function createListAgentsTool(options: ListAgentsToolOptions): RuntimeToo
 		label: "list_agents",
 		description: LIST_AGENTS_TOOL_DESCRIPTION,
 		inputSchema: ListAgentsToolInputSchema,
+		supportsParallelToolCalls: true,
 		async execute() {
 			const coordinator = requireCoordinator(options);
 			const agents = coordinator.list();

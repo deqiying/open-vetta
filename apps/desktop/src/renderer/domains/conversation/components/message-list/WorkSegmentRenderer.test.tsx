@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { Provider, createStore } from "jotai";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type * as ThemeChat from "@vetta-org/theme-ui/chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,7 @@ vi.mock("react-i18next", () => ({
 			if (key === "messageList.processSummary.mcpChip") return `MCP: ${values?.server}`;
 			if (key === "messageList.processSummary.errorCount") return `${values?.count} 项异常`;
 			if (key === "messageList.processSummary.moreChip") return `+${values?.count}`;
+			if (key.endsWith(".diffCounts")) return `${key}: ${values?.counts}`;
 			return key;
 		},
 	}),
@@ -35,6 +36,7 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 	ProgressGroup: {
 		// 纯展示、不读上下文的文字部件直接用真实实现。
 		RowLabel: original.ProgressGroup.RowLabel,
+		RowText: original.ProgressGroup.RowText,
 		RowSecondary: original.ProgressGroup.RowSecondary,
 		Root: ({
 			children,
@@ -62,16 +64,6 @@ vi.mock("@vetta-org/theme-ui/chat/ProgressGroupView", async (importOriginal) => 
 		RowFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 		RowStatus: () => null,
-		RowText: forwardRef<HTMLSpanElement, ComponentPropsWithoutRef<"span">>(function MockRowText(
-			{ children, ...props },
-			ref,
-		) {
-			return (
-				<span ref={ref} {...props}>
-					{children}
-				</span>
-			);
-		}),
 		RowChevron: () => null,
 		RowContent: ({ children }: { children: ReactNode }) => <>{children}</>,
 	},
@@ -98,26 +90,37 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 	toolLabel: (block: { toolName: string; args: Record<string, unknown> }) => {
 		const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
 		const mcpMatch = block.toolName.match(/^mcp_([^_]+)_(.+)$/);
+		const isShell = block.toolName === "bash" || block.toolName === "shell";
 		const name = mcpMatch
 			? mcpMatch[2]
-			: block.toolName === "generate_image"
-				? "生成图片"
-				: block.toolName === "glob"
-					? "匹配文件"
-					: `工具 ${block.toolName}`;
+			: isShell
+				? "执行命令"
+				: block.toolName === "invoke_skill"
+					? "加载技能"
+					: block.toolName === "generate_image"
+						? "生成图片"
+						: block.toolName === "glob"
+							? "匹配文件"
+							: `工具 ${block.toolName}`;
 		const rawPath = typeof block.args.path === "string" ? block.args.path : "";
 		const fileName = rawPath ? (rawPath.split(/[/\\]/).filter(Boolean).pop() ?? rawPath) : "";
-		const primaryArg = fileName || (typeof block.args.pattern === "string" ? block.args.pattern : "");
+		const pattern = typeof block.args.pattern === "string" ? block.args.pattern : "";
+		const command = isShell && typeof block.args.command === "string" ? `$ ${block.args.command}` : "";
+		const skillArgs = typeof block.args.args === "string" ? block.args.args : "";
+		const primaryArg = command || fileName || pattern || skillArgs;
+		// 与真实 toolLabel 同一规则：命令与匹配模式标记为代码，有描述时主参数退到位置三。
+		const isCode = Boolean(command || (!fileName && pattern));
 		const fullPath = rawPath || undefined;
 		return {
 			name,
 			detail: description || primaryArg,
 			...(!description && fullPath ? { detailTitle: fullPath } : {}),
+			...(!description && isCode ? { detailIsCode: true } : {}),
 			...(description && primaryArg ? { secondary: primaryArg } : {}),
 			...(description && fullPath ? { secondaryTitle: fullPath } : {}),
+			...(description && isCode ? { secondaryIsCode: true } : {}),
 		};
 	},
-	toolAlias: (name: string) => (name === "bash" || name === "shell" ? "执行命令" : name),
 	toolIcon: () => "icon-[solar--settings-linear]",
 	parseMcpTool: (name: string) => {
 		const match = name.match(/^mcp_([^_]+)_(.+)$/);
@@ -125,11 +128,6 @@ vi.mock("../blocks/tool-views/shared/parse-tool", () => ({
 	},
 	getToolSkillName: (block: { toolName: string; args: Record<string, unknown> }) =>
 		block.toolName === "invoke_skill" && typeof block.args.name === "string" ? block.args.name : null,
-	getShellCommand: (block: { toolName: string; args: Record<string, unknown> }) =>
-		(block.toolName === "bash" || block.toolName === "shell") && typeof block.args.command === "string"
-			? block.args.command
-			: null,
-	truncateFirstLine: (cmd: string) => cmd.split("\n")[0] ?? "",
 }));
 
 import { chatDisplayPreferencesAtom, type ThinkingBlock, type ToolCallBlock } from "@shared/store/atoms";
@@ -352,6 +350,47 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.getByText("*.png")).toBeTruthy();
 	});
 
+	it("行内样式跟着位置走：有描述时主参数在位置三，没有描述时主参数就在位置二；命令与匹配模式始终等宽", () => {
+		renderSegment(
+			stage(
+				[
+					tool("bash", {
+						toolCallId: "described-shell",
+						status: "success",
+						args: { description: "查看提交历史", command: "git log --oneline" },
+					}),
+					tool("bash", { toolCallId: "bare-shell", status: "success", args: { command: "git status" } }),
+					tool("read", { toolCallId: "bare-read", status: "success", args: { path: "src/ThinkingBlockView.tsx" } }),
+					tool("glob", { toolCallId: "bare-glob", status: "success", args: { pattern: "**/*.ts" } }),
+				],
+				{ closed: true, summary: "核对提交" },
+			),
+			false,
+		);
+
+		const slotOf = (text: string) => screen.getByText(text).getAttribute("data-process-slot");
+		const isMono = (text: string) => screen.getByText(text).className.includes("font-mono");
+
+		// 执行命令带描述：标题 → 描述 → 命令。
+		expect(screen.getAllByText("执行命令").map((node) => node.getAttribute("data-process-slot"))).toEqual([
+			"title",
+			"title",
+		]);
+		expect(slotOf("查看提交历史")).toBe("detail");
+		expect(isMono("查看提交历史")).toBe(false);
+		expect(slotOf("$ git log --oneline")).toBe("secondary");
+		expect(isMono("$ git log --oneline")).toBe(true);
+
+		// 没有描述：命令、文件名、匹配模式都在位置二，只有命令与匹配模式用等宽。
+		expect(slotOf("$ git status")).toBe("detail");
+		expect(isMono("$ git status")).toBe(true);
+		expect(slotOf("ThinkingBlockView.tsx")).toBe("detail");
+		expect(isMono("ThinkingBlockView.tsx")).toBe(false);
+		expect(slotOf("**/*.ts")).toBe("detail");
+		expect(isMono("**/*.ts")).toBe(true);
+		expect(document.body.querySelectorAll("[data-process-slot='secondary']")).toHaveLength(1);
+	});
+
 	it("流式执行期间当前活跃小组默认展开，完成后自动收起", () => {
 		const store = createStore();
 		const running = stage([tool("read", { status: "pending" })], { closed: false });
@@ -512,7 +551,7 @@ describe("WorkSegmentRenderer live activity", () => {
 		expect(screen.queryByLabelText("含思考")).toBeNull();
 	});
 
-	it("工作组内成功完成的 write 与 edit 子行在文件名旁展示绿增红减行数，进行中或失败不展示", () => {
+	it("工作组标题显示累计行数，已完成的 write 与 edit 子行各自展示增删，非实时的未完成工具不展示", () => {
 		const store = createStore();
 		render(
 			<Provider store={store}>
@@ -545,8 +584,10 @@ describe("WorkSegmentRenderer live activity", () => {
 		);
 
 		expect(screen.getByText("+20").className).toContain("text-emerald-400");
-		expect(screen.getByText("+3").className).toContain("text-emerald-400");
-		expect(screen.getByText("−1").className).toContain("text-destructive");
+		const editDiff = screen.getByRole("img", { name: "toolCall.diffCounts: +3 −1" });
+		expect(within(editDiff).getByText("+3").className).toContain("text-emerald-400");
+		expect(within(editDiff).getByText("−1").className).toContain("text-destructive");
+		expect(screen.getByRole("img", { name: "messageList.processSummary.diffCounts: +23 −1" }).textContent).toBe("+23−1");
 		expect(screen.queryByText("+1")).toBeNull();
 	});
 

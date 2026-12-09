@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { conversationTagIds } from "../../../../shared/conversation-tags";
 import type { ProjectsPanelModel } from "../components/sidebar/projects/panel/types";
+import { copySessionIdToClipboard, resolveCopyableSessionId } from "../services/copy-session-id";
 import { filterManageSessions, moveSelection, selectionAfterRemoval } from "../services/manage-sessions";
 import { type SidebarConversationInfo, sidebarConversationIdentity } from "../services/sidebar-conversation-projection";
 import { buildSidebarSessionOrdering } from "../services/sidebar-session-order";
@@ -273,6 +274,13 @@ export function useManageSessionsModel(panel: ProjectsPanelModel): ManageSession
 		if (canTag) {
 			items.push({ id: "tags", label: t("manageSessions.moveToTag"), icon: "icon-[solar--tag-linear]" });
 		}
+		if (resolveCopyableSessionId(session.id)) {
+			items.push({
+				id: "copy-session-id",
+				label: t("contextMenu.copySessionId"),
+				icon: "icon-[solar--copy-linear]",
+			});
+		}
 		// 远程项目下的会话，工作目录在远端，系统文件管理器无从显示。
 		if (!isSshProjectUri(session.cwd)) {
 			items.push({
@@ -345,6 +353,13 @@ export function useManageSessionsModel(panel: ProjectsPanelModel): ManageSession
 					setMenuKind("tags");
 					setMenuActiveId(null);
 					return;
+				case "copy-session-id":
+					close();
+					void copySessionIdToClipboard(session.id, {
+						copied: t("contextMenu.sessionIdCopied"),
+						failed: t("contextMenu.copySessionIdFailed"),
+					});
+					return;
 				case "open-in-folder":
 					void window.vetta.shell.showInFolder(session.cwd);
 					close();
@@ -355,7 +370,7 @@ export function useManageSessionsModel(panel: ProjectsPanelModel): ManageSession
 					return;
 			}
 		},
-		[backToList, close, deleteView, menuKind, openTagEditor, pinnedPaths, setPinned, tags, targetView],
+		[backToList, close, deleteView, menuKind, openTagEditor, pinnedPaths, setPinned, t, tags, targetView],
 	);
 
 	const moreRow = useCallback(

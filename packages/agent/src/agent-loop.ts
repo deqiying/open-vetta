@@ -213,6 +213,7 @@ async function runLoop(
 						config.getSteeringMessages,
 						traceChildren ? agentObservation : undefined,
 						config.tracing,
+						limits.maxParallelToolCalls,
 					);
 					toolResults.push(...toolExecution.toolResults);
 					steeringAfterTools = toolExecution.steeringMessages ?? null;

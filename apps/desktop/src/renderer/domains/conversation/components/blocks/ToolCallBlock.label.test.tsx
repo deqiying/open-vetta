@@ -54,6 +54,40 @@ describe("ToolCallBlock Work-mode label", () => {
 		expect(screen.getByText("team_delegate_task")).toBeTruthy();
 		expect(screen.getByText("委派开发工程师实现游戏")).toBeTruthy();
 	});
+
+	it("styles each part by its position: a described command sits in the third slot, a bare file name in the second", () => {
+		const described: ToolCallBlock = {
+			type: "tool_call",
+			toolCallId: "described-bash",
+			toolName: "bash",
+			args: { description: "查看提交历史", command: "git log --oneline" },
+			status: "success",
+		};
+		const bareRead: ToolCallBlock = {
+			type: "tool_call",
+			toolCallId: "bare-read",
+			toolName: "read",
+			args: { path: "src/ThinkingBlockView.tsx" },
+			status: "success",
+		};
+
+		render(
+			<>
+				<ToolCallBlockView block={described} aliased />
+				<ToolCallBlockView block={bareRead} aliased />
+			</>,
+			{ wrapper: Wrapper },
+		);
+
+		const slotOf = (text: string) => screen.getByText(text).getAttribute("data-process-slot");
+		expect(slotOf("执行命令")).toBe("title");
+		expect(slotOf("查看提交历史")).toBe("detail");
+		expect(slotOf("$ git log --oneline")).toBe("secondary");
+		expect(screen.getByText("$ git log --oneline").className).toContain("font-mono");
+		expect(slotOf("读取")).toBe("title");
+		expect(slotOf("ThinkingBlockView.tsx")).toBe("detail");
+		expect(screen.getByText("ThinkingBlockView.tsx").className).not.toContain("font-mono");
+	});
 });
 
 describe("EmbeddedToolCallBlockView details", () => {

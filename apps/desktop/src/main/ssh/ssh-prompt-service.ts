@@ -19,6 +19,7 @@ export interface SshPromptUserRequest {
 	readonly prompt: string;
 	/** 提供「记住」选项吗。一次性验证码和确认类不提供。 */
 	readonly rememberable: boolean;
+	readonly gitOperation?: "fetch" | "pull" | "push";
 }
 
 export interface SshPromptUserAnswer {

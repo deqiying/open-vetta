@@ -151,6 +151,31 @@ describe("McpServerRuntimeToolSource", () => {
 		expect(retiredClient.calls).toEqual([{ name: "lookup", input: { query: "value" } }]);
 		expect(replacementClient.calls).toEqual([]);
 	});
+
+	it("propagates server-level supportsParallelToolCalls and refreshes fingerprint when toggled", async () => {
+		const client = new FakeClient();
+		const port = new MutableServerRuntimePort([binding(client, 1)]);
+		const source = createMcpServerRuntimeToolSource(port);
+
+		const defaultView = await source.refresh();
+		const defaultPublished = defaultView.tools[0];
+		expect(defaultPublished?.tool.supportsParallelToolCalls).toBeUndefined();
+
+		port.bindings = [binding(client, 1, { supportsParallelToolCalls: true })];
+		const parallelView = await source.refresh();
+		const parallelPublished = parallelView.tools[0];
+		expect(parallelPublished?.tool.supportsParallelToolCalls).toBe(true);
+		expect(parallelPublished?.fingerprint).not.toBe(defaultPublished?.fingerprint);
+
+		const turnBinding = parallelPublished?.tool.bindForTurn?.({
+			sessionId: "session",
+			operationId: "turn",
+			reason: "turn",
+			signal: new AbortController().signal,
+		});
+		expect(turnBinding?.tool.supportsParallelToolCalls).toBe(true);
+		await turnBinding?.release();
+	});
 });
 
 class MutableServerRuntimePort implements McpServerRuntimePort {
@@ -225,10 +250,14 @@ class RecordingRegistry implements McpRuntimeToolRegistry {
 	}
 }
 
-function binding(client: McpClientHandle, generation: number): McpServerBinding {
+function binding(
+	client: McpClientHandle,
+	generation: number,
+	configOverrides: { readonly supportsParallelToolCalls?: boolean } = {},
+): McpServerBinding {
 	const view: McpServerBinding["view"] = {
 		name: "search",
-		config: { command: "search" },
+		config: { command: "search", ...configOverrides },
 		status: "ready",
 		generation,
 		tools: [

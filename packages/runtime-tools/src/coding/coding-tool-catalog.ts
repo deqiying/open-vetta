@@ -325,6 +325,7 @@ function freezeToolDefinition(tool: RuntimeToolDefinition): RuntimeToolDefinitio
 		contextSource: tool.contextSource,
 		contextCategory: tool.contextCategory,
 		modelOrder: tool.modelOrder,
+		supportsParallelToolCalls: tool.supportsParallelToolCalls,
 		bindForTurn: tool.bindForTurn,
 		execute: (request: RuntimeToolExecutionRequest) => tool.execute(request),
 	});

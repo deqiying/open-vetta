@@ -31,6 +31,7 @@ export function createCurrentTimeTool(
 		label: "Current Time",
 		description: CURRENT_TIME_TOOL_DESCRIPTION,
 		inputSchema: CurrentTimeToolInputSchema,
+		supportsParallelToolCalls: true,
 		async execute(_request) {
 			const timestamp = formatDateTime(now());
 			return {

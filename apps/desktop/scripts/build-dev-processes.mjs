@@ -40,6 +40,13 @@ const mainBundledWorkspaceInputs = (await readdir(join(repoRoot, "packages"), { 
 	]);
 const tasks = [
 	{
+		name: "git-ssh",
+		command: ["scripts/build-git-ssh.mjs"],
+		env: process.env,
+		inputs: [join(desktopRoot, "scripts", "build-git-ssh.mjs"), join(desktopRoot, "native", "git-ssh")],
+		outputDir: join(desktopRoot, "dist", "git-ssh"),
+	},
+	{
 		name: "preload",
 		command: ["run", "build:preload"],
 		env: developmentEnv,

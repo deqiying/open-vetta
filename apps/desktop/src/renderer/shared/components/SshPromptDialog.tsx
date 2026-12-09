@@ -1,29 +1,18 @@
 import type { SshPromptRequestEvent } from "@/shared/ssh-prompt-ipc";
 import { Button } from "@shared/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@vetta-org/ui/dialog";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/**
- * 回答 OpenSSH 的交互提示：远端账号口令、私钥密码、一次性验证码、首次主机指纹确认。
- *
- * 挂在全局浮层而不是设置页：提示可能由后台的一次工具调用触发，那时用户根本不在设置页。
- */
+/** 全局浮层接管 Git 和远程项目的 SSH 交互；新请求不能覆盖用户正在输入的口令。 */
 export function SshPromptDialog(): JSX.Element | null {
-	const { t } = useTranslation("settings");
-	const [request, setRequest] = useState<SshPromptRequestEvent | null>(null);
-	const [value, setValue] = useState("");
-	const [remember, setRemember] = useState(false);
-
+	const [requests, setRequests] = useState<readonly SshPromptRequestEvent[]>([]);
 	useEffect(() => {
 		const offRequest = window.vetta.ssh.onPromptRequest((event) => {
-			setValue("");
-			setRemember(false);
-			setRequest(event);
+			setRequests((current) => [...current, event]);
 		});
-		// 连接被取消或超时后主进程会收回提示；不关掉的话用户会对着一个答了也没用的框。
 		const offCancel = window.vetta.ssh.onPromptCancelled((id) => {
-			setRequest((current) => (current?.id === id ? null : current));
+			setRequests((current) => current.filter((request) => request.id !== id));
 		});
 		return () => {
 			offRequest();
@@ -31,80 +20,65 @@ export function SshPromptDialog(): JSX.Element | null {
 		};
 	}, []);
 
-	const respond = useCallback(
-		(ok: boolean) => {
-			if (!request) return;
-			window.vetta.ssh.respondToPrompt({
-				id: request.id,
-				ok,
-				...(ok && request.kind !== "confirm" ? { value } : {}),
-				...(ok && request.rememberable && remember ? { remember: true } : {}),
-			});
-			setRequest(null);
-			setValue("");
-		},
-		[remember, request, value],
-	);
-
+	const request = requests[0];
 	if (!request) return null;
+	return (
+		<SshPromptForm key={request.id} request={request} dismiss={() => {
+			setRequests((current) => current.filter((entry) => entry.id !== request.id));
+		}} />
+	);
+}
 
+function SshPromptForm({ request, dismiss }: { request: SshPromptRequestEvent; dismiss: () => void }): JSX.Element {
+	const { t } = useTranslation("settings");
+	const [value, setValue] = useState("");
+	const [remember, setRemember] = useState(false);
 	const isConfirm = request.kind === "confirm";
+	const operation = request.gitOperation ? t(`gitSsh.operations.${request.gitOperation}`) : undefined;
+	const respond = (ok: boolean): void => {
+		if (ok && !isConfirm && value.length === 0) return;
+		window.vetta.ssh.respondToPrompt({
+			id: request.id,
+			ok,
+			...(ok && !isConfirm ? { value } : {}),
+			...(ok && request.rememberable && remember ? { remember: true } : {}),
+		});
+		dismiss();
+	};
 	return (
 		<Dialog open onOpenChange={(open) => !open && respond(false)}>
 			<DialogContent className="max-w-[480px]">
 				<DialogHeader>
-					<DialogTitle>{t(isConfirm ? "sshPromptConfirmTitle" : "sshPromptSecretTitle")}</DialogTitle>
-					<DialogDescription>{t("sshPromptHost", { host: request.hostLabel })}</DialogDescription>
+					<DialogTitle>{t(isConfirm ? "sshPromptConfirmTitle" : operation ? "gitSsh.title" : "sshPromptSecretTitle")}</DialogTitle>
+					<DialogDescription>{operation
+						? t("gitSsh.context", { host: request.hostLabel, operation })
+						: t("sshPromptHost", { host: request.hostLabel })}</DialogDescription>
 				</DialogHeader>
-
-				{/* 原样展示 OpenSSH 的提示：主机名、密钥路径和指纹都在里面，改写就没法核对了。 */}
-				<pre className="max-h-40 overflow-auto rounded-lg bg-muted px-3 py-2 text-[12px] whitespace-pre-wrap text-foreground">
-					{request.prompt}
-				</pre>
-
+				{/* 主机名、密钥路径和指纹必须保留 OpenSSH 原文供用户核对。 */}
+				<pre className="max-h-40 overflow-auto rounded-lg bg-muted px-3 py-2 text-[12px] whitespace-pre-wrap text-foreground">{request.prompt}</pre>
 				{!isConfirm && (
-					<form
-						onSubmit={(event) => {
-							event.preventDefault();
-							respond(true);
-						}}
-					>
+					<form onSubmit={(event) => { event.preventDefault(); respond(true); }}>
 						<label className="flex flex-col gap-1.5">
 							<span className="text-[12px] font-medium text-foreground">
-								{t(request.kind === "verification-code" ? "sshPromptCodeLabel" : "sshPromptSecretLabel")}
+								{t(operation ? "gitSsh.passphrase" : request.kind === "verification-code" ? "sshPromptCodeLabel" : "sshPromptSecretLabel")}
 							</span>
-							<input
-								type="password"
-								value={value}
-								onChange={(event) => setValue(event.target.value)}
+							<input type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)}
 								// biome-ignore lint/a11y/noAutofocus: 对话框唯一的输入，弹出即可输入是这里的预期
-								autoFocus
-								className="h-8 w-full rounded-lg border border-border bg-input px-2.5 text-[13px] text-foreground outline-none focus-visible:border-ring"
+								autoFocus className="h-8 w-full rounded-lg border border-border bg-input px-2.5 text-[13px] text-foreground outline-none focus-visible:border-ring"
 							/>
 						</label>
 						{request.rememberable && (
 							<label className="mt-2 flex items-center gap-2">
-								<input
-									type="checkbox"
-									checked={remember}
-									onChange={(event) => setRemember(event.target.checked)}
-									className="size-3.5"
-								/>
-								<span className="text-[12px] text-muted-foreground">{t("sshPromptRemember")}</span>
+								<input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-3.5" />
+								<span className="text-[12px] text-muted-foreground">{t(operation ? "gitSsh.remember" : "sshPromptRemember")}</span>
 							</label>
 						)}
+						{operation && !request.rememberable && <p className="mt-2 text-[12px] text-muted-foreground">{t("gitSsh.oneTime")}</p>}
 					</form>
 				)}
-
 				<DialogFooter>
-					<Button variant="outline" onClick={() => respond(false)}>
-						{t(isConfirm ? "sshPromptReject" : "cancel")}
-					</Button>
-					<Button
-						variant="primary"
-						disabled={!isConfirm && value.length === 0}
-						onClick={() => respond(true)}
-					>
+					<Button variant="outline" onClick={() => respond(false)}>{t(isConfirm ? "sshPromptReject" : "cancel")}</Button>
+					<Button variant="primary" disabled={!isConfirm && value.length === 0} onClick={() => respond(true)}>
 						{t(isConfirm ? "sshPromptAccept" : "sshPromptSubmit")}
 					</Button>
 				</DialogFooter>

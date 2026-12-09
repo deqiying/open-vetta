@@ -1,9 +1,5 @@
-import { Noto_Serif_SC } from "next/font/google";
+import "@fontsource-variable/noto-serif-sc";
 
-export const displaySerif = Noto_Serif_SC({
-	subsets: ["latin"],
-	weight: ["600", "700"],
-	display: "swap",
-	variable: "--font-vetta-serif",
-	adjustFontFallback: false,
-});
+// Self-hosted variable Noto Serif SC avoids fetching 100+ CJK woff2 slices from
+// fonts.gstatic.com during uncached CI/Turbopack builds.
+export const DISPLAY_SERIF_FONT_FAMILY = "Noto Serif SC Variable";

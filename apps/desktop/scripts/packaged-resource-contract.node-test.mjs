@@ -10,6 +10,7 @@ import {
 	cliLauncherRelativePath,
 	findForbiddenExtraResources,
 	findPackagedResourceViolations,
+	gitSshResourcePaths,
 	readAsarHeader,
 	resolvePackagedResourcesDir,
 	resolvePlatformTagFromBuilderContext,
@@ -77,7 +78,10 @@ function packagedApp(
 	}
 	for (const directory of extraDirs) mkdirSync(join(resourcesDir, directory), { recursive: true });
 	if (cli) {
-		for (const tag of CLI_PLATFORM_TAGS[platform]) writeResource(resourcesDir, cliLauncherRelativePath(tag), "launcher");
+		for (const tag of CLI_PLATFORM_TAGS[platform]) {
+			writeResource(resourcesDir, cliLauncherRelativePath(tag), "launcher");
+			for (const resource of gitSshResourcePaths(tag)) writeResource(resourcesDir, resource, "git ssh");
+		}
 		writeResource(resourcesDir, CLI_BUNDLE_RELATIVE_PATH, "// cli");
 	}
 	return { root, appOutDir, resourcesDir };
@@ -211,6 +215,8 @@ test("requires the small vetta CLI launcher and its bundle in every release pack
 		[
 			"linux-x64 package is missing the vetta CLI launcher Resources/cli-app/bin/linux-x64/vetta",
 			"linux-x64 package is missing the bundled vetta CLI Resources/coding-agent/dist/vetta-cli.mjs",
+			"linux-x64 package is missing the Git SSH resource Resources/cli-app/bin/linux-x64/vetta-git-ssh",
+			"linux-x64 package is missing the Git SSH resource Resources/cli-app/bin/linux-x64/git-ssh-client.cjs",
 		],
 	);
 });

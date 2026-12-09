@@ -172,29 +172,36 @@ function findPreviousPrimaryAnswerIndex(blocks: ContentBlock[], beforeIndex: num
 	return -1;
 }
 
-export function getAssistantFoldData(
-	blocks: ContentBlock[],
-	customToolNames: ReadonlySet<string>,
-): AssistantFoldData | null {
+function findProcessBoundary(blocks: ContentBlock[], customToolNames: ReadonlySet<string>) {
 	const lastProcessIndex = findLastProcessBlockIndex(blocks, customToolNames);
 	if (lastProcessIndex === -1) return null;
 
-	// 答案区起点：默认是最后一个过程块之后；一旦出现插件产物，则退到「该产物之前最后一次
-	// 真实工具调用」之后——否则产物上方那段引出它的结论文字会被划进过程区一起折走，产物
-	// 就成了没有上下文的孤块。产物之后的过程块因此落进答案区、不再被折叠（见 docs/adr/0047）。
+	// 插件产物和引出产物的文字属于答案区，过程汇总也使用同一条分界（见 ADR-0047）。
 	const firstArtifactIndex = blocks.findIndex((block) => isArtifactToolUiBlock(block, customToolNames));
 	const answerStart =
 		firstArtifactIndex === -1
 			? lastProcessIndex + 1
-			: Math.min(
-					findLastProcessBlockIndex(blocks.slice(0, firstArtifactIndex), customToolNames) + 1,
-					lastProcessIndex + 1,
-				);
+			: findLastProcessBlockIndex(blocks.slice(0, firstArtifactIndex), customToolNames) + 1;
+	return { lastProcessIndex, answerStart, hasArtifact: firstArtifactIndex !== -1 };
+}
+
+export function getLiveProcessBlocks(blocks: ContentBlock[], customToolNames: ReadonlySet<string>): ContentBlock[] {
+	const boundary = findProcessBoundary(blocks, customToolNames);
+	return boundary ? blocks.slice(0, boundary.answerStart) : [];
+}
+
+export function getAssistantFoldData(
+	blocks: ContentBlock[],
+	customToolNames: ReadonlySet<string>,
+): AssistantFoldData | null {
+	const boundary = findProcessBoundary(blocks, customToolNames);
+	if (!boundary) return null;
+	const { lastProcessIndex, answerStart } = boundary;
 	const answerBlocks = blocks.slice(answerStart);
 	const trailingTextBlocks = answerBlocks.filter(
 		(block): block is TextBlock => block.type === "text" && block.text.trim().length > 0,
 	);
-	const hasArtifact = answerBlocks.some((block) => isArtifactToolUiBlock(block, customToolNames));
+	const { hasArtifact } = boundary;
 	// 光有产物、没有收尾文字也算有答案，照样值得折叠出来。
 	if (trailingTextBlocks.length === 0 && !hasArtifact) return null;
 

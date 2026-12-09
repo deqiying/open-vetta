@@ -6640,6 +6640,9 @@
           "debug": {
             "type": "boolean"
           },
+          "supportsParallelToolCalls": {
+            "type": "boolean"
+          },
           "scope": {
             "anyOf": [
               {
@@ -6720,6 +6723,9 @@
                   },
                   "debug": {
                     "type": "boolean"
+                  },
+                  "supportsParallelToolCalls": {
+                    "type": "boolean"
                   }
                 }
               },
@@ -6765,6 +6771,9 @@
                     "type": "integer"
                   },
                   "debug": {
+                    "type": "boolean"
+                  },
+                  "supportsParallelToolCalls": {
                     "type": "boolean"
                   }
                 }
@@ -6863,6 +6872,9 @@
             "type": "number"
           },
           "debug": {
+            "type": "boolean"
+          },
+          "supportsParallelToolCalls": {
             "type": "boolean"
           },
           "scope": {

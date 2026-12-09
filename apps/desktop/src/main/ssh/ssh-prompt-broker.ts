@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BrowserWindow, ipcMain } from "electron";
+import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import {
 	SSH_PROMPT_CHANNELS,
 	type SshPromptRequestEvent,
@@ -12,7 +12,7 @@ const PROMPT_TIMEOUT_MS = 3 * 60 * 1000;
 
 interface PendingPrompt {
 	resolve: (answer: SshPromptUserAnswer) => void;
-	timer: NodeJS.Timeout;
+	owners: readonly WebContents[];
 }
 
 const pending = new Map<string, PendingPrompt>();
@@ -23,49 +23,51 @@ let registered = false;
  *
  * 超时和窗口全关都按「拒绝」处理：确认类提示绝不能因为没人应答就变成默认同意。
  */
-export function askSshPromptInRenderer(request: SshPromptUserRequest): Promise<SshPromptUserAnswer> {
+export function askSshPromptInRenderer(
+	request: SshPromptUserRequest,
+	scope?: { owner: WebContents; signal: AbortSignal },
+): Promise<SshPromptUserAnswer> {
 	ensureRegistered();
-	const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed() && !win.webContents.isDestroyed());
-	if (windows.length === 0) return Promise.resolve({ ok: false });
+	const owners = (
+		scope
+			? [scope.owner]
+			: BrowserWindow.getAllWindows()
+					.filter((window) => !window.isDestroyed())
+					.map((window) => window.webContents)
+	).filter((owner) => !owner.isDestroyed());
+	if (owners.length === 0 || scope?.signal.aborted) return Promise.resolve({ ok: false });
 
 	const id = randomUUID();
-	const event: SshPromptRequestEvent = {
-		id,
-		hostId: request.hostId,
-		hostLabel: request.hostLabel,
-		kind: request.kind,
-		prompt: request.prompt,
-		rememberable: request.rememberable,
-	};
-
+	const event: SshPromptRequestEvent = { id, ...request };
 	return new Promise<SshPromptUserAnswer>((resolve) => {
+		const cancel = (): void => settle({ ok: false });
 		const settle = (answer: SshPromptUserAnswer): void => {
-			const entry = pending.get(id);
-			if (!entry) return;
-			pending.delete(id);
-			clearTimeout(entry.timer);
-			for (const win of BrowserWindow.getAllWindows()) {
-				if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
-				win.webContents.send(SSH_PROMPT_CHANNELS.CANCEL, id);
+			if (!pending.delete(id)) return;
+			clearTimeout(timer);
+			scope?.signal.removeEventListener("abort", cancel);
+			scope?.owner.removeListener("destroyed", cancel);
+			for (const owner of owners) {
+				if (!owner.isDestroyed()) owner.send(SSH_PROMPT_CHANNELS.CANCEL, id);
 			}
 			resolve(answer);
 		};
-		const timer = setTimeout(() => settle({ ok: false }), PROMPT_TIMEOUT_MS);
+		const timer = setTimeout(cancel, PROMPT_TIMEOUT_MS);
 		timer.unref?.();
-		pending.set(id, { resolve: settle, timer });
-		// 广播给所有窗口：用户可能正看着其它窗口而不是主窗口。先答的那个算数。
-		for (const win of windows) win.webContents.send(SSH_PROMPT_CHANNELS.REQUEST, event);
+		pending.set(id, { resolve: settle, owners });
+		scope?.signal.addEventListener("abort", cancel, { once: true });
+		scope?.owner.once("destroyed", cancel);
+		for (const owner of owners) owner.send(SSH_PROMPT_CHANNELS.REQUEST, event);
 	});
 }
 
 function ensureRegistered(): void {
 	if (registered) return;
 	registered = true;
-	ipcMain.on(SSH_PROMPT_CHANNELS.RESPOND, (_event, payload: unknown) => {
+	ipcMain.on(SSH_PROMPT_CHANNELS.RESPOND, (event, payload: unknown) => {
 		const response = payload as Partial<SshPromptResponse> | undefined;
 		if (!response || typeof response.id !== "string") return;
 		const entry = pending.get(response.id);
-		if (!entry) return;
+		if (!entry?.owners.includes(event.sender) || event.senderFrame !== event.sender.mainFrame) return;
 		entry.resolve({
 			ok: response.ok === true,
 			...(typeof response.value === "string" ? { value: response.value } : {}),

@@ -24,11 +24,13 @@ import { ReadImageView } from "./tool-views/ReadImageView";
 import { WriteContentView } from "./tool-views/WriteContentView";
 import { formatDurationPrecise, formatPhases, formatStartedAt } from "./tool-views/shared/format";
 import { getStringArg, parseMcpTool } from "./tool-views/shared/parse-tool";
+import { diffStatsViewProps, getToolCallDiffStats } from "./tool-views/shared/tool-diff-stats";
 import { ToolPathTooltip } from "./tool-views/shared/ToolPathTooltip";
 
 interface ToolCallBlockProps {
 	block: ToolCallBlock;
 	exportMode?: boolean;
+	liveDiff?: boolean;
 	/** Work 模式传 true：工具名走 i18n 语义别名。 */
 	aliased?: boolean;
 }
@@ -387,8 +389,11 @@ function EmbeddedToolCallDetails({
 export function ToolCallBlockViewHost({
 	block,
 	exportMode = false,
+	liveDiff = false,
 	aliased = false,
 }: ToolCallBlockProps): JSX.Element {
+	const { t } = useTranslation("chat");
+	const diff = diffStatsViewProps(getToolCallDiffStats(block, liveDiff && !exportMode), t, "tool", !exportMode);
 	const projection = projectToolCallBlock(block, exportMode);
 	const label = useToolCallLabel(block, aliased);
 	const pluginSlot = useToolCallPluginSlot(block.toolName);
@@ -431,34 +436,26 @@ export function ToolCallBlockViewHost({
 					{label.detail ? (
 						label.detailTitle ? (
 							<ToolPathTooltip path={label.detailTitle} exportMode={exportMode}>
-								<ToolCall.Detail>{label.detail}</ToolCall.Detail>
+								<ToolCall.Detail code={label.detailIsCode}>{label.detail}</ToolCall.Detail>
 							</ToolPathTooltip>
 						) : (
-							<ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail>
+							<ToolCall.Detail title={label.detail} code={label.detailIsCode}>
+								{label.detail}
+							</ToolCall.Detail>
 						)
 					) : null}
 					{label.secondary ? (
 						label.secondaryTitle ? (
 							<ToolPathTooltip path={label.secondaryTitle} exportMode={exportMode}>
-								<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
-									{label.secondary}
-								</span>
+								<ToolCall.Secondary code={label.secondaryIsCode}>{label.secondary}</ToolCall.Secondary>
 							</ToolPathTooltip>
 						) : (
-							<span
-								title={label.secondary}
-								className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
-							>
+							<ToolCall.Secondary title={label.secondary} code={label.secondaryIsCode}>
 								{label.secondary}
-							</span>
+							</ToolCall.Secondary>
 						)
 					) : null}
-					{projection.diffStats ? (
-						<ToolCall.DiffStats
-							additions={projection.diffStats.additions}
-							deletions={projection.diffStats.deletions}
-						/>
-					) : null}
+					{diff ? <ToolCall.DiffStats {...diff} /> : null}
 					{projection.isPending && projection.currentPhase ? (
 						<ToolCall.Phase>{projection.currentPhase}</ToolCall.Phase>
 					) : null}

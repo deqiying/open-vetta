@@ -275,6 +275,9 @@
 		"rename": "重命名",
 		"pin": "置顶会话",
 		"unpin": "取消置顶",
+		"copySessionId": "复制会话 ID",
+		"sessionIdCopied": "已复制会话 ID",
+		"copySessionIdFailed": "复制会话 ID 失败",
 		"openArtifactDir": "打开产物目录",
 		"delete": "删除",
 		"tags": {

@@ -19,18 +19,9 @@ import { TextBlockView } from "../blocks/TextBlock";
 import { ConciseThinkingBlockView } from "../blocks/ThinkingBlock";
 import { EmbeddedToolCallBlockView, ToolCallBlockView } from "../blocks/ToolCallBlock";
 import { formatDurationCompact } from "../blocks/tool-views/shared/format";
-import {
-	getShellCommand,
-	getToolSkillName,
-	parseMcpTool,
-	type ToolLabelResult,
-	toolAlias,
-	toolIcon,
-	toolLabel,
-	truncateFirstLine,
-} from "../blocks/tool-views/shared/parse-tool";
+import { getToolSkillName, parseMcpTool, toolIcon, toolLabel } from "../blocks/tool-views/shared/parse-tool";
 import { ToolPathTooltip } from "../blocks/tool-views/shared/ToolPathTooltip";
-import { getToolCallDiffStats } from "../blocks/tool-views/shared/tool-diff-stats";
+import { diffStatsViewProps, getToolCallDiffStats } from "../blocks/tool-views/shared/tool-diff-stats";
 import { ContentRenderer } from "./ContentRendering";
 import { useExpansion } from "./expansionStore";
 import { buildProcessSummaryView, buildSemanticGroupTitle, summarizeProcessBlocks } from "./processSummaryModel";
@@ -78,60 +69,25 @@ function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: s
 	};
 }
 
-/** Row text: always keep tool alias/identity as prefix, with description primary and arg preview secondary. */
-function rowText(
-	block: ToolCallBlock,
-	label: ToolLabelResult,
-): {
-	prefix?: string;
-	text: string;
-	textTooltip?: string;
-	secondary?: string;
-	secondaryTooltip?: string;
-} {
-	const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
-	const shellCommand = getShellCommand(block);
-	const skillName = getToolSkillName(block);
-
-	if (skillName) {
-		const skillArgs = typeof block.args.args === "string" ? block.args.args.trim() : "";
-		const text = description || skillArgs || toolAlias(block.toolName);
-		const secondary = description && skillArgs ? skillArgs : undefined;
-		return { text, ...(secondary ? { secondary } : {}) };
-	}
-
-	if (shellCommand) {
-		const commandPreview = `$ ${truncateFirstLine(shellCommand, 48)}`;
-		return {
-			prefix: toolAlias(block.toolName),
-			text: description || commandPreview,
-			...(description ? { secondary: commandPreview } : {}),
-		};
-	}
-
-	return {
-		prefix: label.name,
-		text: label.detail,
-		...(label.detailTitle ? { textTooltip: label.detailTitle } : {}),
-		...(label.secondary ? { secondary: label.secondary } : {}),
-		...(label.secondaryTitle ? { secondaryTooltip: label.secondaryTitle } : {}),
-	};
-}
 
 interface StageRowProps {
 	block: ToolCallBlock;
 	exportMode: boolean;
+	liveDiff: boolean;
+	animateDiff: boolean;
 }
 
-const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
+const StageRow = memo(function StageRow({ block, exportMode, liveDiff, animateDiff }: StageRowProps) {
 	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`);
 	const { t } = useTranslation("chat");
 	const label = useToolCallLabel(block, true);
-	const { prefix, text, textTooltip, secondary, secondaryTooltip } = rowText(block, label);
 	const mcp = parseMcpTool(block.toolName);
 	const skillName = getToolSkillName(block);
+	// 技能标签本身就是位置一，不再重复「加载技能」；没有描述和参数时位置二用别名占位。
+	const title = skillName ? null : label.name;
+	const detail = skillName ? label.detail || label.name : label.detail;
 	const semantic = getRowSemanticIcon(block);
-	const diffStats = getToolCallDiffStats(block);
+	const diff = diffStatsViewProps(getToolCallDiffStats(block, liveDiff), t, "tool", animateDiff);
 	const durationLabel = block.durationMs !== undefined ? formatDurationCompact(block.durationMs) : null;
 
 	return (
@@ -149,28 +105,32 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 							<span className="truncate">{t("messageList.processSummary.mcpChip", { server: mcp.server })}</span>
 						</ToolCall.Server>
 					) : null}
-					{prefix ? <ProgressGroup.RowLabel>{prefix}</ProgressGroup.RowLabel> : null}
-					{text ? (
-						textTooltip ? (
-							<ToolPathTooltip path={textTooltip} exportMode={exportMode}>
-								<ProgressGroup.RowText>{text}</ProgressGroup.RowText>
+					{title ? <ProgressGroup.RowLabel>{title}</ProgressGroup.RowLabel> : null}
+					{detail ? (
+						label.detailTitle ? (
+							<ToolPathTooltip path={label.detailTitle} exportMode={exportMode}>
+								<ProgressGroup.RowText code={label.detailIsCode}>{detail}</ProgressGroup.RowText>
 							</ToolPathTooltip>
 						) : (
-							<ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText>
+							<ProgressGroup.RowText title={detail} code={label.detailIsCode}>
+								{detail}
+							</ProgressGroup.RowText>
 						)
 					) : null}
-					{secondary ? (
-						secondaryTooltip ? (
-							<ToolPathTooltip path={secondaryTooltip} exportMode={exportMode}>
-								<ProgressGroup.RowSecondary>{secondary}</ProgressGroup.RowSecondary>
+					{label.secondary ? (
+						label.secondaryTitle ? (
+							<ToolPathTooltip path={label.secondaryTitle} exportMode={exportMode}>
+								<ProgressGroup.RowSecondary code={label.secondaryIsCode}>
+									{label.secondary}
+								</ProgressGroup.RowSecondary>
 							</ToolPathTooltip>
 						) : (
-							<ProgressGroup.RowSecondary title={secondary}>{secondary}</ProgressGroup.RowSecondary>
+							<ProgressGroup.RowSecondary title={label.secondary} code={label.secondaryIsCode}>
+								{label.secondary}
+							</ProgressGroup.RowSecondary>
 						)
 					) : null}
-					{diffStats ? (
-						<ToolCallDiffStats additions={diffStats.additions} deletions={diffStats.deletions} />
-					) : null}
+					{diff ? <ToolCallDiffStats {...diff} /> : null}
 					<span className="ml-auto flex shrink-0 items-center gap-1.5">
 						{durationLabel ? (
 							<ProgressGroup.Meta>{durationLabel}</ProgressGroup.Meta>
@@ -194,6 +154,7 @@ interface StageGroupProps {
 	exportMode: boolean;
 	isLiveActivity: boolean;
 	isStreamingMessage: boolean;
+	liveDiff: boolean;
 	liveThinkingId?: string | null;
 }
 
@@ -203,6 +164,7 @@ const StageGroup = memo(function StageGroup({
 	exportMode,
 	isLiveActivity,
 	isStreamingMessage,
+	liveDiff,
 	liveThinkingId,
 }: StageGroupProps) {
 	const preferences = useAtomValue(chatDisplayPreferencesAtom);
@@ -229,7 +191,8 @@ const StageGroup = memo(function StageGroup({
 		liveTitle = phase || description || toolLabel(activity.block, true).name;
 	}
 
-	const summaryStats = summarizeProcessBlocks(segment.blocks, { showThinking: preferences.showThinking });
+	const summaryStats = summarizeProcessBlocks(segment.blocks, { showThinking: preferences.showThinking, liveDiff });
+	const diff = diffStatsViewProps(summaryStats.diff, t, "process", !exportMode);
 	const summaryView = buildProcessSummaryView(summaryStats, {
 		toolCount: (count) => t("messageList.processSummary.toolCount", { count }),
 		shellCount: (count) => t("messageList.processSummary.shellCount", { count }),
@@ -257,6 +220,7 @@ const StageGroup = memo(function StageGroup({
 					{summaryView.metrics.length > 0 ? (
 						<ProcessSummaryMetrics metrics={summaryView.metrics} size="compact" className="ml-1" />
 					) : null}
+					{diff ? <ToolCallDiffStats {...diff} /> : null}
 					{summaryView.chips.length > 0 ? <ProcessSummaryChips chips={summaryView.chips} /> : null}
 					<ProgressGroup.Chevron />
 				</ProgressGroup.Trigger>
@@ -264,7 +228,13 @@ const StageGroup = memo(function StageGroup({
 					{/* thinking 与工具调用按原顺序同列，展开阶段后可见。 */}
 					{segment.blocks.map((block) =>
 						block.type === "tool_call" ? (
-							<StageRow key={block.toolCallId} block={block} exportMode={exportMode} />
+							<StageRow
+								key={block.toolCallId}
+								block={block}
+								exportMode={exportMode}
+								liveDiff={liveDiff}
+								animateDiff={expanded && !exportMode}
+							/>
 						) : (
 							<ContentRenderer key={block.id} block={block} exportMode={exportMode}>
 								{/* 进行中的思考就地带标题展示滚底窗口，不脱离所属阶段组。 */}
@@ -295,6 +265,7 @@ interface WorkSegmentRendererProps {
 	isLiveActivity?: boolean;
 	/** Whether the enclosing assistant message is still streaming. */
 	isStreamingMessage?: boolean;
+	liveDiff?: boolean;
 	/** Whether this segment sits inside the process flow (styles intermediate text as sub-narrative). */
 	isProcessSegment?: boolean;
 	/** 仍在追加的 thinking block id：就地换成实时滚动卡片。 */
@@ -312,6 +283,7 @@ function arePropsEqual(previous: WorkSegmentRendererProps, next: WorkSegmentRend
 		previous.isStreamingTail !== next.isStreamingTail ||
 		previous.isLiveActivity !== next.isLiveActivity ||
 		previous.isStreamingMessage !== next.isStreamingMessage ||
+		previous.liveDiff !== next.liveDiff ||
 		previous.isProcessSegment !== next.isProcessSegment ||
 		previous.liveThinkingId !== next.liveThinkingId ||
 		previous.animateIn !== next.animateIn ||
@@ -347,6 +319,7 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 	isStreamingTail = false,
 	isLiveActivity = false,
 	isStreamingMessage = false,
+	liveDiff = isStreamingMessage,
 	isProcessSegment = false,
 	liveThinkingId,
 	animateIn = false,
@@ -366,6 +339,7 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				exportMode={exportMode}
 				isLiveActivity={isLiveActivity}
 				isStreamingMessage={isStreamingMessage}
+				liveDiff={liveDiff && !exportMode}
 				liveThinkingId={liveThinkingId}
 			/>
 		);
@@ -406,6 +380,7 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 				exportMode={exportMode}
 				isLiveActivity={isLiveActivity}
 				isStreamingMessage={isStreamingMessage}
+				liveDiff={liveDiff && !exportMode}
 				liveThinkingId={liveThinkingId}
 			/>
 		);
@@ -442,7 +417,7 @@ export const WorkSegmentRenderer = memo(function WorkSegmentRenderer({
 						onTeamMemberOpen={onTeamMemberOpen}
 					/>
 				) : (
-					<ToolCallBlockView block={segment.block} exportMode={exportMode} aliased />
+					<ToolCallBlockView block={segment.block} exportMode={exportMode} liveDiff={liveDiff} aliased />
 				);
 				break;
 			case "error":

@@ -26,6 +26,7 @@ import { declareCodingAgentPlatformTools } from "../../src/tool-policy/platform-
 
 const SESSION_IDS = [
 	"sandbox-read-session",
+	"sandbox-concurrent-read-session",
 	"sandbox-deny-session",
 	"sandbox-shell-session",
 	"sandbox-sibling-session",
@@ -317,6 +318,75 @@ describe("session read roots (sibling projects, ADR-0159)", () => {
 			expect(ctx.prompts).toHaveLength(1);
 		} finally {
 			await ctx.cleanup();
+		}
+	});
+
+	it("preserves supportsParallelToolCalls across sandbox wrappers and deduplicates concurrent session grants", async () => {
+		const cwd = await mkdtemp(join(tmpdir(), "vetta-sandbox-concurrent-workspace-"));
+		const outsideRoot = await mkdtemp(join(tmpdir(), "vetta-sandbox-concurrent-outside-"));
+		const outsidePath = join(outsideRoot, "shared.txt");
+		await writeFile(outsidePath, "concurrent-content", "utf8");
+		let promptCalls = 0;
+		let releaseFirstPrompt!: () => void;
+		const firstPromptStarted = new Promise<void>((resolve) => {
+			const original = resolve;
+			releaseFirstPrompt = original;
+		});
+		let promptEntered!: () => void;
+		const promptIsActive = new Promise<void>((resolve) => {
+			promptEntered = resolve;
+		});
+		try {
+			const authorization: CodingAgentSandboxAuthorizationPort = {
+				isAvailable: () => true,
+				request: async () => {
+					promptCalls += 1;
+					promptEntered();
+					await firstPromptStarted;
+					return "allow_session";
+				},
+			};
+			const registrations = createCodingAgentSandboxToolRegistrations({
+				cwd,
+				authorization,
+				getSessionId: () => "sandbox-concurrent-read-session",
+				environment: {
+					createToolSet: () =>
+						createNodeSandboxCodingToolEnvironment({
+							cwd,
+							platform: "linux",
+							commandOperations: {
+								async exec(_command, _cwd, execOptions) {
+									execOptions.onData(Buffer.from("ok"));
+									return { exitCode: 0 };
+								},
+							},
+							editPathPolicy: { getRejectionReason: () => undefined },
+							writePathPolicy: { getRejectionReason: () => undefined },
+						}),
+				},
+			});
+			const readTool = requireTool(registrations, "read");
+			const bashTool = requireTool(registrations, "bash");
+			const editTool = requireTool(registrations, "edit");
+			const writeTool = requireTool(registrations, "write");
+
+			expect(readTool.supportsParallelToolCalls).toBe(true);
+			expect(bashTool.supportsParallelToolCalls).toBe(true);
+			expect(editTool.supportsParallelToolCalls).toBe(false);
+			expect(writeTool.supportsParallelToolCalls).toBe(false);
+
+			const first = readTool.execute(createRequest("sandbox-concurrent-read-session", { path: outsidePath }));
+			const second = readTool.execute(createRequest("sandbox-concurrent-read-session", { path: outsidePath }));
+			await promptIsActive;
+			releaseFirstPrompt();
+
+			const [firstResult, secondResult] = await Promise.all([first, second]);
+			expect(promptCalls).toBe(1);
+			expect(firstResult.content).toEqual(secondResult.content);
+		} finally {
+			await rm(cwd, { recursive: true, force: true });
+			await rm(outsideRoot, { recursive: true, force: true });
 		}
 	});
 });

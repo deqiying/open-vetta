@@ -13,7 +13,13 @@ import {
 	PROCESS_ICON_TONE,
 	PROCESS_TEXT_SIZE,
 	PROCESS_TEXT_TONE,
+	type ProcessRowSlot,
+	processRowSlotClassName,
 } from "./process-typography";
+import { ToolCallDiffStats } from "./ToolCallDiffStats";
+
+export type { ToolCallDiffStatsProps } from "./ToolCallDiffStats";
+export { ToolCallDiffStats };
 
 const ROW_BUTTON =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors";
@@ -142,14 +148,37 @@ export const ToolCallSkillBadge = createTextPrimitive(
 	"ToolCall.SkillBadge",
 	"conversation-detail-badge rounded-full border border-primary/25 bg-primary/10 text-primary",
 );
-export const ToolCallName = createTextPrimitive(
-	"ToolCall.Name",
-	`shrink-0 font-medium ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.emphasis}`,
-);
-export const ToolCallDetail = createTextPrimitive(
-	"ToolCall.Detail",
-	`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}`,
-);
+interface ToolCallSlotProps extends ToolCallTextPrimitiveProps {
+	/** 命令、匹配模式这类内容用等宽字体。 */
+	readonly code?: boolean;
+}
+
+/** 行内三个位置的文字部件，样式与分组里的工具行共用 process-typography。 */
+function createSlotPrimitive(displayName: string, slot: ProcessRowSlot) {
+	const Primitive = forwardRef<HTMLSpanElement, ToolCallSlotProps>(function Primitive(
+		{ asChild = false, code = false, className, ...props },
+		forwardedRef,
+	) {
+		const Comp = asChild ? Slot.Root : "span";
+		return (
+			<Comp
+				ref={forwardedRef}
+				data-process-slot={slot}
+				className={processRowSlotClassName(slot, code, className)}
+				{...props}
+			/>
+		);
+	});
+	Primitive.displayName = displayName;
+	return Primitive;
+}
+
+/** 位置一：工具名称。 */
+export const ToolCallName = createSlotPrimitive("ToolCall.Name", "title");
+/** 位置二：调用描述；没有描述时是文件名、命令等主参数。 */
+export const ToolCallDetail = createSlotPrimitive("ToolCall.Detail", "detail");
+/** 位置三：有描述时退到这里的主参数，窄窗口时隐藏。 */
+export const ToolCallSecondary = createSlotPrimitive("ToolCall.Secondary", "secondary");
 export const ToolCallPhase = createTextPrimitive(
 	"ToolCall.Phase",
 	`tool-call-shimmer-text min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
@@ -158,29 +187,6 @@ export const ToolCallBadge = createTextPrimitive(
 	"ToolCall.Badge",
 	`ml-auto shrink-0 tabular-nums ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
 );
-
-export interface ToolCallDiffStatsProps {
-	readonly additions: number;
-	readonly deletions: number;
-	readonly className?: string;
-}
-
-export function ToolCallDiffStats({
-	additions,
-	deletions,
-	className,
-}: ToolCallDiffStatsProps): JSX.Element | null {
-	if (additions <= 0 && deletions <= 0) return null;
-	return (
-		<span
-			data-slot="tool-call-diff-stats"
-			className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums${className ? ` ${className}` : ""}`}
-		>
-			{additions > 0 ? <span className="text-emerald-400">+{additions}</span> : null}
-			{deletions > 0 ? <span className="text-destructive">−{deletions}</span> : null}
-		</span>
-	);
-}
 
 export function ToolCallChevron(): JSX.Element | null {
 	const { canExpand, expanded } = useToolCallContext("ToolCall.Chevron");
@@ -216,6 +222,7 @@ export const ToolCall = {
 	SkillBadge: ToolCallSkillBadge,
 	Name: ToolCallName,
 	Detail: ToolCallDetail,
+	Secondary: ToolCallSecondary,
 	Phase: ToolCallPhase,
 	Badge: ToolCallBadge,
 	DiffStats: ToolCallDiffStats,

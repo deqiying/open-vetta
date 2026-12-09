@@ -158,6 +158,9 @@ function redactServer(name: string, server: McpServerConfigData, origin?: McpSer
 		...(server.autoApprove === undefined ? {} : { autoApprove: [...server.autoApprove] }),
 		...(server.startupTimeout === undefined ? {} : { startupTimeout: server.startupTimeout }),
 		...(server.debug === undefined ? {} : { debug: server.debug }),
+		...(server.supportsParallelToolCalls === undefined
+			? {}
+			: { supportsParallelToolCalls: server.supportsParallelToolCalls }),
 	};
 	if (isRemoteMcpServer(server)) {
 		const headers = redactRecordSecrets(server.headers, [

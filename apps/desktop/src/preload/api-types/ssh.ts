@@ -120,4 +120,5 @@ export interface DesktopSshApi {
 	/** 提示已失效（连接取消或超时），关掉界面即可。 */
 	onPromptCancelled(listener: (id: string) => void): () => void;
 	respondToPrompt(response: SshPromptResponse): void;
+	forgetGitPassphrases(): Promise<void>;
 }

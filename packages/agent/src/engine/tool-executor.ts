@@ -1,5 +1,10 @@
 import { Value } from "@sinclair/typebox/value";
 import type { Message, ToolCall, ToolResultMessage } from "@vetta/ai";
+import {
+	DEFAULT_MAX_PARALLEL_TOOL_CALLS,
+	partitionToolCallWaves,
+	runWaveWithConcurrency,
+} from "../shared/tool-batch-scheduler.js";
 import { AgentToolExecutionError } from "../tool-execution-error.js";
 import type {
 	AgentExecutionEvent,
@@ -19,6 +24,7 @@ interface ExecuteToolCallsRequest {
 	readonly policy: AgentToolPolicy;
 	readonly emit: (event: AgentExecutionEvent) => void;
 	readonly takeSteeringMessages?: AgentInputCollector;
+	readonly maxParallelToolCalls?: number;
 }
 
 export interface ToolExecutionBatchResult {
@@ -28,11 +34,27 @@ export interface ToolExecutionBatchResult {
 
 export async function executeRuntimeToolCalls(request: ExecuteToolCallsRequest): Promise<ToolExecutionBatchResult> {
 	const results: ToolResultMessage[] = [];
-	for (let index = 0; index < request.calls.length; index += 1) {
-		const call = request.calls[index];
+	const toolByName = buildFirstMatchToolMap(request.tools);
+	const waves = partitionToolCallWaves(
+		request.calls,
+		(call) => toolByName.get(call.name)?.supportsParallelToolCalls === true,
+	);
+	const maxConcurrency = request.maxParallelToolCalls ?? DEFAULT_MAX_PARALLEL_TOOL_CALLS;
+	let processedCount = 0;
+
+	for (const wave of waves) {
 		request.signal.throwIfAborted();
-		const result = await executeOne(call, request);
-		results.push(result);
+		const waveResults =
+			wave.mode === "parallel" && wave.calls.length > 1 && maxConcurrency > 1
+				? await runWaveWithConcurrency(
+						wave.calls,
+						maxConcurrency,
+						(call) => executeOne(call, request, toolByName),
+						request.signal,
+					)
+				: [await executeOne(wave.calls[0], request, toolByName)];
+		results.push(...waveResults);
+		processedCount += wave.calls.length;
 
 		const steeringMessages = await request.takeSteeringMessages?.({
 			modelCallIndex: request.modelCallIndex + 1,
@@ -40,7 +62,7 @@ export async function executeRuntimeToolCalls(request: ExecuteToolCallsRequest):
 			signal: request.signal,
 		});
 		if (steeringMessages && steeringMessages.length > 0) {
-			for (const skippedCall of request.calls.slice(index + 1)) {
+			for (const skippedCall of request.calls.slice(processedCount)) {
 				results.push(skipToolCall(skippedCall, request.emit));
 			}
 			return { results, steeringMessages };
@@ -49,10 +71,22 @@ export async function executeRuntimeToolCalls(request: ExecuteToolCallsRequest):
 	return { results };
 }
 
-async function executeOne(call: ToolCall, request: ExecuteToolCallsRequest): Promise<ToolResultMessage> {
+function buildFirstMatchToolMap(tools: readonly RuntimeToolDefinition[]): ReadonlyMap<string, RuntimeToolDefinition> {
+	const map = new Map<string, RuntimeToolDefinition>();
+	for (const tool of tools) {
+		if (!map.has(tool.name)) map.set(tool.name, tool);
+	}
+	return map;
+}
+
+async function executeOne(
+	call: ToolCall,
+	request: ExecuteToolCallsRequest,
+	toolByName: ReadonlyMap<string, RuntimeToolDefinition>,
+): Promise<ToolResultMessage> {
 	const startedAt = Date.now();
 	const phases: AgentToolPhase[] = [];
-	const tool = request.tools.find((candidate) => candidate.name === call.name);
+	const tool = toolByName.get(call.name);
 	let result: ToolResultMessage;
 
 	if (!tool) {

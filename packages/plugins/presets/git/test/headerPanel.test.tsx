@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitHeaderPanel } from "../src/components/HeaderStatusAction";
 import { setHeaderRepoCwd } from "../src/git/headerStatus";
-import { setGitCommand, setPanelOpener } from "../src/git/runtime";
+import { setGitCommand, setPanelOpener, setUiApi } from "../src/git/runtime";
 
 vi.mock("@vetta-org/plugin-sdk", () => ({
 	useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key), locale: "en" }),
@@ -16,7 +16,7 @@ const hash = "a".repeat(40);
 /** 一份「索引为空、工作区有一个改动」的 porcelain 输出。 */
 const PORCELAIN = "1 .M N... 100644 100644 100644 0000000 0000000 src/main.ts";
 
-function setup(options: { resolveDelayMs?: number; upstream?: boolean } = {}) {
+function setup(options: { resolveDelayMs?: number; upstream?: boolean; pushFails?: boolean } = {}) {
 	const calls: string[][] = [];
 	const run = vi.fn(async (_file: string, args: string[] = []) => {
 		if (args[0] === "rev-parse" && args.includes("--show-toplevel") && options.resolveDelayMs) {
@@ -34,6 +34,7 @@ function setup(options: { resolveDelayMs?: number; upstream?: boolean } = {}) {
 			if (options.upstream) stdout = "origin/main\n";
 			else exitCode = 128;
 		} else if (args[0] === "rev-list") stdout = "0\t1\n";
+		if (args[0] === "push" && options.pushFails) return { stdout, stderr: "SSH authentication cancelled", exitCode: 128 };
 		return { stdout, stderr: "", exitCode };
 	});
 	setGitCommand({ run } as never);
@@ -147,6 +148,23 @@ describe("GitHeaderPanel", () => {
 
 		await waitFor(() => expect(calls.some((args) => args[0] === "push")).toBe(true));
 		expect(calls).toContainEqual(["commit", "-m", "feat: header polish"]);
+	});
+
+	it("clears the committed draft and tells the user to retry only push after SSH fails", async () => {
+		const { calls } = setup({ upstream: true, pushFails: true });
+		const notices: string[] = [];
+		setUiApi({ notify: ({ message }: { message: string }) => notices.push(message) } as never);
+		render(<GitHeaderPanel close={closeSpy} />);
+		const box = (await screen.findByPlaceholderText("header.commitPlaceholder")) as HTMLTextAreaElement;
+		await act(async () => { fireEvent.change(box, { target: { value: "local commit" } }); });
+		await act(async () => { fireEvent.keyDown(screen.getByTitle("commit.more"), { key: "Enter" }); });
+		const action = await screen.findByText("header.commitAndPush");
+		await act(async () => { fireEvent.click(action); });
+		await waitFor(() => expect(notices).toEqual(["commit.pushAfterCommitFailed"]));
+		expect(box.value).toBe("");
+		expect(calls.filter(([verb]) => verb === "commit" || verb === "push")).toEqual([
+			["commit", "-m", "local commit"], ["push"],
+		]);
 	});
 
 	it("offers a one-click way out to the full panel", async () => {

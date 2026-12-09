@@ -55,6 +55,17 @@ describe("temporary client build profile in auxiliary workflows", () => {
 		});
 	});
 
+	it("builds the Toolkit workspace export before running the Git SSH bridge test", () => {
+		const { steps } = workflow("desktop-packaged").jobs.smoke;
+		const installIndex = steps.findIndex((step) => step.uses === "./.github/actions/install-bun-dependencies");
+		const testIndex = steps.findIndex((step) => step.run?.includes("src/main/ssh/git-ssh-transport.test.ts"));
+		expect(installIndex).toBeGreaterThanOrEqual(0);
+		expect(testIndex).toBeGreaterThan(installIndex);
+		expect(steps.slice(installIndex + 1, testIndex).map((step) => step.run)).toContain(
+			"bun run --filter @vetta/toolkit build",
+		);
+	});
+
 	it("runs real upgrades only on Windows by default, restoring macOS and Linux in full mode", () => {
 		const { scope, upgrade } = workflow("desktop-upgrade-e2e").jobs;
 		expect(upgrade.needs).toBe("scope");

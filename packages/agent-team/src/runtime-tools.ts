@@ -16,6 +16,7 @@ export function createTeamListMembersTool(port: TeamRosterPort): RuntimeToolDefi
 		description:
 			"List the persistent members of this Agent Team, including the leader, responsibilities, availability, and currently effective capabilities. Subagents are temporary private helpers and never appear here.",
 		inputSchema: TeamListMembersInputSchema,
+		supportsParallelToolCalls: true,
 		async execute({ sessionId }) {
 			const roster = await port.listMembers({ sourceRuntimeSessionId: sessionId });
 			return { content: [{ type: "text", text: JSON.stringify(roster) }], details: roster };

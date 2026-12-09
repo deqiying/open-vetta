@@ -51,6 +51,10 @@ export function SshHostsSettingsView({ model }: { model: SshHostsSettingsModel }
 					) : (
 						<SshHostList model={model} />
 					)}
+					<div className="flex flex-wrap items-center gap-2 px-4 py-3">
+						<Button variant="field" onClick={actions.forgetGitPassphrases}>{labels.forgetGitPassphrases}</Button>
+						{model.gitPassphraseMessage && <span role="status" className="text-muted-foreground text-xs">{model.gitPassphraseMessage}</span>}
+					</div>
 				</SettingSection>
 			)}
 		</SettingsPageShellView>

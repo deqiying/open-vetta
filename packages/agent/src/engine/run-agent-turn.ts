@@ -209,6 +209,7 @@ async function executeRun(
 					policy: request.toolPolicy,
 					emit,
 					takeSteeringMessages: request.takeSteeringMessages,
+					maxParallelToolCalls: request.limits.maxParallelToolCalls,
 				}),
 				signal,
 			);

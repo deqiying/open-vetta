@@ -62,6 +62,7 @@
 	"commit.blockedByConflicts": "Resolve the merge conflicts first.",
 	"commit.nothingToCommit": "There is nothing to commit.",
 	"commit.failed": "Commit failed",
+	"commit.pushAfterCommitFailed": "Committed locally, but could not push. Retry the push separately.",
 	"settings.title": "Git settings",
 	"settings.tagline": "Commit message template and everyday Git behaviour.",
 	"settings.commitSectionTitle": "Commit messages",

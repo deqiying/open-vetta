@@ -1,4 +1,9 @@
-import { lineNumberRange, renderNumberedRegion, stripLineNumberPrefixes } from "../../shared/numbered-lines.js";
+import {
+	lineNumberRange,
+	renderNumberedLines,
+	renderNumberedRegion,
+	stripLineNumberPrefixes,
+} from "../../shared/numbered-lines.js";
 import type { EditToolDetails } from "./edit-contracts.js";
 import {
 	detectLineEnding,
@@ -14,10 +19,13 @@ import type { BlockEditInput } from "./schema.js";
  * change with a content-matched edit; a wider window does not reduce follow-up reads. */
 const RECEIPT_CONTEXT = 2;
 const RECEIPT_MAX_SITES = 8;
+const MAX_CANDIDATES = 4;
+const CANDIDATE_CONTEXT = 8;
 
 export interface BlockEditResult {
 	readonly content: string;
 	readonly receipt: string;
+	readonly sites: readonly { index: number; startLine: number; endLine: number }[];
 	readonly details: EditToolDetails;
 }
 
@@ -44,39 +52,56 @@ function needleLines(needle: string): string[] {
 	return lines;
 }
 
-/**
- * Locations whose lines satisfy the needle: the first and last needle lines must appear inside their
- * counterpart line (so a fragment is enough and indentation does not matter), middle lines must match
- * exactly once whitespace is collapsed.
- */
-function findMatches(lines: readonly string[], needle: string): Match[] {
-	const parts = needleLines(needle).map(compareKey);
+/** The first and last lines may be fragments; interior lines must match in full. */
+function matchesAt(keys: readonly string[], parts: readonly string[], start: number): boolean {
 	const head = parts[0];
-	if (head === undefined || head.length === 0) return [];
+	const end = start + parts.length - 1;
+	if (!head || start < 0 || end >= keys.length) return false;
+	if (!keys[start].includes(head) || !keys[end].includes(parts.at(-1) ?? head)) return false;
+	for (let offset = 1; offset < parts.length - 1; offset++) {
+		if (keys[start + offset] !== parts[offset]) return false;
+	}
+	return true;
+}
 
+function findMatches(keys: readonly string[], needle: string): Match[] {
+	const parts = needleLines(needle).map(compareKey);
+	if (!parts[0]) return [];
 	const matches: Match[] = [];
-	const span = parts.length;
-	for (let start = 0; start + span - 1 < lines.length; start++) {
-		const end = start + span - 1;
-		if (!compareKey(lines[start]).includes(head)) continue;
-		const tail = parts.at(-1) ?? head;
-		if (!compareKey(lines[end]).includes(tail)) continue;
-		let aligned = true;
-		for (let offset = 1; offset < span - 1; offset++) {
-			if (compareKey(lines[start + offset]) !== parts[offset]) {
-				aligned = false;
-				break;
-			}
-		}
-		if (aligned) matches.push({ start: start + 1, end: end + 1 });
+	for (let start = 0; start + parts.length <= keys.length; start++) {
+		if (matchesAt(keys, parts, start)) matches.push({ start: start + 1, end: start + parts.length });
 	}
 	return matches;
 }
 
-function describeMatches(lines: readonly string[], matches: readonly Match[], context: number): string {
+function describeMatches(lines: readonly string[], keys: readonly string[], matches: readonly Match[]): string {
 	return matches
-		.slice(0, 4)
-		.map((match) => renderNumberedRegion(lines, match.start, context))
+		.slice(0, MAX_CANDIDATES)
+		.map((match) => {
+			const start = match.start - 1;
+			const end = match.end;
+			const show = (first: number, last: number) =>
+				renderNumberedLines(lines.slice(first, last), first + 1).join("\n");
+			if (end - start > CANDIDATE_CONTEXT) {
+				return `${renderNumberedRegion(lines, match.start)}\n…\n${renderNumberedRegion(lines, match.end)}`;
+			}
+			const unique = (first: number, last: number): boolean => {
+				if (!keys[first] || !keys[last - 1]) return false;
+				const parts = keys.slice(first, last);
+				const prefix = start - first;
+				return !matches.some((other) => other !== match && matchesAt(keys, parts, other.start - 1 - prefix));
+			};
+			// Prefer widening the start of the block, then try the following lines if the prefixes repeat.
+			const first = Math.max(0, start - CANDIDATE_CONTEXT);
+			const last = Math.min(lines.length, end + CANDIDATE_CONTEXT);
+			for (let left = start; left >= first; left--) {
+				if (unique(left, end)) return show(left, end);
+			}
+			for (let right = end + 1; right <= last; right++) {
+				if (unique(start, right)) return show(start, right);
+			}
+			return show(first, last);
+		})
 		.join("\n---\n");
 }
 
@@ -87,11 +112,12 @@ function resolveBlocks(
 ): { resolved: readonly ResolvedBlock[]; strippedPrefixCount: number } {
 	const resolved: ResolvedBlock[] = [];
 	const failures: string[] = [];
+	const keys = lines.map(compareKey);
 	let strippedPrefixCount = 0;
 
 	for (let index = 0; index < edits.length; index++) {
 		const edit = edits[index];
-		const headMatches = findMatches(lines, edit.oldText);
+		const headMatches = findMatches(keys, edit.oldText);
 		if (headMatches.length === 0) {
 			failures.push(
 				`edits[${index}].oldText was not found in ${displayPath}. It must match the file's current text — copy the line you read, including its indentation or any unique part of it. Do not retype it from memory.`,
@@ -101,10 +127,11 @@ function resolveBlocks(
 		if (headMatches.length > 1) {
 			failures.push(
 				`edits[${index}].oldText matches ${headMatches.length} different places (lines ${headMatches
+					.slice(0, MAX_CANDIDATES)
 					.map((match) => match.start)
 					.join(
 						", ",
-					)}), so it cannot identify one block. Add a neighbouring line to oldText — that extra context is what makes it unique. If every one of them should get the same change, use exact-text mode with \`replaceAll: true\` instead. The candidates are:\n${describeMatches(lines, headMatches, 1)}`,
+					)}${headMatches.length > MAX_CANDIDATES ? ", …" : ""}), so it cannot identify one block. Add distinctive lines from the intended candidate to oldText and keep any unchanged context in newText. If the previews still look alike, read a wider region. Use exact-text mode with \`replaceAll: true\` only if every match needs the same change. Candidate previews:\n${describeMatches(lines, keys, headMatches)}`,
 			);
 			continue;
 		}
@@ -112,7 +139,7 @@ function resolveBlocks(
 		const head = headMatches[0];
 		let endLine = head.end;
 		if (edit.oldEndText !== undefined) {
-			const tailMatches = findMatches(lines, edit.oldEndText).filter((match) => match.start >= head.start);
+			const tailMatches = findMatches(keys, edit.oldEndText).filter((match) => match.start >= head.start);
 			if (tailMatches.length === 0) {
 				failures.push(
 					`edits[${index}].oldEndText was not found at or after line ${head.start}. It marks where the block ends; copy that line from the file.`,
@@ -173,13 +200,13 @@ export function prepareBlockEdits(
 	const sorted = validateResolvedBlocks(resolved);
 	const newLines = [...lines];
 	let delta = 0;
-	const appliedAt: number[] = [];
+	const sites: BlockEditResult["sites"][number][] = [];
 	for (const edit of sorted) {
 		const replacementLines = edit.newText === "" ? [] : edit.newText.split("\n");
 		const at = edit.startLine - 1 + delta;
 		const removeCount = edit.endLine - edit.startLine + 1;
 		newLines.splice(at, removeCount, ...replacementLines);
-		appliedAt.push(at + 1);
+		sites.push({ index: edit.index, startLine: at + 1, endLine: at + Math.max(1, replacementLines.length) });
 		delta += replacementLines.length - removeCount;
 	}
 
@@ -191,21 +218,20 @@ export function prepareBlockEdits(
 	}
 
 	const diffResult = generateDiffString(normalized, newNormalized);
-	const receiptRegions = appliedAt
+	const receiptRegions = sites
 		.slice(0, RECEIPT_MAX_SITES)
-		.map((line) => renderNumberedRegion(newLines, line, RECEIPT_CONTEXT))
+		.map(({ startLine }) => renderNumberedRegion(newLines, startLine, RECEIPT_CONTEXT))
 		.join("\n---\n");
 	const receipt =
 		`Applied ${resolved.length} block edit(s) to ${displayPath}.\n\n` +
 		`Current lines around the changes (use these to continue editing; line numbers shift after every edit):\n${receiptRegions}` +
-		(appliedAt.length > RECEIPT_MAX_SITES
-			? `\n(… ${appliedAt.length - RECEIPT_MAX_SITES} more edit site(s) omitted)`
-			: "") +
+		(sites.length > RECEIPT_MAX_SITES ? `\n(… ${sites.length - RECEIPT_MAX_SITES} more edit site(s) omitted)` : "") +
 		formatStrippedLineNumberNotice(strippedPrefixCount);
 
 	return {
 		content: bom + restoreLineEndings(newNormalized, originalEnding),
 		receipt,
+		sites,
 		details: {
 			diff: diffResult.diff,
 			firstChangedLine: diffResult.firstChangedLine,

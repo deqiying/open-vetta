@@ -75,4 +75,27 @@ describe("validateMcpConfig managed runtime environment", () => {
 		).toThrow();
 		expect(() => validateMcpConfig({ mcpServers: { legacy: { type: "websocket", url: "wss://x.test" } } })).toThrow();
 	});
+
+	it("accepts boolean supportsParallelToolCalls and rejects non-boolean values", () => {
+		expect(
+			validateMcpConfig({
+				mcpServers: {
+					docs: { command: "docs-server", supportsParallelToolCalls: true },
+					remote: { type: "http", url: "https://example.com/mcp", supportsParallelToolCalls: false },
+				},
+			}),
+		).toMatchObject({
+			mcpServers: {
+				docs: { supportsParallelToolCalls: true },
+				remote: { supportsParallelToolCalls: false },
+			},
+		});
+		expect(() =>
+			validateMcpConfig({
+				mcpServers: {
+					docs: { command: "docs-server", supportsParallelToolCalls: "yes" },
+				},
+			}),
+		).toThrow(/supportsParallelToolCalls/);
+	});
 });

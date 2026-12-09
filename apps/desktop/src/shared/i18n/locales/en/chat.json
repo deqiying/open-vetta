@@ -427,6 +427,12 @@
 			"unavailable": "A terminal cannot be started in this environment",
 			"noResize": "This host has no helper installed, so the terminal size is fixed and will not follow the window.",
 			"replayTruncated": "[earlier output omitted]",
+			"contextMenu": {
+				"copy": "Copy",
+				"paste": "Paste",
+				"selectAll": "Select all",
+				"clear": "Clear"
+			},
 			"closeConfirm": {
 				"title": "Close the terminal?",
 				"message": "“{{process}}” is still running; closing the terminal ends it.",
@@ -776,6 +782,8 @@
 			}
 		},
 		"processSummary": {
+			"diffCounts": "Total tool changes (not net file changes): {{counts}}",
+			"estimatedDiffCounts": "Total tool changes, including estimates (not net file changes): {{counts}}",
 			"toolCount": "{{count}} tools",
 			"shellCount": "{{count}} commands",
 			"hasThinking": "Thinking",
@@ -1240,6 +1248,8 @@
 		"title": "Thinking"
 	},
 	"toolCall": {
+		"diffCounts": "Changed lines: {{counts}}",
+		"estimatedDiffCounts": "Estimated changed lines: {{counts}}",
 		"args": "Input",
 		"error": "Error",
 		"meta": "meta",

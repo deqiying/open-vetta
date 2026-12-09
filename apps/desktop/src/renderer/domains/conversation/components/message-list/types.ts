@@ -32,6 +32,7 @@ export interface AssistantMessageModel {
 	exportProcessSegments: BlockSegment[];
 	foldData: AssistantFoldData | null;
 	isCurrentlyStreaming: boolean;
+	liveToolDiff: boolean;
 	isPredicting: boolean;
 	/** 仍在追加的 thinking block id：原位改用实时滚动卡片渲染。 */
 	liveThinkingId: string | null;
@@ -40,7 +41,7 @@ export interface AssistantMessageModel {
 	answerSegments?: WorkSegment[];
 	/** 折叠条的计数单位是阶段数，而非原始 block 数。 */
 	workFoldCount: number;
-	/** 过程摘要统计（工具数、命令数、思考、Skill、MCP、异常数），用于高信息密度折叠栏。 */
+	/** 工具、命令、思考、文件变更和异常等过程摘要。 */
 	processSummary: ProcessSummaryStats | null;
 	durationAvailable: boolean;
 	streamingTailIndex: number;

@@ -83,6 +83,7 @@ export function createWriteTool(cwd: string, options: WriteToolOptions): Runtime
 		label: "write",
 		description: WRITE_TOOL_DESCRIPTION,
 		inputSchema: WriteToolInputSchema,
+		supportsParallelToolCalls: false,
 		async execute(request) {
 			const { path, content } = request.input;
 			const requestedPath = resolveToCwd(path, cwd, pathHost);

@@ -149,7 +149,7 @@ export function McpServerFields({
 							</label>
 						</div>
 
-						<div className="flex items-center gap-6 pt-0.5">
+						<div className="flex flex-wrap items-center gap-6 pt-0.5">
 							<CheckboxField
 								checked={form.disabled}
 								onChange={(value) => setForm((current) => ({ ...current, disabled: value }))}
@@ -159,6 +159,11 @@ export function McpServerFields({
 								checked={form.debug}
 								onChange={(value) => setForm((current) => ({ ...current, debug: value }))}
 								label={t("debugMode")}
+							/>
+							<CheckboxField
+								checked={form.supportsParallelToolCalls}
+								onChange={(value) => setForm((current) => ({ ...current, supportsParallelToolCalls: value }))}
+								label={t("supportsParallelToolCalls")}
 							/>
 						</div>
 					</div>
@@ -176,7 +181,8 @@ function hasAdvancedValues(form: McpServerFormState): boolean {
 			form.autoApprove.trim() ||
 			form.startupTimeout.trim() ||
 			form.disabled ||
-			form.debug,
+			form.debug ||
+			form.supportsParallelToolCalls,
 	);
 }
 

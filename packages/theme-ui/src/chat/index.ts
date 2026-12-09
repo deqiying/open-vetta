@@ -517,6 +517,7 @@ export {
 	ToolCallName,
 	ToolCallPhase,
 	ToolCallRoot,
+	ToolCallSecondary,
 	ToolCallServer,
 	ToolCallSkillBadge,
 	ToolCallStatusIcon,

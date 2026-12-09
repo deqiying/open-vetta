@@ -3,6 +3,8 @@ export interface McpServerCommonConfigData {
 	autoApprove?: string[];
 	startupTimeout?: number;
 	debug?: boolean;
+	/** 允许该 MCP Server 暴露的工具在同一轮模型调用中并行执行（默认 false）。 */
+	supportsParallelToolCalls?: boolean;
 	/** Connection ownership for global MCP config. Project config always remains workspace-scoped. */
 	resourceScope?: "application" | "workspace";
 	/** 仅 UI 展示用的可读名（mcp.json 里的 key 仍是真实 name）。 */

@@ -427,6 +427,12 @@
 			"unavailable": "当前环境无法启动终端",
 			"noResize": "此主机未安装 helper，终端尺寸固定，无法随窗口自适应。",
 			"replayTruncated": "[较早的输出已省略]",
+			"contextMenu": {
+				"copy": "复制",
+				"paste": "粘贴",
+				"selectAll": "全选",
+				"clear": "清屏"
+			},
 			"closeConfirm": {
 				"title": "关闭终端？",
 				"message": "「{{process}}」还在运行，关闭终端会结束它。",
@@ -776,6 +782,8 @@
 			}
 		},
 		"processSummary": {
+			"diffCounts": "工具累计变更（非文件净变更）：{{counts}}",
+			"estimatedDiffCounts": "工具累计变更（含预估，非文件净变更）：{{counts}}",
 			"toolCount": "{{count}} 个工具",
 			"shellCount": "{{count}} 条命令",
 			"hasThinking": "含思考",
@@ -1240,6 +1248,8 @@
 		"title": "思考过程"
 	},
 	"toolCall": {
+		"diffCounts": "变更行数：{{counts}}",
+		"estimatedDiffCounts": "预估变更行数：{{counts}}",
 		"args": "输入参数",
 		"error": "Error",
 		"meta": "meta",

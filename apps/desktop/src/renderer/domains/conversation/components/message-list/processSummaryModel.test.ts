@@ -116,6 +116,24 @@ describe("processSummaryModel", () => {
 		]);
 	});
 
+	it("累计独立工具调用，不按文件净额抵消，也不重复计算同一调用", () => {
+		const finished = tool("edit", { path: "a.ts" }, { uiDetails: { diffStats: { additions: 10, deletions: 0 } } });
+		const reversed = tool("edit", { path: "a.ts" }, { uiDetails: { diffStats: { additions: 0, deletions: 10 } } });
+		const pending = tool("write", { path: "a.ts", content: "new\n" }, { status: "pending" });
+		const read = tool("read", {}, { uiDetails: { diffStats: { additions: 100, deletions: 100 } } });
+		expect(summarizeProcessBlocks([finished, finished, reversed, pending, read], { liveDiff: true }).diff).toEqual({
+			additions: 11,
+			deletions: 10,
+			estimated: true,
+		});
+		expect(summarizeProcessBlocks([finished, reversed, pending, read]).diff).toEqual({
+			additions: 10,
+			deletions: 10,
+			estimated: false,
+		});
+		expect(summarizeProcessBlocks([read]).diff).toBeNull();
+	});
+
 	it("按类别数量生成语义分组标题", () => {
 		const labels = {
 			search: "搜索",

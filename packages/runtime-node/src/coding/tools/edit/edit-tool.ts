@@ -4,12 +4,12 @@ import type { RuntimeToolDefinition } from "@vetta/runtime-core/kernel";
 import type { CodingToolFileMutationListener } from "@vetta/runtime-tools";
 import { emitFileMutation } from "../../shared/file-mutation.js";
 import { resolveExistingPath, type ToolPathHost } from "../../shared/path-resolution.js";
-import { prepareBlockEdits } from "./block-edit.js";
+import { type BlockEditResult, prepareBlockEdits } from "./block-edit.js";
 import { EDIT_TOOL_DESCRIPTION } from "./description.js";
 import type { EditOperations, EditToolDetails, EditToolOptions } from "./edit-contracts.js";
 import { generateDiffString, prepareExactTextEdit } from "./edit-text.js";
 import { type EditToolInput, EditToolInputSchema } from "./schema.js";
-import { detectStructuralRegression, hasJsx, isStructuredSource } from "./structural.js";
+import { detectStructuralRegression } from "./structural.js";
 
 const defaultEditOperations: EditOperations = {
 	readFile: (path) => readFile(path),
@@ -22,18 +22,32 @@ interface EditToolResult {
 	readonly details: EditToolDetails;
 }
 
-/**
- * Refuse an edit that leaves the file more structurally broken than it was. Runs on the whole file,
- * before anything is written, so a rejected batch leaves the file untouched.
- */
-function assertNoStructuralRegression(before: string, after: string, displayPath: string): void {
-	if (!isStructuredSource(displayPath)) return;
-	const regression = detectStructuralRegression(before, after, { jsx: hasJsx(displayPath) });
-	if (regression === undefined) return;
+/** Check the candidate file before writing; a rejected batch leaves the original untouched. */
+async function assertNoStructuralRegression(
+	before: string,
+	after: string,
+	displayPath: string,
+	sites: BlockEditResult["sites"] = [],
+): Promise<void> {
+	const regression = await detectStructuralRegression(before, after, displayPath);
+	if (!regression) return;
+
+	const { offset, message } = regression.issue;
+	const lineBreak = /\r\n|[\r\n\u2028\u2029]/;
+	const precedingLines = after.slice(0, offset).split(lineBreak);
+	const line = precedingLines.length;
+	const prefix = precedingLines.at(-1) ?? "";
+	const column = prefix.length + 1;
+	const excerpt = `${prefix}${after.slice(offset).split(lineBreak, 1)[0]}`;
+	const excerptStart = Math.max(0, column - 121);
+	const preview = `${excerptStart > 0 ? "…" : ""}${excerpt.slice(excerptStart, excerptStart + 240)}${excerpt.length > excerptStart + 240 ? "…" : ""}`;
+	const site = sites.find(({ startLine, endLine }) => line >= startLine && line <= endLine);
+	const location = `line ${line}, column ${column}${site ? ` (in edits[${site.index}])` : ""}`;
+	const diagnostic = regression.method === "syntax" ? "New syntax error" : "New delimiter imbalance detected";
 	throw new Error(
-		`Edit rejected — it would leave ${displayPath} structurally broken (${regression.issue.message}); NO changes were made.\n\n` +
-			"The text you replaced lost part of the structure it opened or closed. Common causes: the block ended with a closing `}`, `)`, `]` or `</Tag>` that the replacement no longer contains, or the replacement stops mid-element.\n\n" +
-			"Fix the replacement so what it opens is also closed. For a block this size, `write` for the whole file or a short `bash` + python3 script is often the safer call.",
+		`Edit rejected — it would leave ${displayPath} structurally broken; NO changes were made.\n\n` +
+			`${diagnostic} at ${location} in the proposed result: ${message}\n${line}:${preview}\n\n` +
+			"Review the replacement and the surrounding code. The reported location can be after the text that caused the error.",
 	);
 }
 
@@ -57,7 +71,7 @@ async function executeBlockMode(
 	const rawContent = rawBuffer.toString("utf-8");
 	if (signal.aborted) throw new Error("Operation aborted");
 	const edit = prepareBlockEdits(rawContent, displayPath, edits);
-	assertNoStructuralRegression(rawContent, edit.content, displayPath);
+	await assertNoStructuralRegression(rawContent, edit.content, displayPath, edit.sites);
 	if (signal.aborted) throw new Error("Operation aborted");
 	await operations.writeFile(absolutePath, edit.content);
 	await emitFileMutation({
@@ -114,7 +128,7 @@ function executeExactTextMode(
 				const rawContent = rawBuffer.toString("utf-8");
 				if (aborted) return;
 				const edit = prepareExactTextEdit(rawContent, oldText, newText, displayPath, replaceAll);
-				assertNoStructuralRegression(rawContent, edit.content, displayPath);
+				await assertNoStructuralRegression(rawContent, edit.content, displayPath);
 				if (aborted) return;
 				await operations.writeFile(absolutePath, edit.content);
 				if (aborted) return;
@@ -161,6 +175,7 @@ export function createEditTool(cwd: string, options: EditToolOptions): RuntimeTo
 		label: "edit",
 		description: EDIT_TOOL_DESCRIPTION,
 		inputSchema: EditToolInputSchema,
+		supportsParallelToolCalls: false,
 		async execute(request) {
 			const { path, oldText, newText, edits, replaceAll } = request.input;
 			const absolutePath = resolveExistingPath(path, cwd, options.pathHost);

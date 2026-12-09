@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Test packaging contract helpers
-        run: node --test apps/desktop/scripts/desktop-packaging-layout.test.mjs apps/desktop/scripts/electron-e2e-service-options.node-test.mjs apps/desktop/scripts/packaged-e2e-binary.node-test.mjs apps/desktop/scripts/packaged-native-dependencies.test.mjs apps/desktop/scripts/windows-sandbox-packaging.test.mjs
+        run: node --test apps/desktop/scripts/desktop-packaging-layout.test.mjs apps/desktop/scripts/electron-e2e-service-options.node-test.mjs apps/desktop/scripts/packaged-e2e-binary.node-test.mjs apps/desktop/scripts/packaged-native-dependencies.test.mjs apps/desktop/scripts/packaged-resource-contract.node-test.mjs apps/desktop/scripts/windows-sandbox-packaging.test.mjs
 
   scope:
     name: Detect packaged smoke scope
@@ -79,6 +79,13 @@ jobs:
 
       - name: Install dependencies
         uses: ./.github/actions/install-bun-dependencies
+
+      # This pre-packaging test imports the real CredentialVault, whose Toolkit export points to dist/.
+      - name: Build Toolkit for the Git SSH bridge test
+        run: bun run --filter @vetta/toolkit build
+
+      - name: Test Git SSH authentication bridge
+        run: bun run --cwd apps/desktop test src/main/ssh/git-ssh-transport.test.ts
 
       - name: Install Linux packaging dependencies
         if: runner.os == 'Linux'

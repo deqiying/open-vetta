@@ -473,6 +473,10 @@ export class StatelessAgentCoreTurnEngine implements TurnEnginePort {
 class AgentEventProjector {
 	private currentAssistant?: AssistantMessage;
 	private toolResults: Message[] = [];
+	private expectedToolCallOrder: string[] = [];
+	private expectedToolCallIds = new Set<string>();
+	private nextToolCommitIndex = 0;
+	private readonly bufferedToolResults = new Map<string, Extract<Message, { role: "toolResult" }>>();
 	private turnStarted = false;
 	private assistantMessageStarted = false;
 	private terminalAssistantError = false;
@@ -504,6 +508,7 @@ class AgentEventProjector {
 		if (event.type === "model_event") return this.projectModelEvent(event.event);
 		if (event.type === "assistant_message") {
 			this.currentAssistant = event.message;
+			this.resetToolResultCommitOrder(event.message);
 			const envelope = toRuntimeMessageEnvelope(event.message, this.identities);
 			if (event.message.stopReason === "error") {
 				this.terminalAssistantError = true;
@@ -619,14 +624,12 @@ class AgentEventProjector {
 			];
 		}
 		if (event.type === "tool_execution_finish") {
-			this.toolResults.push(event.result);
 			const result: RuntimeToolResult = {
 				content: event.result.content,
 				details: event.result.details,
 				isError: event.result.isError,
 			};
-			const envelope = toRuntimeMessageEnvelope(event.result, this.identities);
-			this.runMessages.push(envelope);
+			const committedMessageEvents = this.commitCompletedToolResult(event.call.id, event.result);
 			return [
 				{
 					type: "execution_observation",
@@ -655,8 +658,7 @@ class AgentEventProjector {
 						source: "tool",
 					},
 				},
-				...(envelope ? messageLifecycle(envelope) : []),
-				{ type: "message", message: event.result },
+				...committedMessageEvents,
 			];
 		}
 		if (event.type === "run_finish") {
@@ -748,21 +750,87 @@ class AgentEventProjector {
 
 	private finishTurn(): TurnEngineEvent[] {
 		if (!this.turnStarted || !this.currentAssistant) return [];
+		const trailingCommitted = this.drainRemainingBufferedToolResults();
 		const message = this.currentAssistant;
 		const toolResults = this.toolResults.filter(
 			(result): result is Extract<Message, { role: "toolResult" }> => result.role === "toolResult",
 		);
 		this.currentAssistant = undefined;
 		this.toolResults = [];
+		this.expectedToolCallOrder = [];
+		this.expectedToolCallIds = new Set();
+		this.nextToolCommitIndex = 0;
+		this.bufferedToolResults.clear();
 		this.turnStarted = false;
 		// 这一轮的调用都已收口，键数记录不再有用；不清就是一条按会话时长增长的泄漏。
 		return [
+			...trailingCommitted,
 			{
 				type: "execution_observation",
 				observation: { type: "turn.end", message, toolResults },
 			},
 			{ type: "observation", observation: lifecycle("turn_end") },
 		];
+	}
+
+	private resetToolResultCommitOrder(message: AssistantMessage): void {
+		this.expectedToolCallOrder = message.content
+			.filter(
+				(block): block is Extract<AssistantMessage["content"][number], { type: "toolCall" }> =>
+					block.type === "toolCall",
+			)
+			.map((block) => block.id);
+		this.expectedToolCallIds = new Set(this.expectedToolCallOrder);
+		this.nextToolCommitIndex = 0;
+		this.bufferedToolResults.clear();
+	}
+
+	/**
+	 * 将并行完成的 toolResult 按 assistant 消息中的原始 toolCall 顺序提交给持久化与消息流，
+	 * 保证磁盘 JSONL、turn.end 与 Agent 内存上下文顺序严格一致，同时不阻塞实时 tool.execution.end 观测。
+	 */
+	private commitCompletedToolResult(
+		toolCallId: string,
+		result: Extract<Message, { role: "toolResult" }>,
+	): TurnEngineEvent[] {
+		if (!this.expectedToolCallIds.has(toolCallId)) {
+			return this.emitToolResultMessage(result);
+		}
+		this.bufferedToolResults.set(toolCallId, result);
+		const committed: TurnEngineEvent[] = [];
+		while (this.nextToolCommitIndex < this.expectedToolCallOrder.length) {
+			const nextId = this.expectedToolCallOrder[this.nextToolCommitIndex];
+			const nextResult = this.bufferedToolResults.get(nextId);
+			if (!nextResult) break;
+			this.bufferedToolResults.delete(nextId);
+			this.nextToolCommitIndex += 1;
+			committed.push(...this.emitToolResultMessage(nextResult));
+		}
+		return committed;
+	}
+
+	private drainRemainingBufferedToolResults(): TurnEngineEvent[] {
+		if (this.bufferedToolResults.size === 0) return [];
+		const committed: TurnEngineEvent[] = [];
+		for (let index = this.nextToolCommitIndex; index < this.expectedToolCallOrder.length; index += 1) {
+			const id = this.expectedToolCallOrder[index];
+			const result = this.bufferedToolResults.get(id);
+			if (!result) continue;
+			this.bufferedToolResults.delete(id);
+			committed.push(...this.emitToolResultMessage(result));
+		}
+		for (const result of this.bufferedToolResults.values()) {
+			committed.push(...this.emitToolResultMessage(result));
+		}
+		this.bufferedToolResults.clear();
+		return committed;
+	}
+
+	private emitToolResultMessage(result: Extract<Message, { role: "toolResult" }>): TurnEngineEvent[] {
+		this.toolResults.push(result);
+		const envelope = toRuntimeMessageEnvelope(result, this.identities);
+		this.runMessages.push(envelope);
+		return [...(envelope ? messageLifecycle(envelope) : []), { type: "message", message: result }];
 	}
 }
 
@@ -781,6 +849,9 @@ function toAgentTool(
 		name: tool.name,
 		description: tool.description,
 		inputSchema: modelTool.parameters,
+		...(tool.supportsParallelToolCalls === undefined
+			? {}
+			: { supportsParallelToolCalls: tool.supportsParallelToolCalls }),
 		validateInput: validateInput
 			? (input) => validateInput(input)
 			: (input) =>
@@ -825,9 +896,11 @@ function toModelTool(tool: AgentRuntimeToolDefinition): Tool {
 function resolveLimits(limits: AgentCoreTurnEngineOptions["limits"]): AgentTurnRequest["limits"] {
 	const maxModelCalls = limits?.maxModelCalls;
 	const maxToolCalls = limits?.maxToolCalls;
+	const maxParallelToolCalls = limits?.maxParallelToolCalls;
 	return {
 		...(maxModelCalls === undefined ? {} : { maxModelCalls }),
 		...(maxToolCalls === undefined ? {} : { maxToolCalls }),
+		...(maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls }),
 		maxRecoveryAttempts: maxModelCalls ?? DEFAULT_MAX_RECOVERY_ATTEMPTS,
 		checkpointTimeoutMs: limits?.contextCheckpointTimeoutMs ?? DEFAULT_CHECKPOINT_TIMEOUT_MS,
 	};

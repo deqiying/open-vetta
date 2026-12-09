@@ -120,7 +120,29 @@ const goalTests = {
 	],
 };
 const PROJECTS_PANEL_TEST = "src/renderer/domains/project/components/sidebar/projects/panel/ProjectsPanel.test.tsx";
+const GIT_SSH_TRANSPORT_TEST = "src/main/ssh/git-ssh-transport.test.ts";
+const SSH_PROMPT_BROKER_TEST = "src/main/ssh/ssh-prompt-broker.test.ts";
+const SSH_PROMPT_DIALOG_TEST = "src/renderer/shared/components/SshPromptDialog.test.tsx";
+const SSH_SETTINGS_TEST = "src/renderer/domains/settings/components/useSshHostsSettingsModel.test.tsx";
 const EXPLICIT_SOURCE_TESTS = new Map([
+	// The native launcher and its JS entry are spawned by the integration test, not imported by Vitest.
+	...["main.go", "run_unix.go", "run_windows.go", "go.mod", "client.cjs", "testdata/fake-ssh/main.go"].map(
+		(source) => [`apps/desktop/native/git-ssh/${source}`, desktopTests(GIT_SSH_TRANSPORT_TEST)],
+	),
+	["apps/desktop/scripts/build-git-ssh.mjs", desktopTests(GIT_SSH_TRANSPORT_TEST)],
+	[
+		"apps/desktop/src/preload/api-types/ssh.ts",
+		desktopTests(SSH_PROMPT_DIALOG_TEST, SSH_SETTINGS_TEST, "src/main/ipc/ssh.test.ts"),
+	],
+	["apps/desktop/src/preload/apis/ssh.ts", desktopTests("src/main/ipc/ssh.test.ts")],
+	[
+		"apps/desktop/src/shared/ssh-prompt-ipc.ts",
+		desktopTests(SSH_PROMPT_BROKER_TEST, SSH_PROMPT_DIALOG_TEST, "src/main/ipc/ssh.test.ts"),
+	],
+	[
+		"apps/desktop/src/main/ipc/plugin-execution.ts",
+		desktopTests("src/main/plugins/plugin-command-permissions.test.ts"),
+	],
 	// Executed through Vite in a subprocess; the old build-time download is replaced by this offline build.
 	...[
 		"vite.ocr-runner.config.ts",
