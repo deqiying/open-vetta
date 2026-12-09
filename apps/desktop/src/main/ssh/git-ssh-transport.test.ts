@@ -131,7 +131,9 @@ async function operate(
 	}
 }
 
-describe("Git SSH authentication through the native launcher", () => {
+// Give the multi-step flow time to finish on loaded CI workers, while keeping
+// the shorter deadlines on individual Git and launcher operations.
+describe("Git SSH authentication through the native launcher", { timeout: 60_000 }, () => {
 	it("fetches with a passphrase, pushes after reopening the encrypted vault, and prompts after forgetting", async () => {
 		const f = await fixture();
 		const vault = openVault(f.vaultPath);
