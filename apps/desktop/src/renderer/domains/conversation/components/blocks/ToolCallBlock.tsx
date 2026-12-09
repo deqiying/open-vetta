@@ -431,26 +431,23 @@ export function ToolCallBlockViewHost({
 					{label.detail ? (
 						label.detailTitle ? (
 							<ToolPathTooltip path={label.detailTitle} exportMode={exportMode}>
-								<ToolCall.Detail>{label.detail}</ToolCall.Detail>
+								<ToolCall.Detail code={label.detailIsCode}>{label.detail}</ToolCall.Detail>
 							</ToolPathTooltip>
 						) : (
-							<ToolCall.Detail title={label.detail}>{label.detail}</ToolCall.Detail>
+							<ToolCall.Detail title={label.detail} code={label.detailIsCode}>
+								{label.detail}
+							</ToolCall.Detail>
 						)
 					) : null}
 					{label.secondary ? (
 						label.secondaryTitle ? (
 							<ToolPathTooltip path={label.secondaryTitle} exportMode={exportMode}>
-								<span className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline">
-									{label.secondary}
-								</span>
+								<ToolCall.Secondary code={label.secondaryIsCode}>{label.secondary}</ToolCall.Secondary>
 							</ToolPathTooltip>
 						) : (
-							<span
-								title={label.secondary}
-								className="hidden min-w-0 max-w-[35%] truncate font-mono text-[11px] text-muted-foreground/50 sm:inline"
-							>
+							<ToolCall.Secondary title={label.secondary} code={label.secondaryIsCode}>
 								{label.secondary}
-							</span>
+							</ToolCall.Secondary>
 						)
 					) : null}
 					{projection.diffStats ? (

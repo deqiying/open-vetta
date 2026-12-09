@@ -202,10 +202,32 @@ describe("toolLabel", () => {
 		});
 	});
 
+	it("marks commands and search patterns as code wherever they land, and moves them to the third slot when described", () => {
+		expect(toolLabel(block("bash", { command: "git status\nmore" }), true)).toEqual({
+			name: "执行命令",
+			detail: "$ git status",
+			detailIsCode: true,
+		});
+		expect(toolLabel(block("bash", { description: "查看提交历史", command: "git log --oneline" }), true)).toEqual({
+			name: "执行命令",
+			detail: "查看提交历史",
+			secondary: "$ git log --oneline",
+			secondaryIsCode: true,
+		});
+		expect(toolLabel(block("grep", { pattern: "useMessageReveal" }), true)).toEqual({
+			name: "搜索",
+			detail: "/useMessageReveal/",
+			detailIsCode: true,
+		});
+		// 文件名不是代码：没有描述时在第二位置、正文字体。
+		expect(toolLabel(block("read", { path: "src/a.ts" }), true).detailIsCode).toBeUndefined();
+	});
+
 	it("extracts pattern and path preview for glob calls", () => {
 		expect(toolLabel(block("glob", { pattern: "**/*.png" }), true)).toEqual({
 			name: "匹配文件",
 			detail: "**/*.png",
+			detailIsCode: true,
 		});
 		expect(
 			toolLabel(block("glob", { description: "查找生成的海报", pattern: "*.png", path: "output" }), true),
@@ -213,12 +235,16 @@ describe("toolLabel", () => {
 			name: "匹配文件",
 			detail: "查找生成的海报",
 			secondary: "output · *.png",
+			secondaryIsCode: true,
 		});
 		expect(toolLabel(block("glob", { pattern: "*.png", path: "assets/output" }), true, "/repo")).toEqual({
 			name: "匹配文件",
 			detail: "assets/output · *.png",
 			detailTitle: "/repo/assets/output",
+			detailIsCode: true,
 		});
+		// 只传目录时是普通路径，不按代码显示。
+		expect(toolLabel(block("glob", { path: "assets" }), true).detailIsCode).toBeUndefined();
 	});
 
 	it("extracts skill name and arguments for invoke_skill and maps semantic solar icons", () => {
@@ -228,6 +254,8 @@ describe("toolLabel", () => {
 			name: "invoke_skill",
 			detail: "pdf · extract tables",
 		});
+		// Work 模式里技能名在标签上，行内只放参数。
+		expect(toolLabel(skillBlock, true).detail).toBe("extract tables");
 		expect(toolIcon("invoke_skill")).toBe("icon-[solar--magic-stick-3-linear]");
 		expect(toolIcon("mcp_github_list_prs")).toBe("icon-[solar--plug-circle-linear]");
 		expect(toolIcon("bash")).toBe("icon-[solar--programming-linear]");

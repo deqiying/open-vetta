@@ -19,16 +19,7 @@ import { TextBlockView } from "../blocks/TextBlock";
 import { ConciseThinkingBlockView } from "../blocks/ThinkingBlock";
 import { EmbeddedToolCallBlockView, ToolCallBlockView } from "../blocks/ToolCallBlock";
 import { formatDurationCompact } from "../blocks/tool-views/shared/format";
-import {
-	getShellCommand,
-	getToolSkillName,
-	parseMcpTool,
-	type ToolLabelResult,
-	toolAlias,
-	toolIcon,
-	toolLabel,
-	truncateFirstLine,
-} from "../blocks/tool-views/shared/parse-tool";
+import { getToolSkillName, parseMcpTool, toolIcon, toolLabel } from "../blocks/tool-views/shared/parse-tool";
 import { ToolPathTooltip } from "../blocks/tool-views/shared/ToolPathTooltip";
 import { getToolCallDiffStats } from "../blocks/tool-views/shared/tool-diff-stats";
 import { ContentRenderer } from "./ContentRendering";
@@ -78,45 +69,6 @@ function getRowSemanticIcon(block: ToolCallBlock): { icon: string; colorClass: s
 	};
 }
 
-/** Row text: always keep tool alias/identity as prefix, with description primary and arg preview secondary. */
-function rowText(
-	block: ToolCallBlock,
-	label: ToolLabelResult,
-): {
-	prefix?: string;
-	text: string;
-	textTooltip?: string;
-	secondary?: string;
-	secondaryTooltip?: string;
-} {
-	const description = typeof block.args.description === "string" ? block.args.description.trim() : "";
-	const shellCommand = getShellCommand(block);
-	const skillName = getToolSkillName(block);
-
-	if (skillName) {
-		const skillArgs = typeof block.args.args === "string" ? block.args.args.trim() : "";
-		const text = description || skillArgs || toolAlias(block.toolName);
-		const secondary = description && skillArgs ? skillArgs : undefined;
-		return { text, ...(secondary ? { secondary } : {}) };
-	}
-
-	if (shellCommand) {
-		const commandPreview = `$ ${truncateFirstLine(shellCommand, 48)}`;
-		return {
-			prefix: toolAlias(block.toolName),
-			text: description || commandPreview,
-			...(description ? { secondary: commandPreview } : {}),
-		};
-	}
-
-	return {
-		prefix: label.name,
-		text: label.detail,
-		...(label.detailTitle ? { textTooltip: label.detailTitle } : {}),
-		...(label.secondary ? { secondary: label.secondary } : {}),
-		...(label.secondaryTitle ? { secondaryTooltip: label.secondaryTitle } : {}),
-	};
-}
 
 interface StageRowProps {
 	block: ToolCallBlock;
@@ -127,9 +79,11 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 	const [expanded, toggle] = useExpansion(`row:${block.toolCallId}`);
 	const { t } = useTranslation("chat");
 	const label = useToolCallLabel(block, true);
-	const { prefix, text, textTooltip, secondary, secondaryTooltip } = rowText(block, label);
 	const mcp = parseMcpTool(block.toolName);
 	const skillName = getToolSkillName(block);
+	// 技能标签本身就是位置一，不再重复「加载技能」；没有描述和参数时位置二用别名占位。
+	const title = skillName ? null : label.name;
+	const detail = skillName ? label.detail || label.name : label.detail;
 	const semantic = getRowSemanticIcon(block);
 	const diffStats = getToolCallDiffStats(block);
 	const durationLabel = block.durationMs !== undefined ? formatDurationCompact(block.durationMs) : null;
@@ -149,23 +103,29 @@ const StageRow = memo(function StageRow({ block, exportMode }: StageRowProps) {
 							<span className="truncate">{t("messageList.processSummary.mcpChip", { server: mcp.server })}</span>
 						</ToolCall.Server>
 					) : null}
-					{prefix ? <ProgressGroup.RowLabel>{prefix}</ProgressGroup.RowLabel> : null}
-					{text ? (
-						textTooltip ? (
-							<ToolPathTooltip path={textTooltip} exportMode={exportMode}>
-								<ProgressGroup.RowText>{text}</ProgressGroup.RowText>
+					{title ? <ProgressGroup.RowLabel>{title}</ProgressGroup.RowLabel> : null}
+					{detail ? (
+						label.detailTitle ? (
+							<ToolPathTooltip path={label.detailTitle} exportMode={exportMode}>
+								<ProgressGroup.RowText code={label.detailIsCode}>{detail}</ProgressGroup.RowText>
 							</ToolPathTooltip>
 						) : (
-							<ProgressGroup.RowText title={text}>{text}</ProgressGroup.RowText>
+							<ProgressGroup.RowText title={detail} code={label.detailIsCode}>
+								{detail}
+							</ProgressGroup.RowText>
 						)
 					) : null}
-					{secondary ? (
-						secondaryTooltip ? (
-							<ToolPathTooltip path={secondaryTooltip} exportMode={exportMode}>
-								<ProgressGroup.RowSecondary>{secondary}</ProgressGroup.RowSecondary>
+					{label.secondary ? (
+						label.secondaryTitle ? (
+							<ToolPathTooltip path={label.secondaryTitle} exportMode={exportMode}>
+								<ProgressGroup.RowSecondary code={label.secondaryIsCode}>
+									{label.secondary}
+								</ProgressGroup.RowSecondary>
 							</ToolPathTooltip>
 						) : (
-							<ProgressGroup.RowSecondary title={secondary}>{secondary}</ProgressGroup.RowSecondary>
+							<ProgressGroup.RowSecondary title={label.secondary} code={label.secondaryIsCode}>
+								{label.secondary}
+							</ProgressGroup.RowSecondary>
 						)
 					) : null}
 					{diffStats ? (

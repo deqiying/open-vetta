@@ -18,6 +18,8 @@ import {
 	PROCESS_ICON_TONE,
 	PROCESS_TEXT_SIZE,
 	PROCESS_TEXT_TONE,
+	type ProcessRowSlot,
+	processRowSlotClassName,
 } from "./process-typography";
 
 const ROW_BUTTON =
@@ -292,47 +294,36 @@ export function ProgressGroupRowStatus({
 	);
 }
 
-export const ProgressGroupRowText = forwardRef<
-	HTMLSpanElement,
-	ProgressGroupTextPrimitiveProps
->(function ProgressGroupRowText({ asChild = false, className, ...props }, forwardedRef) {
-	const Comp = asChild ? Slot.Root : "span";
-	return (
-		<Comp
-			ref={forwardedRef}
-			className={`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}${className ? ` ${className}` : ""}`}
-			{...props}
-		/>
-	);
-});
+interface ProgressGroupRowSlotProps extends ProgressGroupTextPrimitiveProps {
+	/** 命令、匹配模式这类内容用等宽字体。 */
+	readonly code?: boolean;
+}
 
-/** 行首的动作名（执行命令、搜索…）：行内最先被扫到的词。 */
-export const ProgressGroupRowLabel = forwardRef<HTMLSpanElement, ProgressGroupTextPrimitiveProps>(
-	function ProgressGroupRowLabel({ asChild = false, className, ...props }, forwardedRef) {
+function createRowSlot(displayName: string, slot: ProcessRowSlot) {
+	const RowSlot = forwardRef<HTMLSpanElement, ProgressGroupRowSlotProps>(function RowSlot(
+		{ asChild = false, code = false, className, ...props },
+		forwardedRef,
+	) {
 		const Comp = asChild ? Slot.Root : "span";
 		return (
 			<Comp
 				ref={forwardedRef}
-				className={`shrink-0 font-medium ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.emphasis}${className ? ` ${className}` : ""}`}
+				data-process-slot={slot}
+				className={processRowSlotClassName(slot, code, className)}
 				{...props}
 			/>
 		);
-	},
-);
+	});
+	RowSlot.displayName = displayName;
+	return RowSlot;
+}
 
-/** 行内的命令/参数预览：等宽、补充层级，窄窗口时隐藏。 */
-export const ProgressGroupRowSecondary = forwardRef<HTMLSpanElement, ProgressGroupTextPrimitiveProps>(
-	function ProgressGroupRowSecondary({ asChild = false, className, ...props }, forwardedRef) {
-		const Comp = asChild ? Slot.Root : "span";
-		return (
-			<Comp
-				ref={forwardedRef}
-				className={`hidden min-w-0 max-w-[35%] truncate font-mono sm:inline ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}${className ? ` ${className}` : ""}`}
-				{...props}
-			/>
-		);
-	},
-);
+/** 行内位置一：工具名称或标题（执行命令、读取、搜索…）。 */
+export const ProgressGroupRowLabel = createRowSlot("ProgressGroup.RowLabel", "title");
+/** 行内位置二：调用描述；没有描述时是文件名、命令等主参数。 */
+export const ProgressGroupRowText = createRowSlot("ProgressGroup.RowText", "detail");
+/** 行内位置三：有描述时退到这里的文件名、命令等主参数，窄窗口时隐藏。 */
+export const ProgressGroupRowSecondary = createRowSlot("ProgressGroup.RowSecondary", "secondary");
 
 export function ProgressGroupRowChevron(): JSX.Element {
 	const { exportMode, open } = useProgressGroupRowContext("ProgressGroup.RowChevron");

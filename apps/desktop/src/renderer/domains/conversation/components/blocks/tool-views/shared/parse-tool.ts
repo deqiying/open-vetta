@@ -60,12 +60,19 @@ function getToolCallDescription(args: Record<string, unknown>): string {
 	return typeof description === "string" ? description.trim() : "";
 }
 
+/**
+ * 工具行的三个位置：`name`（位置一）、`detail`（位置二）、`secondary`（位置三）。
+ * 有调用描述时描述占位置二、文件名/命令等主参数退到位置三；没有描述时主参数就在位置二。
+ * 样式跟着位置走，字体跟着内容走：命令与匹配模式不论落在哪个位置都标记为代码，用等宽字体。
+ */
 export interface ToolLabelResult {
 	readonly name: string;
 	readonly detail: string;
 	readonly detailTitle?: string;
+	readonly detailIsCode?: true;
 	readonly secondary?: string;
 	readonly secondaryTitle?: string;
+	readonly secondaryIsCode?: true;
 }
 
 function composeToolLabel(
@@ -73,6 +80,7 @@ function composeToolLabel(
 	primaryArg: string,
 	description: string,
 	primaryArgTitle?: string,
+	primaryArgIsCode = false,
 ): ToolLabelResult {
 	if (description) {
 		return {
@@ -80,12 +88,14 @@ function composeToolLabel(
 			detail: description,
 			...(primaryArg ? { secondary: primaryArg } : {}),
 			...(primaryArg && primaryArgTitle ? { secondaryTitle: primaryArgTitle } : {}),
+			...(primaryArg && primaryArgIsCode ? { secondaryIsCode: true as const } : {}),
 		};
 	}
 	return {
 		name: displayName,
 		detail: primaryArg,
 		...(primaryArg && primaryArgTitle ? { detailTitle: primaryArgTitle } : {}),
+		...(primaryArg && primaryArgIsCode ? { detailIsCode: true as const } : {}),
 	};
 }
 
@@ -221,6 +231,7 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 	let displayName = aliased ? toolAlias(name) : name;
 	let detail = "";
 	let detailTitle: string | undefined;
+	let detailIsCode = false;
 	const toolSearch = block.uiDetails?.toolSearch;
 
 	if (toolSearch?.kind === "not_loaded") {
@@ -231,8 +242,9 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 		detail = loaded.length > 0 ? loaded.join(", ") : (query ?? "");
 	} else if (name === "invoke_skill") {
 		const skillName = getToolSkillName(block);
-		const skillArgs = getStringArg(args, "args");
-		detail = [skillName, skillArgs].filter(Boolean).join(" · ");
+		const skillArgs = getStringArg(args, "args")?.trim() ?? "";
+		// Work 模式里技能名已经在标签上，行内只放参数。
+		detail = aliased ? skillArgs : [skillName, skillArgs].filter(Boolean).join(" · ");
 	} else if (name === "read" || name === "write" || name === "edit") {
 		const path = args.file_path ?? args.path;
 		if (typeof path === "string" && path.trim().length > 0) {
@@ -245,12 +257,16 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 	} else if (name === "bash" || name === "shell") {
 		const cmd = args.command;
 		if (typeof cmd === "string") detail = `$ ${truncateFirstLine(cmd, 48)}`;
+		detailIsCode = true;
 	} else if (name === "grep") {
 		const pattern = args.pattern;
 		if (typeof pattern === "string") detail = `/${pattern}/`;
+		detailIsCode = true;
 	} else if (name === "glob") {
 		const pattern = typeof args.pattern === "string" ? args.pattern.trim() : "";
 		const path = typeof args.path === "string" ? args.path.trim() : "";
+		// 只有匹配模式按代码显示；只传了目录时就是普通路径。
+		detailIsCode = pattern.length > 0;
 		if (pattern && path && path !== ".") {
 			detail = `${shortenPath(path)} · ${pattern}`;
 			const resolved = resolveToolAbsolutePath(path, cwd);
@@ -327,7 +343,7 @@ export function toolLabel(block: ToolCallBlock, aliased = false, cwd?: string | 
 		}
 	}
 
-	return composeToolLabel(displayName, detail, description, detailTitle);
+	return composeToolLabel(displayName, detail, description, detailTitle, detailIsCode);
 }
 
 export function truncateFirstLine(cmd: string, maxLen = 40): string {

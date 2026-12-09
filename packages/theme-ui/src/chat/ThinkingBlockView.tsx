@@ -20,6 +20,7 @@ import {
 	PROCESS_ICON_TONE,
 	PROCESS_TEXT_SIZE,
 	PROCESS_TEXT_TONE,
+	processRowSlotClassName,
 } from "./process-typography";
 import {
 	advanceThinkingExcerpt,
@@ -165,10 +166,21 @@ export function ThinkingBlockIcon({ active = false }: ThinkingBlockIconProps): J
 	);
 }
 
-export const ThinkingBlockTitle = createTextPrimitive(
-	"ThinkingBlock.Title",
-	`min-w-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.primary}`,
+/** 行内位置一：与工具行的「读取」「搜索」同一样式。 */
+export const ThinkingBlockTitle = forwardRef<HTMLSpanElement, ThinkingBlockTextPrimitiveProps>(
+	function ThinkingBlockTitle({ asChild = false, className, ...props }, forwardedRef) {
+		const Comp = asChild ? Slot.Root : "span";
+		return (
+			<Comp
+				ref={forwardedRef}
+				data-process-slot="title"
+				className={processRowSlotClassName("title", false, className)}
+				{...props}
+			/>
+		);
+	},
 );
+ThinkingBlockTitle.displayName = "ThinkingBlock.Title";
 export const ThinkingBlockLineCount = createTextPrimitive(
 	"ThinkingBlock.LineCount",
 	`shrink-0 ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}`,
@@ -245,7 +257,8 @@ export interface ThinkingBlockExcerptProps extends Omit<ComponentPropsWithoutRef
 }
 
 /**
- * 标题栏里的单行思考摘要。摘要是正文的重复，默认对辅助技术隐藏；宿主可以用 `id` 配合
+ * 标题栏里的单行思考摘要。思考没有调用描述，摘要就在行内位置二，用位置二的样式。
+ * 摘要是正文的重复，默认对辅助技术隐藏；宿主可以用 `id` 配合
  * Trigger 的 `aria-describedby` 把它作为描述。没有可显示的内容时不渲染。
  */
 export function ThinkingBlockExcerpt({ text, live = false, className, ...props }: ThinkingBlockExcerptProps) {
@@ -272,7 +285,8 @@ export function ThinkingBlockExcerpt({ text, live = false, className, ...props }
 		<bdi
 			ref={ref}
 			aria-hidden="true"
-			className={`min-w-0 flex-1 basis-0 truncate ${PROCESS_TEXT_SIZE} ${PROCESS_TEXT_TONE.secondary}${className ? ` ${className}` : ""}`}
+			data-process-slot="detail"
+			className={processRowSlotClassName("detail", false, `flex-1 basis-0${className ? ` ${className}` : ""}`)}
 			{...props}
 		>
 			{excerpt}

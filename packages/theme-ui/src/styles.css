@@ -95,6 +95,12 @@
 	color: var(--foreground);
 }
 
+/* 执行过程行内的第三位置（有调用描述时的文件名、命令摘要）：比第二位置的 --muted-foreground 略淡。
+   设计规范的 alpha 写法只到 /80，那样会比原先还淡；这里按 90% 混合，切换主题时跟着 token 走。 */
+.process-row-secondary-text {
+	color: color-mix(in srgb, var(--muted-foreground) 90%, transparent);
+}
+
 textarea::placeholder {
 	color: var(--muted-foreground);
 	opacity: 0.5;
