@@ -6,7 +6,6 @@ import {
 	resolvePackagedResourcesDir,
 	resolvePlatformTagFromBuilderContext,
 } from "./packaged-resource-contract.mjs";
-import windowsVersionLayout from "./windows-version-layout.mjs";
 
 /** 平台取本次真实产物，而不是构建主机。 */
 export function verifyPackagedResourcesForContext(context) {
@@ -27,5 +26,9 @@ export function verifyPackagedResourcesForContext(context) {
 
 export default async function afterPack(context) {
 	verifyPackagedResourcesForContext(context);
+	if (context.electronPlatformName !== "win32") return;
+
+	// 资源合同在只 checkout、不安装 workspace 依赖的 CI job 中运行。
+	const { default: windowsVersionLayout } = await import("./windows-version-layout.mjs");
 	await windowsVersionLayout(context);
 }
