@@ -30,7 +30,12 @@ export interface TurnReviewSessionState {
 
 export type TurnFileDiffResult =
 	| { readonly status: "ok"; readonly patch: string }
-	| { readonly status: "missing-snapshot" | "binary" | "oversized" | "not-found" };
+	| {
+			readonly status: "binary";
+			readonly beforeBase64?: string;
+			readonly afterBase64?: string;
+	  }
+	| { readonly status: "missing-snapshot" | "oversized" | "not-found" };
 
 export type TurnApplyFilesResult =
 	| { readonly status: "done"; readonly revertedPaths: readonly string[] }

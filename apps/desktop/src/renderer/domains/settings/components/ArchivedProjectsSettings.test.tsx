@@ -11,6 +11,10 @@ import { ArchivedProjectsSettings } from "./ArchivedProjectsSettings";
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { settings } } });
 
+function enterSelection(): void {
+	fireEvent.click(screen.getByRole("button", { name: "Select" }));
+}
+
 function renderSettings(paths: readonly string[], fail: ReadonlySet<string> = new Set()) {
 	const store = createStore();
 	const archived = new Set(paths);
@@ -49,22 +53,48 @@ afterEach(() => {
 
 it("unarchives only the checked projects in one go", async () => {
 	const { unarchive } = renderSettings(["/a", "/b", "/c"]);
-	fireEvent.click(await screen.findByRole("checkbox", { name: "Select a" }));
+	await screen.findByText("/a");
+	// 默认不显示选框，进多选后才出现。
+	expect(screen.queryByRole("checkbox")).toBeNull();
+	enterSelection();
+	fireEvent.click(screen.getByRole("checkbox", { name: "Select a" }));
 	fireEvent.click(screen.getByRole("checkbox", { name: "Select c" }));
-	expect(screen.getByText("2 selected")).toBeTruthy();
-	fireEvent.click(screen.getByRole("button", { name: "Unarchive selected" }));
+	fireEvent.click(screen.getAllByRole("button", { name: "Unarchive" }).at(-1)!);
 	await waitFor(() => expect(screen.queryByText("/a")).toBeNull());
 	expect(unarchive.mock.calls.map(([path]) => path)).toEqual(["/a", "/c"]);
 	expect(screen.queryByText("/c")).toBeNull();
 	expect(screen.getByText("/b")).toBeTruthy();
-	expect(screen.queryByRole("button", { name: "Unarchive selected" })).toBeNull();
+	// 批量操作完仍有条目可选时停在多选态，但没选中任何项时按钮置灰。
+	expect((screen.getAllByRole("button", { name: "Unarchive" }).at(-1) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it("select all deletes every project after a single confirmation", async () => {
-	const { store, archived, remove } = renderSettings(["/a", "/b"]);
-	fireEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
+it("selects and clears every row from the header", async () => {
+	renderSettings(["/a", "/b"]);
+	await screen.findByText("/a");
+	enterSelection();
+	fireEvent.click(screen.getAllByRole("button", { name: "Select all" })[0]);
 	expect(screen.getByRole("checkbox", { name: "Select a" }).getAttribute("aria-checked")).toBe("true");
-	fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+	expect(screen.getByRole("checkbox", { name: "Select b" }).getAttribute("aria-checked")).toBe("true");
+	fireEvent.click(screen.getAllByRole("button", { name: "Deselect all" })[0]);
+	expect(screen.getByRole("checkbox", { name: "Select a" }).getAttribute("aria-checked")).toBe("false");
+});
+
+it("selecting makes the whole row clickable", async () => {
+	renderSettings(["/a"]);
+	await screen.findByText("/a");
+	enterSelection();
+	fireEvent.click(screen.getByText("/a"));
+	expect(screen.getByRole("checkbox", { name: "Select a" }).getAttribute("aria-checked")).toBe("true");
+});
+
+it("deletes the checked projects after a single confirmation", async () => {
+	const { store, archived, remove } = renderSettings(["/a", "/b"]);
+	await screen.findByText("/a");
+	enterSelection();
+	fireEvent.click(screen.getByRole("checkbox", { name: "Select a" }));
+	fireEvent.click(screen.getByRole("checkbox", { name: "Select b" }));
+	expect(screen.getByRole("checkbox", { name: "Select a" }).getAttribute("aria-checked")).toBe("true");
+	fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
 	// 确认之前什么都没删：归档列表原样保留。
 	expect([...archived]).toEqual(["/a", "/b"]);
 	const dialog = store.get(confirmDialogAtom);
@@ -76,10 +106,12 @@ it("select all deletes every project after a single confirmation", async () => {
 
 it("keeps failed projects selected and says how many failed", async () => {
 	renderSettings(["/a", "/b"], new Set(["/b"]));
-	fireEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
-	fireEvent.click(screen.getByRole("button", { name: "Unarchive selected" }));
+	await screen.findByText("/a");
+	enterSelection();
+	fireEvent.click(screen.getByRole("checkbox", { name: "Select a" }));
+	fireEvent.click(screen.getByRole("checkbox", { name: "Select b" }));
+	fireEvent.click(screen.getAllByRole("button", { name: "Unarchive" }).at(-1)!);
 	expect((await screen.findByRole("alert")).textContent).toBe("1 could not be processed. You can try again.");
 	expect(screen.queryByText("/a")).toBeNull();
 	expect(screen.getByRole("checkbox", { name: "Select b" }).getAttribute("aria-checked")).toBe("true");
-	expect(screen.getByText("1 selected")).toBeTruthy();
 });

@@ -1,6 +1,7 @@
 import type { DragEvent, JSX, ReactNode } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Switch, cn } from "@vetta-org/ui";
 import { InputField } from "./SettingsFormFields";
+import { settingRowDividerClass } from "./SettingChrome";
 
 export interface PresetProviderRowModelView {
 	readonly displayName: string;
@@ -109,9 +110,8 @@ export function PresetProviderRowView({
 		<div
 			className={cn(
 				variant === "card"
-					? "overflow-hidden rounded-xl border border-border bg-card transition-colors"
-					: "border-b border-border last:border-b-0",
-				variant === "card" && row.isExpanded && "border-border/80",
+					? "overflow-hidden rounded-xl bg-card transition-colors"
+					: cn("relative", settingRowDividerClass),
 			)}
 		>
 			{/* 编辑一律走弹窗：窄屏下行内输入框会把左侧名称挤没。 */}

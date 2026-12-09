@@ -87,12 +87,7 @@ export function ModelsProviderRow({
 	};
 
 	return (
-		<div
-			className={cn(
-				"overflow-hidden rounded-xl border border-border bg-card transition-colors",
-				isExpanded && "border-border/80",
-			)}
-		>
+		<div className="overflow-hidden rounded-xl bg-card transition-colors">
 			{/* 卡片头：拖拽手柄 + 折叠箭头 + 图标 + 名称与 meta；右侧紧凑操作。 */}
 			<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
 				<div className="flex min-w-0 items-center gap-2">

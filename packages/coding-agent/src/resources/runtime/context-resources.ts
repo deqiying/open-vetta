@@ -43,7 +43,7 @@ async function loadInstructionFileFromDir(
 
 export async function loadProjectContextFiles(
 	access: ResourceAccessPort,
-	cwd: string,
+	cwd: string | undefined,
 	agentDir: string,
 	signal?: AbortSignal,
 ): Promise<Array<{ path: string; content: string }>> {
@@ -66,6 +66,7 @@ export async function loadProjectContextFiles(
 			if (fallbackGlobal.file) files.push(fallbackGlobal.file);
 		}
 	}
+	if (cwd === undefined) return files;
 	const ancestors: Array<{ path: string; content: string }> = [];
 	let currentDir = access.paths.resolve(cwd);
 	while (true) {
@@ -87,13 +88,15 @@ export async function loadProjectContextFiles(
 
 export async function discoverPromptFile(
 	access: ResourceAccessPort,
-	cwd: string,
+	cwd: string | undefined,
 	agentDir: string,
 	filename: string,
 	signal?: AbortSignal,
 ): Promise<string | undefined> {
-	const projectPath = access.paths.join(cwd, CONFIG_DIR_NAME, filename);
-	if (await access.files.stat(projectPath, { signal })) return projectPath;
+	if (cwd !== undefined) {
+		const projectPath = access.paths.join(cwd, CONFIG_DIR_NAME, filename);
+		if (await access.files.stat(projectPath, { signal })) return projectPath;
+	}
 	const globalPath = access.paths.join(agentDir, filename);
 	return (await access.files.stat(globalPath, { signal })) ? globalPath : undefined;
 }

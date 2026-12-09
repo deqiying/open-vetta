@@ -1,6 +1,7 @@
 import { Button } from "@shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/components/ui/popover";
-import { chatDisplayPreferencesAtom } from "@shared/store/atoms";
+import { formatUsdCost } from "@shared/lib/format-cost";
+import { chatDisplayPreferencesAtom, chatMessagesAtom } from "@shared/store/atoms";
 import { AgentAvatarView } from "@vetta-org/theme-ui/chat/AgentAvatarView";
 import { ContextRingView } from "@vetta-org/theme-ui/chat/ContextRingView";
 import { ScrollFade } from "@vetta-org/theme-ui/shared";
@@ -255,8 +256,38 @@ function ContextRingDefault({ className, model }: { className?: string; model: C
 			<ContextRingTrigger className={className} />
 			<ContextRingContent>
 				<ContextRingDetails />
+				<SessionCostFact />
 			</ContextRingContent>
 		</ContextRingRoot>
+	);
+}
+
+/**
+ * 本会话到目前为止的估算花费，与 Token 用量浮层的「会话总计」同源。
+ * 只在浮层打开时挂载，输入栏平时不订阅消息流。没有任何计价时不显示。
+ */
+function SessionCostFact(): JSX.Element | null {
+	const { t, i18n } = useTranslation("chat");
+	const messages = useAtomValue(chatMessagesAtom);
+	const cost = useMemo(() => {
+		let total = 0;
+		for (const message of messages) {
+			if (message.kind !== "agent") continue;
+			for (const usage of message.usages ?? []) total += usage.cost?.total ?? 0;
+		}
+		return total;
+	}, [messages]);
+	if (cost <= 0) return null;
+	return (
+		<dl className="flex shrink-0 items-baseline justify-between gap-3 border-t border-border/50 px-0.5 pt-2.5 text-[11px]">
+			<dt className="shrink-0 text-muted-foreground">{t("contextRing.details.sessionCost")}</dt>
+			<dd
+				className="truncate font-medium tabular-nums text-foreground"
+				title={t("contextRing.details.sessionCostHint")}
+			>
+				{formatUsdCost(cost, i18n.resolvedLanguage ?? i18n.language)}
+			</dd>
+		</dl>
 	);
 }
 

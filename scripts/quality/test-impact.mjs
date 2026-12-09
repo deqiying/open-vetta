@@ -103,6 +103,13 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 ]);
 
 /**
+ * Quality tests that import a workspace's `src/**` directly. Those sources resolve
+ * their own workspace dependencies through package exports (`dist/**`), so the
+ * dependencies must be built first; a clean CI checkout has no `dist`.
+ */
+const QUALITY_TEST_SOURCE_WORKSPACES = new Map([[PLUGIN_MANIFESTS_TEST, ["plugin-sdk"]]]);
+
+/**
  * Keep narrowly reviewed source-to-test mappings here when Vitest's dependency
  * graph is unavailable or substantially broader than the component contract.
  * Mapped tests must exercise the source through its production contract or public
@@ -436,6 +443,28 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			tests: ["test/gitSettings.test.tsx", "test/tabVisibility.test.ts"],
 		},
 	],
+	// plugin-sdk/src/command.ts 是纯类型合同，其运行时行为由桌面端命令执行器合同测试覆盖。
+	[
+		"packages/plugins/plugin-sdk/src/command.ts",
+		desktopTests("src/main/plugins/command-runner.test.ts", "src/main/plugins/remote-command-runner.test.ts"),
+	],
+	// Git 插件提交正文改用宿主 Markdown 渲染器，旧 CommitMessage.tsx 已删除。
+	[
+		"packages/plugins/presets/git/src/components/graph/CommitMessage.tsx",
+		{
+			workspaceKey: "presets/git",
+			tests: ["test/commitDetail.test.tsx"],
+		},
+	],
+	// 设置侧栏分组/彩色图标与外观主题颜色合同由桌面端组件测试以公开入口覆盖。
+	[
+		"packages/theme-ui/src/settings/SettingsSidebarView.tsx",
+		desktopTests("src/renderer/domains/settings/components/SettingsSidebar.test.tsx"),
+	],
+	[
+		"packages/theme-sdk/src/appearance/types.ts",
+		desktopTests("src/renderer/domains/settings/components/AppearanceSettingsView.test.tsx"),
+	],
 	// `updater.e2e.ts` 由 packaged Electron WDIO 流水线执行，不在 Desktop Vitest 依赖图内；
 	// 在 `quality` 门禁下映射到其依赖的设置弹窗、关于页与更新检查器组件测试。
 	[
@@ -653,6 +682,20 @@ function qualityTestsForFiles(files, pathExists) {
 	return [...new Set(tests)].sort();
 }
 
+function workspaceDeclaredDependencies(workspace) {
+	try {
+		const pkg = JSON.parse(readFileSync(join(repoRoot, workspace.dir, "package.json"), "utf8"));
+		return new Set([
+			...Object.keys(pkg.dependencies ?? {}),
+			...Object.keys(pkg.devDependencies ?? {}),
+			...Object.keys(pkg.optionalDependencies ?? {}),
+			...Object.keys(pkg.peerDependencies ?? {}),
+		]);
+	} catch {
+		return new Set();
+	}
+}
+
 export function createImpactTestPlan(
 	files,
 	pathExists = (file) => existsSync(join(repoRoot, file)),
@@ -664,25 +707,6 @@ export function createImpactTestPlan(
 	const selectionErrors = [];
 
 	const grouped = new Map();
-	for (const impact of lockfileImpacts) {
-		const workspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === impact.key);
-		if (!workspace) {
-			selectionErrors.push(`bun.lock changed unknown workspace ${impact.key}`);
-			continue;
-		}
-		if (impact.dependencies.length === 0) {
-			selectionErrors.push(`bun.lock changed ${impact.key} without an identifiable direct dependency`);
-			continue;
-		}
-		const importers = dependencyImporterFiles(workspace, impact.dependencies);
-		if (importers.length === 0) {
-			selectionErrors.push(
-				`bun.lock changed ${impact.key} dependencies ${impact.dependencies.join(", ")} without importing source files`,
-			);
-			continue;
-		}
-		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
-	}
 	for (const file of normalizedFiles) {
 		if (file.startsWith("scripts/") || ROOT_GLOBAL_TEST_FILES.has(file) || REPOSITORY_CONTRACT_TESTS.has(file))
 			continue;
@@ -714,20 +738,49 @@ export function createImpactTestPlan(
 		if (!CODE_FILE_PATTERN.test(relativeFile)) continue;
 		addTargetFile(grouped, workspace, relativeFile, selectionErrors);
 	}
+	for (const impact of lockfileImpacts) {
+		const workspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === impact.key);
+		if (!workspace) {
+			selectionErrors.push(`bun.lock changed unknown workspace ${impact.key}`);
+			continue;
+		}
+		if (impact.dependencies.length === 0) {
+			selectionErrors.push(`bun.lock changed ${impact.key} without an identifiable direct dependency`);
+			continue;
+		}
+		const importers = dependencyImporterFiles(workspace, impact.dependencies);
+		if (importers.length === 0) {
+			const declared = workspaceDeclaredDependencies(workspace);
+			const allRemoved = impact.dependencies.every((dep) => !declared.has(dep));
+			if (allRemoved && grouped.has(workspace.key)) continue;
+			selectionErrors.push(
+				`bun.lock changed ${impact.key} dependencies ${impact.dependencies.join(", ")} without importing source files`,
+			);
+			continue;
+		}
+		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
+	}
+
+	const targets = [...grouped.values()]
+		.map((target) => ({
+			...target,
+			directTests: [...new Set(target.directTests)].sort(),
+			relatedSources: [...new Set(target.relatedSources)].sort(),
+		}))
+		.sort((left, right) => left.key.localeCompare(right.key));
+	const buildSourceKeys = new Set([
+		...qualityTests.flatMap((test) => QUALITY_TEST_SOURCE_WORKSPACES.get(test) ?? []),
+		...targets.map((target) => target.key),
+	]);
 
 	return {
+		buildDependencies: buildableTestDependencies([...buildSourceKeys]),
 		files: normalizedFiles,
 		lockfileImpacts,
 		qualityTests,
 		runQuality,
 		selectionErrors: [...new Set(selectionErrors)].sort(),
-		targets: [...grouped.values()]
-			.map((target) => ({
-				...target,
-				directTests: [...new Set(target.directTests)].sort(),
-				relatedSources: [...new Set(target.relatedSources)].sort(),
-			}))
-			.sort((left, right) => left.key.localeCompare(right.key)),
+		targets,
 	};
 }
 
@@ -804,6 +857,9 @@ function printPlan(plan, selection) {
 	);
 	console.log(`[test:impact] changed files: ${plan.files.length}`);
 	if (plan.runQuality) console.log(`[test:impact] quality tests: ${plan.qualityTests.join(", ")}`);
+	if (plan.buildDependencies.length > 0) {
+		console.log(`[test:impact] build dependencies: ${plan.buildDependencies.join(", ")}`);
+	}
 	for (const target of plan.targets) {
 		const mode = `direct=${target.directTests.length}, related=${target.relatedSources.length}`;
 		console.log(`[test:impact] ${target.key}: ${mode}`);
@@ -813,33 +869,38 @@ function printPlan(plan, selection) {
 	}
 }
 
-export function runImpactTestPlan(plan) {
+export function runImpactTestPlan(plan, { runBunCommand = runBun, logOk = ok } = {}) {
 	if (plan.selectionErrors.length > 0) return 1;
-	if (plan.runQuality) {
-		const qualityCode = runBun([join(repoRoot, "scripts/quality/run-vitest.mjs"), "--run", ...plan.qualityTests]);
-		if (qualityCode !== 0) return qualityCode;
-	}
-	if (plan.targets.length === 0) {
-		ok("[test:impact] no affected testable code; skip");
-		return 0;
-	}
 
-	const buildDependencies = buildableTestDependencies(plan.targets.map((target) => target.key));
-	if (buildDependencies.length > 0) {
-		ok(`[test:impact] building workspace dependencies: ${buildDependencies.join(", ")}`);
-		const buildCode = runBun([
+	// Build before quality tests too: they may import workspace sources whose dependencies resolve to `dist/**`.
+	if (plan.buildDependencies.length > 0) {
+		logOk(`[test:impact] building workspace dependencies: ${plan.buildDependencies.join(", ")}`);
+		const buildCode = runBunCommand([
 			"x",
 			"turbo",
 			"run",
 			"build",
 			"--summarize",
-			...buildDependencies.map((packageName) => `--filter=${packageName}`),
+			...plan.buildDependencies.map((packageName) => `--filter=${packageName}`),
 		]);
 		if (buildCode !== 0) return buildCode;
 	}
 
+	if (plan.runQuality) {
+		const qualityCode = runBunCommand([
+			join(repoRoot, "scripts/quality/run-vitest.mjs"),
+			"--run",
+			...plan.qualityTests,
+		]);
+		if (qualityCode !== 0) return qualityCode;
+	}
+	if (plan.targets.length === 0) {
+		logOk("[test:impact] no affected testable code; skip");
+		return 0;
+	}
+
 	for (const target of plan.targets) {
-		const code = runTargetedTests(target);
+		const code = runTargetedTests(target, { runBunCommand, logOk });
 		if (code !== 0) return code;
 	}
 	return 0;

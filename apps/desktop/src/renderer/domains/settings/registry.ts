@@ -39,6 +39,7 @@ export interface SettingsTabRegistration {
 	label: string;
 	labelKey: SettingsTabLabelKey;
 	icon: string;
+	iconTone?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 	macOnly?: boolean;
 	windowsOnly?: boolean;
 	/** 侧栏标签显示 BETA 徽标 */
@@ -61,6 +62,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "通用设置",
 		labelKey: "tabGeneral",
 		icon: "icon-[solar--settings-linear]",
+		iconTone: 2,
 	},
 	{
 		key: "appearance",
@@ -69,6 +71,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "外观",
 		labelKey: "tabAppearance",
 		icon: "icon-[solar--palette-linear]",
+		iconTone: 8,
 	},
 	{
 		key: "conversation",
@@ -77,6 +80,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "对话",
 		labelKey: "tabConversation",
 		icon: "icon-[solar--chat-round-line-linear]",
+		iconTone: 3,
 	},
 	{
 		key: "shortcuts",
@@ -85,6 +89,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "快捷键",
 		labelKey: "tabShortcuts",
 		icon: "icon-[solar--keyboard-linear]",
+		iconTone: 1,
 	},
 	// 智能体
 	{
@@ -94,6 +99,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "模型配置",
 		labelKey: "tabModels",
 		icon: "icon-[mdi--brain]",
+		iconTone: 1,
 	},
 	{
 		key: "context",
@@ -102,6 +108,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "Agent配置",
 		labelKey: "tabContext",
 		icon: "icon-[mdi--robot-outline]",
+		iconTone: 4,
 	},
 	{
 		key: "knowledge",
@@ -110,6 +117,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "知识库设置",
 		labelKey: "tabKnowledge",
 		icon: "icon-[solar--database-linear]",
+		iconTone: 5,
 	},
 	// 工作区与数据
 	{
@@ -119,6 +127,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "工作空间",
 		labelKey: "tabSpaces",
 		icon: "icon-[solar--widget-linear]",
+		iconTone: 3,
 	},
 	{
 		key: "archive",
@@ -127,6 +136,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "已归档",
 		labelKey: "tabArchive",
 		icon: "icon-[solar--archive-linear]",
+		iconTone: 6,
 	},
 	{
 		key: "usage",
@@ -135,6 +145,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "用量",
 		labelKey: "tabUsage",
 		icon: "icon-[solar--chart-2-linear]",
+		iconTone: 4,
 	},
 	{
 		key: "storage",
@@ -143,6 +154,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "存储空间",
 		labelKey: "tabStorage",
 		icon: "icon-[solar--ssd-square-linear]",
+		iconTone: 2,
 	},
 	// 连接与渠道（MCP 管理已迁至侧栏「扩展 → 连接器」）
 	{
@@ -152,6 +164,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "远程连接",
 		labelKey: "tabRemote",
 		icon: "icon-[solar--smartphone-rotate-angle-linear]",
+		iconTone: 2,
 	},
 	{
 		key: "sshHosts",
@@ -160,6 +173,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "SSH 主机",
 		labelKey: "tabSshHosts",
 		icon: "icon-[solar--server-linear]",
+		iconTone: 3,
 	},
 	{
 		key: "im",
@@ -168,6 +182,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "Claw",
 		labelKey: "tabIm",
 		icon: "icon-[mdi--message-text-outline]",
+		iconTone: 5,
 	},
 	{
 		key: "webhook",
@@ -176,6 +191,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "消息推送",
 		labelKey: "tabWebhook",
 		icon: "icon-[mdi--webhook]",
+		iconTone: 7,
 	},
 	// 工具与系统
 	{
@@ -185,6 +201,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "启动器",
 		labelKey: "tabLauncher",
 		icon: "icon-[solar--rocket-2-linear]",
+		iconTone: 7,
 	},
 	{
 		key: "appshot",
@@ -193,6 +210,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "应用快照",
 		labelKey: "tabAppshot",
 		icon: "icon-[mdi--monitor-screenshot]",
+		iconTone: 8,
 		macOnly: true,
 	},
 	{
@@ -202,6 +220,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "Vetta Vivi",
 		labelKey: "tabPet",
 		icon: "icon-[mdi--paw-outline]",
+		iconTone: 6,
 	},
 	{
 		key: "environment",
@@ -210,6 +229,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "应用环境",
 		labelKey: "tabEnvironment",
 		icon: "icon-[mdi--package-variant-closed]",
+		iconTone: 4,
 	},
 	{
 		key: "permissions",
@@ -218,6 +238,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "权限管理",
 		labelKey: "tabPermissions",
 		icon: "icon-[mdi--shield-lock-outline]",
+		iconTone: 1,
 		macOnly: true,
 	},
 	{
@@ -227,6 +248,7 @@ export const SETTINGS_TABS: readonly SettingsTabRegistration[] = [
 		label: "关于",
 		labelKey: "tabAbout",
 		icon: "icon-[solar--info-circle-linear]",
+		iconTone: 2,
 	},
 ] as const;
 

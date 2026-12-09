@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { verifyPackagedResourcesForContext } from "./after-pack.mjs";
+import afterPack, { verifyPackagedResourcesForContext } from "./after-pack.mjs";
 import {
 	CLI_BUNDLE_RELATIVE_PATH,
 	CLI_LAUNCHER_MAX_BYTES,
@@ -151,13 +151,13 @@ test("rejects koffi prebuilds for platforms other than the packaged one", (t) =>
 	);
 });
 
-test("afterPack rejects a Windows package that still carries every koffi prebuild", (t) => {
+test("afterPack rejects a Windows package that still carries every koffi prebuild", async (t) => {
 	const { appOutDir, resourcesDir } = packagedApp(t);
 	const prebuilds = join(resourcesDir, "app.asar.unpacked", "node_modules", "koffi", "build", "koffi");
 	for (const triplet of ["win32_x64", "win32_arm64", "darwin_arm64"]) mkdirSync(join(prebuilds, triplet), { recursive: true });
 	const context = { appOutDir, electronPlatformName: "win32", arch: X64, packager: { appInfo: { productFilename: "Vetta" } } };
-	assert.throws(
-		() => verifyPackagedResourcesForContext(context),
+	await assert.rejects(
+		afterPack(context),
 		(error) =>
 			error.message.includes("node_modules/koffi/build/koffi/win32_arm64") &&
 			error.message.includes("node_modules/koffi/build/koffi/darwin_arm64") &&
@@ -264,15 +264,27 @@ test("afterPack accepts a clean Windows x64 build and rejects one that still shi
 	);
 });
 
-test("afterPack keeps Windows ARM64 and macOS packages free of bundled runtimes", (t) => {
+test("the afterPack resource check accepts a clean Windows ARM64 package", (t) => {
 	const arm64 = packagedApp(t);
 	const arm64Context = { appOutDir: arm64.appOutDir, electronPlatformName: "win32", arch: ARM64 };
 	assert.doesNotThrow(() => verifyPackagedResourcesForContext(arm64Context));
-
-	const mac = packagedApp(t, { platform: "darwin", extraDirs: ["vendor/node"] });
-	const macContext = { appOutDir: mac.appOutDir, electronPlatformName: "darwin", arch: ARM64, packager: { appInfo: { productFilename: "Vetta" } } };
-	assert.throws(
-		() => verifyPackagedResourcesForContext(macContext),
-		/darwin-arm64 package violates[\s\S]*Resources\/vendor/,
-	);
 });
+
+for (const [platform, arch] of [
+	["linux", X64],
+	["darwin", ARM64],
+]) {
+	test(`afterPack verifies ${platform} resources without Windows packaging dependencies`, async (t) => {
+		const { appOutDir, resourcesDir } = packagedApp(t, { platform });
+		const context = {
+			appOutDir,
+			electronPlatformName: platform,
+			arch,
+			packager: { appInfo: { productFilename: "Vetta" } },
+		};
+		await afterPack(context);
+
+		mkdirSync(join(resourcesDir, "vendor", "node"), { recursive: true });
+		await assert.rejects(afterPack(context), /package violates[\s\S]*Resources\/vendor/);
+	});
+}

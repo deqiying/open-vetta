@@ -112,6 +112,7 @@ export function useSettingsPageModel(): SettingsPageModel {
 				group: tab.group,
 				groupLabel: t(tab.groupLabelKey),
 				icon: tab.icon,
+				iconTone: tab.iconTone,
 				key: tab.key as ActiveSettingsTab,
 				label,
 				title: narrow ? label : undefined,

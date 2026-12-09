@@ -1,4 +1,7 @@
-import type { RuntimeSessionObservationEvent } from "@vetta/runtime-core";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemoryRuntimeSessionValueIndex, type RuntimeSessionObservationEvent } from "@vetta/runtime-core";
 import type { AgentSession, ModelCallContributionContext, SessionContextRecord } from "@vetta/runtime-core/kernel";
 import {
 	createNodeFileToolRegistrations,
@@ -8,7 +11,8 @@ import {
 	resolveNodeCommandToolName,
 } from "@vetta/runtime-node/coding";
 import type { CodingToolCatalogEntry } from "@vetta/runtime-tools";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { routeReadOnlyToolsThroughExecutionRuntime } from "../../src/composition/tool-surface/runtime-tool-surface.js";
 import type { CodingAgentSandboxAuthorizationPort } from "../../src/execution/sandbox/authorization-contract.js";
 import { CodingAgentSessionExecutionRuntime } from "../../src/execution/session/runtime.js";
 import { getShellConfig, isWindowsPowerShellShell } from "../../src/host/command-execution/shell-runtime.js";
@@ -126,6 +130,60 @@ describe("CodingAgentSessionExecutionRuntime", () => {
 		} finally {
 			await prepared.dispose();
 			await fixture.runtime.dispose();
+		}
+	});
+
+	it("guards composition-level read-only tools only while the session is sandboxed (openvetta/open-vetta#112)", async () => {
+		const home = await realpath(await mkdtemp(join(tmpdir(), "vetta-runtime-home-")));
+		await mkdir(join(home, ".ssh"));
+		vi.stubEnv("HOME", home);
+		vi.stubEnv("USERPROFILE", home);
+		const fixture = createRuntimeFixture("session-read-only-guard");
+		const executionRuntimes = new InMemoryRuntimeSessionValueIndex<CodingAgentSessionExecutionRuntime>();
+		executionRuntimes.set("session-read-only-guard", fixture.runtime);
+		let executions = 0;
+		const environment = routeReadOnlyToolsThroughExecutionRuntime(
+			{
+				registrations: [
+					{
+						tool: {
+							name: "ls",
+							label: "ls",
+							description: "ls",
+							inputSchema: { type: "object" },
+							execute: async () => {
+								executions += 1;
+								return { content: [{ type: "text", text: "listed" }] };
+							},
+						},
+					},
+				],
+				dispose: () => {},
+			},
+			executionRuntimes,
+		);
+		const ls = environment.registrations[0]?.tool;
+		if (!ls) throw new Error("ls registration is missing");
+		const request = {
+			sessionId: "session-read-only-guard",
+			turnId: "turn-1",
+			toolCallId: "call-1",
+			input: { path: join(home, ".ssh") },
+			signal: new AbortController().signal,
+		};
+		const controller = fixture.runtime.createExecutionController({ state: "idle" } as unknown as AgentSession);
+
+		try {
+			await ls.execute(request);
+			expect(executions).toBe(1);
+
+			await controller.reconfigure({ mode: "sandbox", sessionId: "session-read-only-guard" });
+			await expect(ls.execute(request)).rejects.toThrow("sensitive sandbox deny path");
+			expect(executions).toBe(1);
+		} finally {
+			vi.unstubAllEnvs();
+			await fixture.runtime.dispose();
+			await rm(home, { recursive: true, force: true });
 		}
 	});
 
