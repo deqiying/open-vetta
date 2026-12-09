@@ -951,6 +951,16 @@ describe("affected package selection", () => {
 		});
 	});
 
+	it("routes changed plugin ability descriptors to repository manifest contract tests", () => {
+		const plan = createImpactTestPlan(["packages/plugins/presets/git/ability.json"]);
+		expect(plan.targets).toEqual([]);
+		expect(plan).toMatchObject({
+			qualityTests: ["scripts/quality/plugin-manifests.test.mjs"],
+			runQuality: true,
+			selectionErrors: [],
+		});
+	});
+
 	it("builds workspace exports consumed by plugin manifest checks before running them on a clean checkout", () => {
 		const plan = createImpactTestPlan(["packages/plugins/presets/git/plugin.json"]);
 		expect(plan.buildDependencies).toEqual(["@vetta-org/capability-sdk"]);
