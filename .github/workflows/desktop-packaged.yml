@@ -80,6 +80,10 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-bun-dependencies
 
+      # This pre-packaging test imports the real CredentialVault, whose Toolkit export points to dist/.
+      - name: Build Toolkit for the Git SSH bridge test
+        run: bun run --filter @vetta/toolkit build
+
       - name: Test Git SSH authentication bridge
         run: bun run --cwd apps/desktop test src/main/ssh/git-ssh-transport.test.ts
 
