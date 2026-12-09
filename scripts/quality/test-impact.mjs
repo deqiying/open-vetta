@@ -37,7 +37,7 @@ const CODE_FILE_PATTERN = /\.(?:[cm]?[jt]sx?)$/i;
 const TEST_FILE_PATTERN = /(?:^|\/)(?:test|tests|__tests__)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 const PACKAGE_CONFIG_PATTERN =
 	/(?:^|\/)(?:package\.json|vitest\.config\.[cm]?[jt]s|vite\.config\.[cm]?[jt]s|tsconfig(?:\.[^.]+)?\.json)$/i;
-const RUNTIME_CONTRACT_PATTERN = /(?:^|\/)plugin\.json$/i;
+const RUNTIME_CONTRACT_PATTERN = /(?:^|\/)plugin\.json$|^packages\/plugins\/.+\/ability\.json$/i;
 const QUALITY_GATES_TEST = "scripts/quality/quality-gates.test.mjs";
 const PLUGIN_MANIFESTS_TEST = "scripts/quality/plugin-manifests.test.mjs";
 const CLIENT_PROFILE_TEST = "scripts/quality/client-build-profile-workflows.test.mjs";
@@ -729,7 +729,7 @@ export function createImpactTestPlan(
 			selectionErrors.push(`${file} was deleted; add an explicit regression test or mapping`);
 			continue;
 		}
-		if (RUNTIME_CONTRACT_PATTERN.test(relativeFile)) {
+		if (RUNTIME_CONTRACT_PATTERN.test(file)) {
 			continue;
 		}
 		if (PACKAGE_CONFIG_PATTERN.test(relativeFile)) {

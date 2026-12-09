@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePluginManifest } from "../../packages/plugins/plugin-sdk/src/manifest.ts";
 import { repoRoot } from "./lib.mjs";
@@ -36,9 +36,19 @@ function findPluginManifests(root) {
 describe("repository plugin manifests", () => {
 	for (const manifestPath of findPluginManifests(repoRoot)) {
 		const repositoryPath = relative(repoRoot, manifestPath).replaceAll("\\", "/");
-		it(`${repositoryPath} satisfies the public manifest schema`, () => {
+		it(`${repositoryPath} satisfies the public manifest schema and ability identity`, () => {
 			const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
-			expect(() => parsePluginManifest(raw)).not.toThrow();
+			const manifest = parsePluginManifest(raw);
+			const abilityPath = join(dirname(manifestPath), "ability.json");
+			if (existsSync(abilityPath)) {
+				const ability = JSON.parse(readFileSync(abilityPath, "utf8"));
+				expect(ability).toMatchObject({
+					schemaVersion: 1,
+					type: "plugin",
+					slug: manifest.id,
+					version: manifest.version,
+				});
+			}
 		});
 	}
 });
