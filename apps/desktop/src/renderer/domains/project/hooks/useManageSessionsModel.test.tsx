@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
 import {
 	automationSessionLinksAtom,
 	confirmDialogAtom,
@@ -7,10 +6,12 @@ import {
 	manageSessionsProjectAtom,
 	pinnedSessionPathsAtom,
 	runningSessionPathsAtom,
+	toastsAtom,
 } from "@shared/store/atoms";
-import { createStore, Provider } from "jotai";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectsPanelModel } from "../components/sidebar/projects/panel/types";
 import type { SidebarConversationInfo } from "../services/sidebar-conversation-projection";
 import { useManageSessionsModel } from "./useManageSessionsModel";
@@ -28,9 +29,10 @@ vi.stubGlobal(
 	}),
 );
 
-function session(name: string, modifiedAt: number): SidebarConversationInfo {
+function session(name: string, modifiedAt: number, id = `session-${name}`): SidebarConversationInfo {
 	return {
 		kind: "conversation",
+		id,
 		path: `/s/${name}.jsonl`,
 		cwd: "/work/app",
 		name,
@@ -77,9 +79,19 @@ function press(key: string, init: KeyboardEventInit = {}): void {
 	});
 }
 
+const originalClipboard = navigator.clipboard;
+
 beforeEach(() => {
 	forgetConversations.mockReset();
 	assign.mockReset();
+	getDefaultStore().set(toastsAtom, []);
+});
+
+afterEach(() => {
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: originalClipboard,
+	});
 });
 
 describe("useManageSessionsModel", () => {
@@ -134,6 +146,7 @@ describe("useManageSessionsModel", () => {
 			"pin",
 			"rename",
 			"tags",
+			"copy-session-id",
 			"open-in-folder",
 			"delete",
 		]);
@@ -155,7 +168,7 @@ describe("useManageSessionsModel", () => {
 		expect(actions.deleteSession).not.toHaveBeenCalled();
 
 		press("k", { ctrlKey: true });
-		expect(result.current.menuItems.map((item) => item.id)).toEqual(["pin", "open-in-folder"]);
+		expect(result.current.menuItems.map((item) => item.id)).toEqual(["pin", "copy-session-id", "open-in-folder"]);
 	});
 
 	it("renames through the menu and submits on Enter", () => {
@@ -246,5 +259,30 @@ describe("useManageSessionsModel", () => {
 	it("loads the default conversation's own directory", () => {
 		const { actions } = setup({ project: defaultProject });
 		expect(actions.loadSessions).toHaveBeenCalledWith("/work/chat");
+	});
+
+	it("copies the session id from the more-actions menu, closes the splash, and shows a toast", async () => {
+		let clipboardText = "";
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: {
+				writeText: async (text: string) => {
+					clipboardText = text;
+				},
+			},
+		});
+		const { result } = setup();
+
+		press("ArrowDown");
+		press("k", { ctrlKey: true });
+		act(() => result.current.onSelectMenuItem("copy-session-id"));
+
+		expect(result.current.open).toBe(false);
+		await waitFor(() => {
+			expect(clipboardText).toBe("session-beta");
+			expect(getDefaultStore().get(toastsAtom)).toEqual([
+				expect.objectContaining({ variant: "success", message: "contextMenu.sessionIdCopied" }),
+			]);
+		});
 	});
 });

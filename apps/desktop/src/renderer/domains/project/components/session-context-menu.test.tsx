@@ -8,8 +8,7 @@ import { describe, expect, it, vi } from "vitest";
  * 结构等价的轻量实现（见 content-creation/test/canvas-project-menu.dom.test.tsx），
  * 这里沿用同一策略：菜单树的渲染与回调路由是被测对象，定位行为交给 radix。
  */
-vi.mock("@vetta-org/ui", () => ({
-	cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+vi.mock("@vetta-org/ui/dropdown-menu", () => ({
 	DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 	DropdownMenuTrigger: () => null,
 	DropdownMenuContent: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>,
@@ -121,14 +120,24 @@ describe("SessionContextMenuView", () => {
 	});
 
 	it("hides the folder action for a session with no counterpart on this computer", () => {
-		// 远程（SSH）项目下的会话：工作目录在那台机器上，点了只会毫无反应。
+		// 远程（SSH）项目下的会话：工作目录在那台机器上，点了只会毫无反应，但仍可复制会话 ID。
+		let copyTriggers = 0;
 		render(
 			<SessionContextMenuView
 				canDelete
 				canOpenInFolder={false}
 				canRename
-				labels={{ pin: "Pin", rename: "Rename", openInFolder: "Open folder", delete: "Delete" }}
+				labels={{
+					pin: "Pin",
+					rename: "Rename",
+					copySessionId: "Copy session ID",
+					openInFolder: "Open folder",
+					delete: "Delete",
+				}}
 				onClose={vi.fn()}
+				onCopySessionId={() => {
+					copyTriggers += 1;
+				}}
 				onDelete={vi.fn()}
 				onOpenInFolder={vi.fn()}
 				onRename={vi.fn()}
@@ -141,5 +150,7 @@ describe("SessionContextMenuView", () => {
 		expect(screen.queryByRole("menuitem", { name: "Open folder" })).toBeNull();
 		expect(screen.queryByRole("menuitem", { name: "Rename" })).not.toBeNull();
 		expect(screen.queryByRole("menuitem", { name: "Pin" })).not.toBeNull();
+		fireEvent.click(screen.getByRole("menuitem", { name: "Copy session ID" }));
+		expect(copyTriggers).toBe(1);
 	});
 });

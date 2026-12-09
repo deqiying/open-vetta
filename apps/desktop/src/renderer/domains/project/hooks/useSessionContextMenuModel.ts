@@ -18,6 +18,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { conversationTagIds } from "../../../../shared/conversation-tags";
+import { copySessionIdToClipboard, resolveCopyableSessionId } from "../services/copy-session-id";
 
 const isMac = navigator.platform.toUpperCase().includes("MAC");
 
@@ -38,6 +39,7 @@ export function useSessionContextMenuModel(
 	const defaultCwd = useAtomValue(defaultConversationCwdAtom);
 	const navigate = useNavigate();
 	const pinned = pinnedSessionPaths.has(session.path);
+	const copyableSessionId = resolveCopyableSessionId(session.id);
 	// 只有能续写的普通会话才能作为自动化的绑定会话；团队会话由团队编排，不接受外部投递。
 	const canCreateAutomation = allowMutations && session.access?.resume !== false;
 
@@ -45,6 +47,15 @@ export function useSessionContextMenuModel(
 		setRenamingSessionPath(session.path);
 		onClose();
 	}, [onClose, session.path, setRenamingSessionPath]);
+
+	const handleCopySessionId = useCallback(() => {
+		if (!copyableSessionId) return;
+		onClose();
+		void copySessionIdToClipboard(copyableSessionId, {
+			copied: t("contextMenu.sessionIdCopied"),
+			failed: t("contextMenu.copySessionIdFailed"),
+		});
+	}, [copyableSessionId, onClose, t]);
 
 	const handleOpenInFolder = useCallback(() => {
 		void window.vetta.shell.showInFolder(session.cwd);
@@ -152,10 +163,12 @@ export function useSessionContextMenuModel(
 		labels: {
 			pin: pinned ? t("contextMenu.unpin") : t("contextMenu.pin"),
 			rename: t("contextMenu.rename"),
+			copySessionId: copyableSessionId ? t("contextMenu.copySessionId") : undefined,
 			openInFolder: isMac ? t("contextMenu.openInFinder") : t("contextMenu.openInExplorer"),
 			delete: t("contextMenu.delete"),
 		},
 		onClose,
+		onCopySessionId: copyableSessionId ? handleCopySessionId : undefined,
 		onDelete: handleDelete,
 		onOpenInFolder: handleOpenInFolder,
 		onRename: handleRename,

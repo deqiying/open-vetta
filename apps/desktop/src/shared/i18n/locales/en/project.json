@@ -275,6 +275,9 @@
 		"rename": "Rename",
 		"pin": "Pin conversation",
 		"unpin": "Unpin",
+		"copySessionId": "Copy session ID",
+		"sessionIdCopied": "Session ID copied",
+		"copySessionIdFailed": "Failed to copy session ID",
 		"openArtifactDir": "Open artifact folder",
 		"delete": "Delete",
 		"tags": {
