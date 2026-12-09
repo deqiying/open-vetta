@@ -1,4 +1,9 @@
 {
+	"gitSsh": {
+		"cancelled": "Git SSH authentication was cancelled.",
+		"timedOut": "The Git operation timed out.",
+		"notSaved": "Git completed, but the SSH key passphrase could not be saved securely."
+	},
 	"tray": {
 		"showWindow": "Show Window",
 		"hideWindow": "Hide Window",

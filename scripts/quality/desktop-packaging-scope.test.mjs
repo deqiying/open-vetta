@@ -26,6 +26,11 @@ describe("Desktop packaging risk classification", () => {
 		expect(classifyDesktopPackagingRisk(paths)).toEqual({ packagedSmokeRequired: true, reasons: paths });
 	});
 
+	it("rechecks packages when the native Git SSH bridge or its build changes", () => {
+		const paths = ["apps/desktop/native/git-ssh/main.go", "apps/desktop/scripts/build-git-ssh.mjs"];
+		expect(classifyDesktopPackagingRisk(paths)).toEqual({ packagedSmokeRequired: true, reasons: paths });
+	});
+
 	it("does not require packaged smoke for unrelated renderer work", () => {
 		const result = classifyDesktopPackagingRisk(["apps/desktop/src/renderer/domains/conversation/ChatPage.tsx"]);
 		expect(result).toEqual({ packagedSmokeRequired: false, reasons: [] });

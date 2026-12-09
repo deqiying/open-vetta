@@ -215,6 +215,21 @@ export function gitPush(root: string): Promise<void> {
 	return runGit(root, ["push"]);
 }
 
+export class GitPushAfterCommitError extends Error {
+	constructor(cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+	}
+}
+
+/** Preserve the boundary between an already-created commit and its failed push. */
+export async function pushAfterCommit(push: () => Promise<void>): Promise<void> {
+	try {
+		await push();
+	} catch (error) {
+		throw new GitPushAfterCommitError(error);
+	}
+}
+
 /**
  * Publish a branch that has no upstream: `push -u <remote> <branch>`.
  *

@@ -7,7 +7,7 @@ import { generateCommitMessage } from "../git/aiMessage";
 import { loadDraft, saveDraft } from "../git/draftStore";
 import { planCommit } from "../git/commitFlow";
 import { readMergeMessage } from "../git/mergeMsg";
-import { gitCommit, gitPush, headCommitMessage } from "../git/run";
+import { gitCommit, gitPush, GitPushAfterCommitError, headCommitMessage, pushAfterCommit } from "../git/run";
 import { emitRefreshSignal, notifyError } from "../git/runtime";
 import type { StatusGroups } from "../git/types";
 import { CommitActionRow } from "./CommitActionRow";
@@ -73,13 +73,18 @@ export function CommitBox({ root, groups }: { root: string; groups: StatusGroups
 	const run = useCallback(
 		(kind: Exclude<Pending, null>, task: () => Promise<void>) => {
 			setPending(kind);
+			const refreshAfterCommit = async (): Promise<void> => {
+				setMessage("");
+				await saveDraft(root, "");
+				emitRefreshSignal();
+			};
 			task()
-				.then(async () => {
-					setMessage("");
-					await saveDraft(root, "");
-					emitRefreshSignal();
+				.then(refreshAfterCommit, async (error: unknown) => {
+					if (!(error instanceof GitPushAfterCommitError)) throw error;
+					notifyError(t("commit.pushAfterCommitFailed"), error);
+					await refreshAfterCommit();
 				})
-				.catch((err: unknown) => notifyError(t("commit.failed"), err))
+				.catch((error: unknown) => notifyError(t("commit.failed"), error))
 				.finally(() => setPending(null));
 		},
 		[root, t],
@@ -90,7 +95,7 @@ export function CommitBox({ root, groups }: { root: string; groups: StatusGroups
 		run("commit", async () => {
 			await gitCommit(root, message, { stageAll });
 			// 配置开了「提交后自动推送」时，主按钮就等于提交并推送。
-			if (settings.pushAfterCommit) await gitPush(root);
+			if (settings.pushAfterCommit) await pushAfterCommit(() => gitPush(root));
 		});
 	}, [canCommit, run, root, message, stageAll, settings.pushAfterCommit]);
 
@@ -98,7 +103,7 @@ export function CommitBox({ root, groups }: { root: string; groups: StatusGroups
 		if (!canCommit) return;
 		run("commitPush", async () => {
 			await gitCommit(root, message, { stageAll });
-			await gitPush(root);
+			await pushAfterCommit(() => gitPush(root));
 		});
 	}, [canCommit, run, root, message, stageAll]);
 

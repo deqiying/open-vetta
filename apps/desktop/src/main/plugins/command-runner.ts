@@ -1,12 +1,16 @@
 import type { ChildProcess } from "node:child_process";
 import { isSshProjectUri } from "@vetta/ssh-transport";
+import type { WebContents } from "electron";
 import type {
 	InstalledPlugin,
 	PluginCommandRunOptions,
 	PluginCommandRunResult,
 } from "../../preload/api-types/plugins.js";
+import { mainT } from "../i18n/index.js";
 import { getAppLogger } from "../logger.js";
 import { getRuntimeManager } from "../runtimes/manager.js";
+import type { GitSshOperation } from "../ssh/git-ssh-operation.js";
+import { gitNetworkOperation, prepareGitSshOperation } from "../ssh/git-ssh-operation.js";
 import { createPluginCommandEnvironment } from "./command-environment.js";
 import { spawnCrossPlatformCommand } from "./command-launcher.js";
 import { listPlugins } from "./plugin-catalog.js";
@@ -62,6 +66,7 @@ export async function runPluginCommand(
 	file: string,
 	args: unknown,
 	options: PluginCommandRunOptions | undefined,
+	owner?: WebContents,
 ): Promise<PluginCommandRunResult> {
 	if (typeof pluginId !== "string" || pluginId.trim().length === 0) {
 		throw new Error("Invalid plugin id");
@@ -105,14 +110,64 @@ export async function runPluginCommand(
 	const command = await prepareLocalRuntimeCommand(file, normalizedArgs, env);
 
 	let child: ChildProcess;
+	let gitSsh: GitSshOperation | undefined;
+	let remaining = timeout;
+	let timerStarted = 0;
+	let timeoutHandle: NodeJS.Timeout | undefined;
+	let interrupted: "cancelled" | "timedOut" | undefined;
+	let settled = false;
+	const abort = (reason: "cancelled" | "timedOut"): void => {
+		if (settled || interrupted) return;
+		interrupted = reason;
+		gitSsh?.finish(false);
+		child.kill();
+	};
+	const startTimer = (): void => {
+		timerStarted = performance.now();
+		timeoutHandle = setTimeout(
+			() => {
+				if (gitSsh) abort("timedOut");
+				else child.kill();
+			},
+			Math.max(0, remaining),
+		);
+		timeoutHandle.unref();
+	};
+	const onOwnerDestroyed = (): void => abort("cancelled");
+	const processEnv = createPluginCommandEnvironment(env);
+	const operation =
+		plugin.source === "system" && plugin.id === "git" && file === "git" && !env
+			? gitNetworkOperation(normalizedArgs)
+			: undefined;
+	if (operation && owner && cwd && !owner.isDestroyed()) {
+		gitSsh = await prepareGitSshOperation({
+			cwd,
+			env: processEnv,
+			operation,
+			owner,
+			onCancel: onOwnerDestroyed,
+			onPromptActive: (active) => {
+				if (interrupted || settled) return;
+				if (active) {
+					clearTimeout(timeoutHandle);
+					remaining -= performance.now() - timerStarted;
+				} else startTimer();
+			},
+		});
+		if (owner.isDestroyed()) {
+			gitSsh.finish(false);
+			return { stdout: "", stderr: mainT("gitSsh.cancelled"), exitCode: null };
+		}
+	}
 	try {
 		child = spawnCrossPlatformCommand(command.file, command.args, {
 			cwd,
-			env: createPluginCommandEnvironment(env),
+			env: gitSsh?.env ?? processEnv,
 			windowsHide: true,
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 	} catch (error) {
+		gitSsh?.finish(false);
 		const code = (error as NodeJS.ErrnoException).code;
 		commandLog.warn("plugin command spawn failed", { pluginId, file, code });
 		throw new Error(`Command failed to start: ${file} (${code ?? String(error)})`);
@@ -124,12 +179,13 @@ export async function runPluginCommand(
 		let stdoutBytes = 0;
 		let stderrBytes = 0;
 		let outputLimitExceeded = false;
-		let settled = false;
 
 		const finish = (result: PluginCommandRunResult | Error): void => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timeoutHandle);
+			if (gitSsh && !interrupted) gitSsh.finish(!(result instanceof Error) && result.exitCode === 0);
+			if (gitSsh && !owner?.isDestroyed()) owner?.removeListener("destroyed", onOwnerDestroyed);
 			if (result instanceof Error) rejectPromise(result);
 			else resolvePromise(result);
 		};
@@ -139,11 +195,12 @@ export async function runPluginCommand(
 			else stderrBytes += chunk.length;
 			if (stdoutBytes > MAX_BUFFER_BYTES || stderrBytes > MAX_BUFFER_BYTES) {
 				outputLimitExceeded = true;
+				gitSsh?.finish(false);
 				child.kill();
 			}
 		};
-		const timeoutHandle = setTimeout(() => child.kill(), timeout);
-		timeoutHandle.unref();
+		startTimer();
+		if (gitSsh) owner?.once("destroyed", onOwnerDestroyed);
 
 		child.stdout?.on("data", (chunk: Buffer) => append(stdout, chunk, "stdout"));
 		child.stderr?.on("data", (chunk: Buffer) => append(stderr, chunk, "stderr"));
@@ -158,8 +215,13 @@ export async function runPluginCommand(
 			}
 			finish({
 				stdout: Buffer.concat(stdout).toString(),
-				stderr: Buffer.concat(stderr).toString(),
-				exitCode,
+				stderr:
+					interrupted === "cancelled"
+						? mainT("gitSsh.cancelled")
+						: interrupted === "timedOut" && gitSsh
+							? mainT("gitSsh.timedOut")
+							: Buffer.concat(stderr).toString(),
+				exitCode: interrupted ? null : exitCode,
 			});
 		});
 	});

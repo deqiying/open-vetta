@@ -64,12 +64,13 @@ export function registerPluginExecutionIpc(): () => void {
 
 	ipcMain.handle(
 		PLUGIN_EXECUTION_CHANNELS.COMMAND_RUN,
-		(_event, sessionId: unknown, file: unknown, args: unknown, options: unknown) =>
+		(event, sessionId: unknown, file: unknown, args: unknown, options: unknown) =>
 			runPluginCommand(
 				capabilityAdapter.pluginIdForSession(asPluginId(sessionId)),
 				typeof file === "string" ? file : "",
 				args,
 				(options ?? undefined) as PluginCommandRunOptions | undefined,
+				event.senderFrame === event.sender.mainFrame ? event.sender : undefined,
 			),
 	);
 	ipcMain.handle(PLUGIN_EXECUTION_CHANNELS.APP_ICON, (_event, sessionId: unknown, appName: unknown) => {

@@ -65,6 +65,7 @@ export function createSshApi(ipc: IpcRenderer): Pick<DesktopApi, "ssh"> {
 				return () => ipc.removeListener(SSH_PROMPT_CHANNELS.CANCEL, handler);
 			},
 			respondToPrompt: (response) => ipc.send(SSH_PROMPT_CHANNELS.RESPOND, response),
+			forgetGitPassphrases: () => ipc.invoke(SSH_PROMPT_CHANNELS.FORGET_GIT_PASSPHRASES),
 		},
 	};
 }

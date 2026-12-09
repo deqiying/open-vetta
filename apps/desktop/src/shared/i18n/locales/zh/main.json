@@ -1,4 +1,9 @@
 {
+	"gitSsh": {
+		"cancelled": "Git SSH 认证已取消。",
+		"timedOut": "Git 操作超时。",
+		"notSaved": "Git 操作已完成，但未能安全保存 SSH 私钥口令。"
+	},
 	"tray": {
 		"showWindow": "显示窗口",
 		"hideWindow": "隐藏窗口",

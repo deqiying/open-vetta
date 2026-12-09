@@ -39,6 +39,7 @@ export interface SshHostsSettingsLabels {
 	importFromConfig: string;
 	importNone: string;
 	importDone: string;
+	forgetGitPassphrases: string;
 	fieldLabel: string;
 	fieldLabelHint: string;
 	fieldHost: string;
@@ -78,6 +79,7 @@ export interface SshHostsSettingsModel {
 	testingId: string | null;
 	rowMessage: Readonly<Record<string, SshHostRowMessage>>;
 	importing: boolean;
+	gitPassphraseMessage: string | null;
 	labels: SshHostsSettingsLabels;
 	actions: {
 		startAdd: () => void;
@@ -88,6 +90,7 @@ export interface SshHostsSettingsModel {
 		test: (host: SshHostSummary) => Promise<void>;
 		remove: (host: SshHostSummary) => void;
 		importFromConfig: () => Promise<void>;
+		forgetGitPassphrases: () => void;
 	};
 }
 
@@ -113,6 +116,7 @@ export function useSshHostsSettingsModel(): SshHostsSettingsModel {
 	const [testingId, setTestingId] = useState<string | null>(null);
 	const [rowMessage, setRowMessage] = useState<Record<string, SshHostRowMessage>>({});
 	const [importing, setImporting] = useState(false);
+	const [gitPassphraseMessage, setGitPassphraseMessage] = useState<string | null>(null);
 
 	const refresh = useCallback(async () => {
 		setHosts(await window.vetta.ssh.listHosts());
@@ -261,6 +265,21 @@ export function useSshHostsSettingsModel(): SshHostsSettingsModel {
 		}
 	}, [refresh, setConfirm, t]);
 
+	const forgetGitPassphrases = useCallback(() => {
+		setConfirm({
+			title: t("gitSsh.forget"),
+			message: t("gitSsh.forgetConfirm"),
+			confirmLabel: t("gitSsh.forget"),
+			variant: "danger",
+			onConfirm: () => {
+				void window.vetta.ssh.forgetGitPassphrases().then(
+					() => setGitPassphraseMessage(t("gitSsh.forgotten")),
+					() => setGitPassphraseMessage(t("gitSsh.forgetFailed")),
+				);
+			},
+		});
+	}, [setConfirm, t]);
+
 	const labels = useMemo<SshHostsSettingsLabels>(
 		() => ({
 			title: t("tabSshHosts"),
@@ -277,6 +296,7 @@ export function useSshHostsSettingsModel(): SshHostsSettingsModel {
 			importFromConfig: t("sshImportFromConfig"),
 			importNone: t("sshImportNone"),
 			importDone: t("sshImportDone", { count: 0 }),
+			forgetGitPassphrases: t("gitSsh.forget"),
 			fieldLabel: t("sshFieldLabel"),
 			fieldLabelHint: t("sshFieldLabelHint"),
 			fieldHost: t("sshFieldHost"),
@@ -317,7 +337,18 @@ export function useSshHostsSettingsModel(): SshHostsSettingsModel {
 		rowMessage,
 		importing,
 		labels,
-		actions: { startAdd, startEdit, cancelEdit, setForm, submit, test, remove, importFromConfig },
+		gitPassphraseMessage,
+		actions: {
+			startAdd,
+			startEdit,
+			cancelEdit,
+			setForm,
+			submit,
+			test,
+			remove,
+			importFromConfig,
+			forgetGitPassphrases,
+		},
 	};
 }
 

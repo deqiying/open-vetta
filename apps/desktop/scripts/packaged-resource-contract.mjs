@@ -130,6 +130,11 @@ export function cliLauncherRelativePath(platformTag) {
 	return `cli-app/bin/${platformTag}/${platformTag.startsWith("win32-") ? "vetta.exe" : "vetta"}`;
 }
 
+export function gitSshResourcePaths(platformTag) {
+	const directory = `cli-app/bin/${platformTag}`;
+	return [`${directory}/${platformTag.startsWith("win32-") ? "vetta-git-ssh.exe" : "vetta-git-ssh"}`, `${directory}/git-ssh-client.cjs`];
+}
+
 function findCliLauncherViolations(resourcesDir, platformTag) {
 	const violations = [];
 	const launcher = cliLauncherRelativePath(platformTag);
@@ -143,6 +148,12 @@ function findCliLauncherViolations(resourcesDir, platformTag) {
 	}
 	if (!existsSync(join(resourcesDir, ...CLI_BUNDLE_RELATIVE_PATH.split("/")))) {
 		violations.push(`${platformTag} package is missing the bundled vetta CLI Resources/${CLI_BUNDLE_RELATIVE_PATH}`);
+	}
+	for (const resource of gitSshResourcePaths(platformTag)) {
+		const path = join(resourcesDir, ...resource.split("/"));
+		if (!existsSync(path) || !statSync(path).isFile()) {
+			violations.push(`${platformTag} package is missing the Git SSH resource Resources/${resource}`);
+		}
 	}
 	return violations;
 }

@@ -15,6 +15,7 @@ const ssh = {
 	createHost: vi.fn(async () => ({})),
 	updateHost: vi.fn(async () => ({})),
 	removeHost: vi.fn(async () => {}),
+	forgetGitPassphrases: vi.fn(async () => {}),
 	listConfigAliases: vi.fn(async () => [] as string[]),
 	importFromConfig: vi.fn(async () => [] as unknown[]),
 	testHost: vi.fn(async () => ({})),
@@ -50,6 +51,17 @@ describe("SSH 主机设置", () => {
 		expect(ssh.createHost).toHaveBeenCalledWith({ label: "build-01", target: "build-01" });
 		// 保存成功后表单收起。
 		expect(result.current.editingId).toBeNull();
+	});
+
+	it("确认后才清除已保存的 Git SSH 口令并显示结果", async () => {
+		const { result, store } = renderModel();
+		await waitFor(() => expect(result.current.loading).toBe(false));
+		act(() => result.current.actions.forgetGitPassphrases());
+		const confirmation = store.get(confirmDialogAtom);
+		expect(confirmation?.message).toBe("gitSsh.forgetConfirm");
+		expect(result.current.gitPassphraseMessage).toBeNull();
+		await act(async () => confirmation?.onConfirm(false));
+		await waitFor(() => expect(result.current.gitPassphraseMessage).toBe("gitSsh.forgotten"));
 	});
 
 	it("密码登录：口令随提交传出，不带私钥路径", async () => {

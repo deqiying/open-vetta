@@ -1,5 +1,6 @@
 import type { EventEmitter as EventEmitterType } from "node:events";
 import type { PassThrough as PassThroughType } from "node:stream";
+import type { WebContents } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnCrossPlatformCommand } from "./command-launcher.js";
 import { runPluginCommand } from "./command-runner.js";
@@ -9,6 +10,7 @@ const pluginState = vi.hoisted(() => ({
 	trustLevel: "local" as "community" | "local" | "official",
 	grantedPermissions: ["agent.command.run", "agent.command.spawn"],
 	gitBlocked: false,
+	systemGit: false,
 }));
 
 vi.mock("electron", () => ({ webContents: { getAllWebContents: () => [] } }));
@@ -45,10 +47,15 @@ vi.mock("../runtimes/manager.js", () => ({
 		getExecutable: async () => process.execPath,
 	}),
 }));
+vi.mock("../ssh/git-ssh-operation.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../ssh/git-ssh-operation.js")>()),
+	prepareGitSshOperation: async () => ({ env: { GIT_SSH: "vetta-ssh-test" }, finish: () => undefined }),
+}));
 vi.mock("./plugin-catalog.js", () => ({
 	listPlugins: () => [
 		{
-			id: "command-test",
+			id: pluginState.systemGit ? "git" : "command-test",
+			source: pluginState.systemGit ? "system" : "local",
 			enabled: true,
 			trustLevel: pluginState.trustLevel,
 			permissions: ["agent.command.run", "agent.command.spawn"],
@@ -64,6 +71,7 @@ describe("plugin command permissions", () => {
 		pluginState.trustLevel = "local";
 		pluginState.grantedPermissions = ["agent.command.run", "agent.command.spawn"];
 		pluginState.gitBlocked = false;
+		pluginState.systemGit = false;
 		vi.mocked(spawnCrossPlatformCommand).mockClear();
 	});
 
@@ -89,6 +97,20 @@ describe("plugin command permissions", () => {
 			"Command failed to start: git (ENOENT)",
 		);
 		expect(spawnCrossPlatformCommand).not.toHaveBeenCalled();
+	});
+
+	it("gives built-in Git fetch a transport without enabling it for git status", async () => {
+		pluginState.systemGit = true;
+		const owner = {
+			isDestroyed: () => false,
+			once: () => undefined,
+			removeListener: () => undefined,
+		} as unknown as WebContents;
+		await runPluginCommand("git", "git", ["fetch", "--all"], { cwd: process.cwd() }, owner);
+		await runPluginCommand("git", "git", ["status"], { cwd: process.cwd() }, owner);
+		const [network, local] = vi.mocked(spawnCrossPlatformCommand).mock.calls;
+		expect(network[2].env?.GIT_SSH).toBe("vetta-ssh-test");
+		expect(local[2].env?.GIT_SSH).toBeUndefined();
 	});
 
 	it("runs git normally when the host has it", async () => {

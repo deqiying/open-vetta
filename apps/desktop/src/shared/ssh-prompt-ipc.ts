@@ -11,6 +11,7 @@ export const SSH_PROMPT_CHANNELS = {
 	RESPOND: "vetta:ssh:prompt-respond",
 	/** main → renderer：该提示已失效（连接被取消或超时），关掉界面。 */
 	CANCEL: "vetta:ssh:prompt-cancel",
+	FORGET_GIT_PASSPHRASES: "vetta:ssh:forget-git-passphrases",
 } as const;
 
 export type SshPromptKindWire = "confirm" | "passphrase" | "password" | "verification-code";
@@ -24,6 +25,7 @@ export interface SshPromptRequestEvent {
 	/** OpenSSH 的原始提示文本，原样展示——它带着主机名与指纹等关键上下文。 */
 	readonly prompt: string;
 	readonly rememberable: boolean;
+	readonly gitOperation?: "fetch" | "pull" | "push";
 }
 
 export interface SshPromptResponse {

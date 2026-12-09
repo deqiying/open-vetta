@@ -62,6 +62,7 @@
 	"commit.blockedByConflicts": "请先解决合并冲突。",
 	"commit.nothingToCommit": "没有可提交的内容。",
 	"commit.failed": "提交失败",
+	"commit.pushAfterCommitFailed": "已在本地提交，但未能推送。请单独重试推送。",
 	"settings.title": "Git 配置",
 	"settings.tagline": "提交信息模板与 Git 常用行为。",
 	"settings.commitSectionTitle": "提交信息",

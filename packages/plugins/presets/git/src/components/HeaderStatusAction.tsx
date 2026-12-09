@@ -35,6 +35,8 @@ import {
 	gitPublishBranch,
 	gitPull,
 	gitPush,
+	GitPushAfterCommitError,
+	pushAfterCommit,
 	resolveRepoRoot,
 	statusPorcelain,
 } from "../git/run";
@@ -220,7 +222,13 @@ export function GitHeaderPanel({ close }: { close: () => void }): JSX.Element {
 					emitRefreshSignal();
 					if (cwdKey) ensureHeaderRepoStatus(cwdKey);
 				})
-				.catch((err: unknown) => notifyError(t("commit.failed"), err))
+				.catch((error: unknown) => {
+					if (error instanceof GitPushAfterCommitError) {
+						emitRefreshSignal();
+						if (cwdKey) ensureHeaderRepoStatus(cwdKey);
+						notifyError(t("commit.pushAfterCommitFailed"), error);
+					} else notifyError(t("commit.failed"), error);
+				})
 				.finally(() => setBusy(null));
 		},
 		[busy, cwdKey, root, t],
@@ -245,7 +253,7 @@ export function GitHeaderPanel({ close }: { close: () => void }): JSX.Element {
 				await gitCommit(root, message, { stageAll: plan.stageAll });
 				setMessage("");
 				await saveDraft(root, "");
-				if (push) await pushNow();
+				if (push) await pushAfterCommit(pushNow);
 			});
 		},
 		[message, plan.canCommit, plan.stageAll, pushNow, root, run],

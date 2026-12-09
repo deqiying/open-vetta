@@ -1,6 +1,8 @@
 import type { SshHostInput } from "@vetta/ssh-transport";
 import { ipcMain } from "electron";
+import { SSH_PROMPT_CHANNELS } from "../../shared/ssh-prompt-ipc.js";
 import { getDesktopCredentialVault } from "../credentials/desktop-credential-vault.js";
+import { forgetGitSshPassphrases } from "../ssh/git-ssh-passphrases.js";
 import { getSshPortForwardService } from "../ssh/port-forward-service.js";
 import { probeSshHost } from "../ssh/ssh-host-probe.js";
 import { SshHostRebindError } from "../ssh/ssh-host-service.js";
@@ -65,6 +67,10 @@ function syncHostPassword(hostId: string, authMethod: unknown, password: unknown
 }
 
 export function registerSshIpc(): () => void {
+	ipcMain.handle(SSH_PROMPT_CHANNELS.FORGET_GIT_PASSPHRASES, (event) => {
+		if (event.senderFrame !== event.sender.mainFrame) throw new Error("Untrusted SSH settings caller");
+		forgetGitSshPassphrases(getDesktopCredentialVault());
+	});
 	ipcMain.handle(CHANNELS.LIST_HOSTS, async () => {
 		const hosts = await getSshHostService().list();
 		// 状态是运行期信息，不进配置文件；列表一并带上，省得 UI 再逐台问一遍。
@@ -169,5 +175,6 @@ export function registerSshIpc(): () => void {
 
 	return () => {
 		for (const channel of Object.values(CHANNELS)) ipcMain.removeHandler(channel);
+		ipcMain.removeHandler(SSH_PROMPT_CHANNELS.FORGET_GIT_PASSPHRASES);
 	};
 }
