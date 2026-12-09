@@ -32,7 +32,7 @@ import {
 } from "./lib.mjs";
 import { changedLockfileWorkspaceImpacts, changedLockfileWorkspaceKeys } from "./lockfile-impact.mjs";
 import { createChangedTestPlan, parseArgs } from "./test-changed.mjs";
-import { createImpactTestPlan, parseImpactArgs, runTargetedTests } from "./test-impact.mjs";
+import { createImpactTestPlan, parseImpactArgs, runImpactTestPlan, runTargetedTests } from "./test-impact.mjs";
 
 describe("changed file selection", () => {
 	it("combines committed, working tree, and untracked paths", () => {
@@ -949,6 +949,46 @@ describe("affected package selection", () => {
 			runQuality: true,
 			selectionErrors: [],
 		});
+	});
+
+	it("builds workspace exports consumed by plugin manifest checks before running them on a clean checkout", () => {
+		const plan = createImpactTestPlan(["packages/plugins/presets/git/plugin.json"]);
+		expect(plan.buildDependencies).toEqual(["@vetta-org/capability-sdk"]);
+
+		const commands = [];
+		const code = runImpactTestPlan(plan, {
+			logOk: () => {},
+			runBunCommand: (args) => {
+				commands.push(args);
+				return 0;
+			},
+		});
+
+		expect(code).toBe(0);
+		expect(commands).toHaveLength(2);
+		expect(commands[0]).toEqual(expect.arrayContaining(["turbo", "build", "--filter=@vetta-org/capability-sdk"]));
+		expect(commands[1]).toEqual(expect.arrayContaining(["--run", "scripts/quality/plugin-manifests.test.mjs"]));
+	});
+
+	it("stops before quality tests when the dependency build fails", () => {
+		const plan = createImpactTestPlan(["packages/plugins/presets/git/plugin.json"]);
+		const commands = [];
+		const code = runImpactTestPlan(plan, {
+			logOk: () => {},
+			runBunCommand: (args) => {
+				commands.push(args);
+				return 7;
+			},
+		});
+
+		expect(code).toBe(7);
+		expect(commands).toHaveLength(1);
+		expect(commands[0]).toContain("turbo");
+	});
+
+	it("does not build workspaces for quality tests that only read repository files", () => {
+		const plan = createImpactTestPlan(["scripts/quality/test-changed.mjs"]);
+		expect(plan.buildDependencies).toEqual([]);
 	});
 
 	it("builds generated workspace exports required by tests without building leaf applications", () => {

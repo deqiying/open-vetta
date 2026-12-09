@@ -52,6 +52,9 @@ export function main(args = process.argv.slice(2)) {
 			console.log(`[test:changed] lockfile affected dependencies: ${impactSummary || "(none)"}`);
 		}
 		if (plan.runQuality) console.log(`[test:changed] quality tests: ${plan.qualityTests.join(", ")}`);
+		if (plan.buildDependencies.length > 0) {
+			console.log(`[test:changed] build dependencies: ${plan.buildDependencies.join(", ")}`);
+		}
 		for (const target of plan.targets) {
 			const mode = `direct=${target.directTests.length}, related=${target.relatedSources.length}`;
 			console.log(`[test:changed] ${target.key}: ${mode}`);

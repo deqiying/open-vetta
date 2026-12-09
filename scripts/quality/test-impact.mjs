@@ -103,6 +103,13 @@ const REPOSITORY_CONTRACT_TESTS = new Map([
 ]);
 
 /**
+ * Quality tests that import a workspace's `src/**` directly. Those sources resolve
+ * their own workspace dependencies through package exports (`dist/**`), so the
+ * dependencies must be built first; a clean CI checkout has no `dist`.
+ */
+const QUALITY_TEST_SOURCE_WORKSPACES = new Map([[PLUGIN_MANIFESTS_TEST, ["plugin-sdk"]]]);
+
+/**
  * Keep narrowly reviewed source-to-test mappings here when Vitest's dependency
  * graph is unavailable or substantially broader than the component contract.
  * Mapped tests must exercise the source through its production contract or public
@@ -754,19 +761,26 @@ export function createImpactTestPlan(
 		for (const relativeFile of importers) addTargetFile(grouped, workspace, relativeFile, selectionErrors);
 	}
 
+	const targets = [...grouped.values()]
+		.map((target) => ({
+			...target,
+			directTests: [...new Set(target.directTests)].sort(),
+			relatedSources: [...new Set(target.relatedSources)].sort(),
+		}))
+		.sort((left, right) => left.key.localeCompare(right.key));
+	const buildSourceKeys = new Set([
+		...qualityTests.flatMap((test) => QUALITY_TEST_SOURCE_WORKSPACES.get(test) ?? []),
+		...targets.map((target) => target.key),
+	]);
+
 	return {
+		buildDependencies: buildableTestDependencies([...buildSourceKeys]),
 		files: normalizedFiles,
 		lockfileImpacts,
 		qualityTests,
 		runQuality,
 		selectionErrors: [...new Set(selectionErrors)].sort(),
-		targets: [...grouped.values()]
-			.map((target) => ({
-				...target,
-				directTests: [...new Set(target.directTests)].sort(),
-				relatedSources: [...new Set(target.relatedSources)].sort(),
-			}))
-			.sort((left, right) => left.key.localeCompare(right.key)),
+		targets,
 	};
 }
 
@@ -843,6 +857,9 @@ function printPlan(plan, selection) {
 	);
 	console.log(`[test:impact] changed files: ${plan.files.length}`);
 	if (plan.runQuality) console.log(`[test:impact] quality tests: ${plan.qualityTests.join(", ")}`);
+	if (plan.buildDependencies.length > 0) {
+		console.log(`[test:impact] build dependencies: ${plan.buildDependencies.join(", ")}`);
+	}
 	for (const target of plan.targets) {
 		const mode = `direct=${target.directTests.length}, related=${target.relatedSources.length}`;
 		console.log(`[test:impact] ${target.key}: ${mode}`);
@@ -852,33 +869,38 @@ function printPlan(plan, selection) {
 	}
 }
 
-export function runImpactTestPlan(plan) {
+export function runImpactTestPlan(plan, { runBunCommand = runBun, logOk = ok } = {}) {
 	if (plan.selectionErrors.length > 0) return 1;
-	if (plan.runQuality) {
-		const qualityCode = runBun([join(repoRoot, "scripts/quality/run-vitest.mjs"), "--run", ...plan.qualityTests]);
-		if (qualityCode !== 0) return qualityCode;
-	}
-	if (plan.targets.length === 0) {
-		ok("[test:impact] no affected testable code; skip");
-		return 0;
-	}
 
-	const buildDependencies = buildableTestDependencies(plan.targets.map((target) => target.key));
-	if (buildDependencies.length > 0) {
-		ok(`[test:impact] building workspace dependencies: ${buildDependencies.join(", ")}`);
-		const buildCode = runBun([
+	// Build before quality tests too: they may import workspace sources whose dependencies resolve to `dist/**`.
+	if (plan.buildDependencies.length > 0) {
+		logOk(`[test:impact] building workspace dependencies: ${plan.buildDependencies.join(", ")}`);
+		const buildCode = runBunCommand([
 			"x",
 			"turbo",
 			"run",
 			"build",
 			"--summarize",
-			...buildDependencies.map((packageName) => `--filter=${packageName}`),
+			...plan.buildDependencies.map((packageName) => `--filter=${packageName}`),
 		]);
 		if (buildCode !== 0) return buildCode;
 	}
 
+	if (plan.runQuality) {
+		const qualityCode = runBunCommand([
+			join(repoRoot, "scripts/quality/run-vitest.mjs"),
+			"--run",
+			...plan.qualityTests,
+		]);
+		if (qualityCode !== 0) return qualityCode;
+	}
+	if (plan.targets.length === 0) {
+		logOk("[test:impact] no affected testable code; skip");
+		return 0;
+	}
+
 	for (const target of plan.targets) {
-		const code = runTargetedTests(target);
+		const code = runTargetedTests(target, { runBunCommand, logOk });
 		if (code !== 0) return code;
 	}
 	return 0;
