@@ -16,6 +16,8 @@ export interface AgentRunLimits {
 	readonly maxModelCalls?: number;
 	/** Optional tool-call cap. Omit it to let the run continue until another terminal condition. */
 	readonly maxToolCalls?: number;
+	/** Optional per-wave concurrency cap for parallel-capable tool calls. Defaults to 8. */
+	readonly maxParallelToolCalls?: number;
 	readonly maxRecoveryAttempts: number;
 	readonly checkpointTimeoutMs: number;
 	readonly deadlineMs?: number;
@@ -103,6 +105,11 @@ export interface RuntimeToolDefinition<TSchemaDef extends TSchema = TSchema, TDe
 	readonly inputSchema: TSchemaDef;
 	/** Optional host validator for standard JSON Schema or other schema dialects. */
 	readonly validateInput?: (input: ToolCall["arguments"]) => Static<TSchemaDef>;
+	/**
+	 * Whether this tool may execute concurrently with adjacent parallel-capable tool calls
+	 * returned in the same assistant message. Defaults to `false` (acts as a serial barrier).
+	 */
+	readonly supportsParallelToolCalls?: boolean;
 	execute(
 		input: Static<TSchemaDef>,
 		context: RuntimeToolExecutionContext<TDetails>,

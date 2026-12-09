@@ -248,6 +248,27 @@ describe("coding tool registry", () => {
 		expect(result.content).toEqual([{ type: "text", text: "stable" }]);
 	});
 
+	it("preserves supportsParallelToolCalls across catalog freeze and availability guard", () => {
+		const parallelRegistration = {
+			...registration("parallel_read"),
+			tool: { ...registration("parallel_read").tool, supportsParallelToolCalls: true },
+		};
+		const barrierRegistration = {
+			...registration("serial_edit"),
+			tool: { ...registration("serial_edit").tool, supportsParallelToolCalls: false },
+		};
+		const registry = new InMemoryCodingToolRegistry([parallelRegistration, barrierRegistration]);
+
+		const parallelEntry = registry.resolve("parallel_read");
+		const barrierEntry = registry.resolve("serial_edit");
+		if (!parallelEntry || !barrierEntry) throw new Error("Missing entries");
+
+		expect(parallelEntry.registration.tool.supportsParallelToolCalls).toBe(true);
+		expect(barrierEntry.registration.tool.supportsParallelToolCalls).toBe(false);
+		expect(guardCodingToolRegistration(registry, parallelEntry).supportsParallelToolCalls).toBe(true);
+		expect(guardCodingToolRegistration(registry, barrierEntry).supportsParallelToolCalls).toBe(false);
+	});
+
 	it("deactivates future acquisitions without invalidating an advertised binding", async () => {
 		const registry = new InMemoryCodingToolRegistry([registration("toggle")]);
 		const advertised = registry.resolve("toggle");

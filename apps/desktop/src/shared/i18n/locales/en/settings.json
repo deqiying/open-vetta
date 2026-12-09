@@ -269,6 +269,7 @@
   "notificationSoundWoodTap": "Wood tap",
   "notificationSoundDigitalPulse": "Digital pulse",
   "debugMode": "Debug mode",
+  "supportsParallelToolCalls": "Parallel tool calls",
   "debugModeDescription": "Enable debug mode to help developers diagnose issues",
   "exportDiagnostics": "Export diagnostics",
   "exportDiagnosticsDescription": "Package recent logs, memory log buffer, and system info for troubleshooting",

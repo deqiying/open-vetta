@@ -30,6 +30,7 @@ export function createGoalTools(runtime: CodingAgentGoalRuntime): readonly Runti
 		description: "Read the current session goal and its status, usage, and progress.",
 		inputSchema: GetGoalInputSchema,
 		modelOrder: CODING_AGENT_MODEL_TOOL_ORDER.getGoal,
+		supportsParallelToolCalls: true,
 		async execute() {
 			return textResult(runtime.readState() ?? { status: "none" });
 		},

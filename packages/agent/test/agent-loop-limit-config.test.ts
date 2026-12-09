@@ -8,6 +8,7 @@ describe("agent loop limit configuration", () => {
 		expect(resolveAgentLoopLimits(undefined).maxModelCalls).toBeUndefined();
 		expect(resolveAgentLoopLimits(undefined).maxToolCalls).toBeUndefined();
 		expect(DEFAULT_AGENT_LOOP_LIMITS).toEqual({
+			maxParallelToolCalls: 8,
 			contextCheckpointTimeoutMs: 300_000,
 		});
 	});
@@ -23,6 +24,7 @@ describe("agent loop limit configuration", () => {
 		["maxModelCalls", 0],
 		["maxModelCalls", -1],
 		["maxToolCalls", 1.5],
+		["maxParallelToolCalls", 0],
 		["contextCheckpointTimeoutMs", Number.MAX_SAFE_INTEGER + 1],
 	] satisfies [keyof AgentLoopLimits, number][])("rejects invalid %s=%s", (field, value) => {
 		expect(() => resolveAgentLoopLimits({ [field]: value })).toThrow(RangeError);

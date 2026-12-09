@@ -68,6 +68,7 @@ const mcpServerDetailType = Type.Object(
 		autoApprove: Type.Optional(Type.Array(Type.String())),
 		startupTimeout: Type.Optional(Type.Number()),
 		debug: Type.Optional(Type.Boolean()),
+		supportsParallelToolCalls: Type.Optional(Type.Boolean()),
 		scope: Type.Optional(mcpScopeType),
 		readOnly: Type.Optional(Type.Boolean()),
 	},
@@ -87,6 +88,7 @@ const mcpServerCommonUpsertFields = {
 	autoApprove: Type.Optional(Type.Array(Type.String())),
 	startupTimeout: Type.Optional(Type.Integer({ minimum: 1 })),
 	debug: Type.Optional(Type.Boolean()),
+	supportsParallelToolCalls: Type.Optional(Type.Boolean()),
 };
 
 /** stdio upsert: type may be omitted (defaults to stdio at the service layer) or explicit "stdio". */

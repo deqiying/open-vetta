@@ -59,3 +59,36 @@ it("adds an HTTP MCP, reopens it, and keeps the key and manual headers synchroni
 		}),
 	);
 });
+
+it("toggles supportsParallelToolCalls in advanced options and preserves it when reopening", async () => {
+	const user = userEvent.setup();
+	const set = vi.fn(async () => undefined);
+	(window as unknown as { vetta: unknown }).vetta = {
+		mcp: { get: async () => ({ mcpServers: {} }), set, authStatus: async () => ({}) },
+	};
+	render(<Harness />);
+	await user.click(screen.getByRole("button", { name: "add" }));
+	await user.click(screen.getByRole("button", { name: "HTTP" }));
+	await user.type(screen.getByRole("textbox", { name: "serverName" }), "remote");
+	await user.type(screen.getByRole("textbox", { name: "sseUrl" }), "https://example.com/mcp");
+	await user.click(screen.getByRole("button", { name: "advancedOptions" }));
+	await user.click(screen.getByLabelText("supportsParallelToolCalls"));
+	await user.click(screen.getByRole("button", { name: "addServer" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(set).toHaveBeenLastCalledWith({
+		mcpServers: {
+			remote: { type: "http", url: "https://example.com/mcp", supportsParallelToolCalls: true },
+		},
+	});
+
+	await user.click(screen.getByRole("button", { name: "edit" }));
+	expect(screen.getByRole("button", { name: "advancedOptions" }).getAttribute("aria-expanded")).toBe("true");
+	// Clicking again toggles it off, proving the persisted true state was loaded into the form.
+	await user.click(screen.getByRole("button", { name: "supportsParallelToolCalls" }));
+	await user.click(screen.getByRole("button", { name: "save" }));
+	await waitFor(() =>
+		expect(set).toHaveBeenLastCalledWith({
+			mcpServers: { remote: { type: "http", url: "https://example.com/mcp" } },
+		}),
+	);
+});

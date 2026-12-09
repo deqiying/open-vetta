@@ -6,6 +6,7 @@ const COMMON_SERVER_KEYS = new Set([
 	"autoApprove",
 	"startupTimeout",
 	"debug",
+	"supportsParallelToolCalls",
 	"resourceScope",
 	"displayName",
 	"description",
@@ -79,6 +80,7 @@ function assertCommonServerConfig(server: Record<string, unknown>, path: string)
 		throw new Error(`Invalid ${path}.startupTimeout`);
 	}
 	assertOptionalBoolean(server.debug, `${path}.debug`);
+	assertOptionalBoolean(server.supportsParallelToolCalls, `${path}.supportsParallelToolCalls`);
 	if (
 		server.resourceScope !== undefined &&
 		server.resourceScope !== "application" &&

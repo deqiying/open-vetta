@@ -40,6 +40,8 @@ export interface McpServerCommonConfig {
 	autoApprove?: string[];
 	startupTimeout?: number;
 	debug?: boolean;
+	/** Allows tools from this MCP server to execute concurrently in parallel tool-call waves. Defaults to false. */
+	supportsParallelToolCalls?: boolean;
 	/** Connection ownership. Global entries default to application unless they reference PROJECT_ROOT. */
 	resourceScope?: "application" | "workspace";
 	displayName?: string;

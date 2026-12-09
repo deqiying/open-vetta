@@ -13,5 +13,7 @@ Use dedicated tools for file reads, edits, writes, path search, content search, 
 
 Skill directories are read-only. Write generated output to the working directory, never into a skill directory.
 
+Parallel execution: independent ${toolName} calls in the same turn run concurrently alongside read and search tools. Chain commands that depend on each other's ordering (for example, \`git add\` followed by \`git commit\`, or creating a directory before writing into it) with \`&&\` in a single call or run them across separate turns.
+
 Git safety: never run destructive git commands, force-push, discard working-tree changes, skip hooks, stage all files, or amend commits unless the user explicitly requests the operation. Stage specific paths only.${platformNote}`;
 }

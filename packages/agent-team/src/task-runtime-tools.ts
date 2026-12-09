@@ -148,6 +148,7 @@ export function createTeamGetTaskTool(port: TeamTaskControlPort): RuntimeToolDef
 		description:
 			"Read a durable Team task, its current attempt, waiting reason and published result. This does not start, retry or cancel work and never exposes a member's private execution history. A waiting task is not a failed task.",
 		inputSchema: TeamTaskInputSchema,
+		supportsParallelToolCalls: true,
 		async execute({ sessionId, turnId, toolCallId, input, signal }) {
 			const task = await port.getTask({
 				sourceRuntimeSessionId: sessionId,

@@ -161,6 +161,7 @@ export function createEditTool(cwd: string, options: EditToolOptions): RuntimeTo
 		label: "edit",
 		description: EDIT_TOOL_DESCRIPTION,
 		inputSchema: EditToolInputSchema,
+		supportsParallelToolCalls: false,
 		async execute(request) {
 			const { path, oldText, newText, edits, replaceAll } = request.input;
 			const absolutePath = resolveExistingPath(path, cwd, options.pathHost);

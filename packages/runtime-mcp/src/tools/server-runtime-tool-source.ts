@@ -55,6 +55,9 @@ export class McpServerRuntimeToolSource implements McpRuntimeToolSource {
 						acquireAppClient: () => binding.acquireLease(),
 						serverTools: binding.view.tools,
 						autoApproveTools: binding.view.config.autoApprove ?? [],
+						...(binding.view.config.supportsParallelToolCalls === undefined
+							? {}
+							: { supportsParallelToolCalls: binding.view.config.supportsParallelToolCalls }),
 					});
 					return this.options.decorateTool
 						? this.options.decorateTool(baseTool, {
@@ -82,6 +85,7 @@ export class McpServerRuntimeToolSource implements McpRuntimeToolSource {
 						fingerprint: JSON.stringify({
 							server: binding.view.name,
 							generation: binding.view.generation,
+							supportsParallelToolCalls: binding.view.config.supportsParallelToolCalls === true,
 							tool: mcpTool,
 						}),
 					}),

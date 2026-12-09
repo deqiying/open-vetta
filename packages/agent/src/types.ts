@@ -67,6 +67,8 @@ export interface AgentLoopLimits {
 	readonly maxModelCalls?: number;
 	/** Optional maximum number of tool calls returned by models in one run. */
 	readonly maxToolCalls?: number;
+	/** Optional per-wave concurrency cap for parallel-capable tool calls. Defaults to 8. */
+	readonly maxParallelToolCalls?: number;
 	/** Maximum time a host may leave a context checkpoint unresolved. */
 	readonly contextCheckpointTimeoutMs?: number;
 }
@@ -311,6 +313,11 @@ export interface AgentTool<TParameters extends TSchema = TSchema, TDetails = any
 	requires?: string[];
 	agent_mode?: readonly string[];
 	category?: string;
+	/**
+	 * Whether this tool may execute concurrently with adjacent parallel-capable tool calls
+	 * returned in the same assistant message. Defaults to `false` (acts as a serial barrier).
+	 */
+	readonly supportsParallelToolCalls?: boolean;
 	execute: (
 		toolCallId: string,
 		params: Static<TParameters>,

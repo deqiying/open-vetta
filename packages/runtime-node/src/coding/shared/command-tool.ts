@@ -65,6 +65,7 @@ export function createCommandTool(options: CreateCommandToolOptions): RuntimeToo
 		label: options.name,
 		description: options.description,
 		inputSchema: CommandToolInputSchema,
+		supportsParallelToolCalls: true,
 		execute(request: RuntimeToolExecutionRequest<CommandToolInput>) {
 			return options.executor.execute({
 				toolName: options.name,

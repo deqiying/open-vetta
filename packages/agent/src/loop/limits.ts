@@ -1,12 +1,15 @@
+import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from "../shared/tool-batch-scheduler.js";
 import type { AgentLoopLimits } from "../types.js";
 
 export interface ResolvedAgentLoopLimits {
 	readonly maxModelCalls?: number;
 	readonly maxToolCalls?: number;
+	readonly maxParallelToolCalls: number;
 	readonly contextCheckpointTimeoutMs: number;
 }
 
 export const DEFAULT_AGENT_LOOP_LIMITS: ResolvedAgentLoopLimits = {
+	maxParallelToolCalls: DEFAULT_MAX_PARALLEL_TOOL_CALLS,
 	contextCheckpointTimeoutMs: 300_000,
 };
 
@@ -31,6 +34,11 @@ export function resolveAgentLoopLimits(limits: AgentLoopLimits | undefined): Res
 	return {
 		...(maxModelCalls === undefined ? {} : { maxModelCalls }),
 		...(maxToolCalls === undefined ? {} : { maxToolCalls }),
+		maxParallelToolCalls: positiveInteger(
+			limits?.maxParallelToolCalls,
+			DEFAULT_AGENT_LOOP_LIMITS.maxParallelToolCalls,
+			"maxParallelToolCalls",
+		),
 		contextCheckpointTimeoutMs: positiveInteger(
 			limits?.contextCheckpointTimeoutMs,
 			DEFAULT_AGENT_LOOP_LIMITS.contextCheckpointTimeoutMs,

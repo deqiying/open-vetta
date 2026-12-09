@@ -45,6 +45,32 @@ function extractCommandFromParams(params: unknown): string | undefined {
 	return typeof commandValue === "string" ? commandValue : undefined;
 }
 
+const sandboxPermissionChains = new Map<string, Promise<void>>();
+
+/**
+ * 同一会话内并发工具同时触发沙箱授权时按会话串行化确认：
+ * 前一个请求若获批 `allow_session`，后续请求重查缓存后可直接放行，避免连续弹出重复授权窗。
+ */
+async function withSessionPermissionLock<T>(sessionId: string | undefined, task: () => Promise<T>): Promise<T> {
+	if (!sessionId) return task();
+	const previous = sandboxPermissionChains.get(sessionId) ?? Promise.resolve();
+	let release!: () => void;
+	const current = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const nextTail = previous.catch(() => undefined).then(() => current);
+	sandboxPermissionChains.set(sessionId, nextTail);
+	await previous.catch(() => undefined);
+	try {
+		return await task();
+	} finally {
+		release();
+		if (sandboxPermissionChains.get(sessionId) === nextTail) {
+			sandboxPermissionChains.delete(sessionId);
+		}
+	}
+}
+
 function createPermissionContext(
 	authorization: CodingAgentSandboxAuthorizationPort,
 ): CodingAgentSandboxPermissionContext {
@@ -87,14 +113,28 @@ export function wrapWorkspaceGuard<TInput extends object>(
 						? options.toolSet.hostServices.findSessionGrant(sessionId, permissionRequest)
 						: undefined;
 					if (!cached) {
-						const decision = await confirmSandboxPermission(
-							createPermissionContext(options.authorization),
-							sessionId,
-							permissionRequest,
-							options.toolSet.hostServices.isDeniedPath,
-							request.signal,
-						);
-						if (decision === "deny") {
+						const granted = await withSessionPermissionLock(sessionId, async () => {
+							if (sessionId && options.toolSet.hostServices.findSessionGrant(sessionId, permissionRequest)) {
+								return true;
+							}
+							const decision = await confirmSandboxPermission(
+								createPermissionContext(options.authorization),
+								sessionId,
+								permissionRequest,
+								options.toolSet.hostServices.isDeniedPath,
+								request.signal,
+							);
+							if (decision === "deny") return false;
+							if (
+								decision === "allow_session" &&
+								sessionId &&
+								!isSensitiveSandboxRequest(permissionRequest, options.toolSet.hostServices.isDeniedPath)
+							) {
+								options.toolSet.hostServices.addSessionGrant(sessionId, permissionRequest);
+							}
+							return true;
+						});
+						if (!granted) {
 							const currentAccess = await options.toolSet.hostServices.resolveWorkspacePathAccess(
 								requestedPath,
 								options.cwd,
@@ -105,12 +145,6 @@ export function wrapWorkspaceGuard<TInput extends object>(
 									`\nworkspace=${currentAccess.workspaceRoot}` +
 									`\nresolved=${currentAccess.targetBoundary}`,
 							);
-						} else if (
-							decision === "allow_session" &&
-							sessionId &&
-							!isSensitiveSandboxRequest(permissionRequest, options.toolSet.hostServices.isDeniedPath)
-						) {
-							options.toolSet.hostServices.addSessionGrant(sessionId, permissionRequest);
 						}
 					}
 				}
@@ -156,27 +190,34 @@ export function wrapShellPermissionGuard<TInput extends object>(
 					if (permissionRequest.grantRoot) allowWriteRoots.push(permissionRequest.grantRoot);
 					continue;
 				}
-				const decision = await confirmSandboxPermission(
-					createPermissionContext(options.authorization),
-					sessionId,
-					permissionRequest,
-					options.toolSet.hostServices.isDeniedPath,
-					request.signal,
-				);
-				if (decision === "deny") {
+				const granted = await withSessionPermissionLock(sessionId, async () => {
+					if (sessionId && options.toolSet.hostServices.findSessionGrant(sessionId, permissionRequest)) {
+						return true;
+					}
+					const decision = await confirmSandboxPermission(
+						createPermissionContext(options.authorization),
+						sessionId,
+						permissionRequest,
+						options.toolSet.hostServices.isDeniedPath,
+						request.signal,
+					);
+					if (decision === "deny") return false;
+					if (
+						decision === "allow_session" &&
+						sessionId &&
+						!isSensitiveSandboxRequest(permissionRequest, options.toolSet.hostServices.isDeniedPath)
+					) {
+						options.toolSet.hostServices.addSessionGrant(sessionId, permissionRequest);
+					}
+					return true;
+				});
+				if (!granted) {
 					throw new Error(
 						`Access denied by sandbox: shell command requires write permission outside workspace.` +
 							`\ntarget=${permissionRequest.target}` +
 							`\nresolved=${permissionRequest.resolvedTarget}` +
 							(permissionRequest.grantRoot ? `\ngrantRoot=${permissionRequest.grantRoot}` : ""),
 					);
-				}
-				if (
-					decision === "allow_session" &&
-					sessionId &&
-					!isSensitiveSandboxRequest(permissionRequest, options.toolSet.hostServices.isDeniedPath)
-				) {
-					options.toolSet.hostServices.addSessionGrant(sessionId, permissionRequest);
 				}
 				if (permissionRequest.grantRoot) allowWriteRoots.push(permissionRequest.grantRoot);
 			}

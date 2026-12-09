@@ -603,6 +603,105 @@ describe("StatelessAgentCoreTurnEngine", () => {
 		);
 		expect(userFollowUp).toMatchObject({ messageId: "user-follow-up-id" });
 	});
+
+	it("emits real-time tool.execution.end events while committing toolResult messages in assistant toolCall order", async () => {
+		let releaseSlowRead!: () => void;
+		let markFastReadStarted!: () => void;
+		const slowReadGate = new Promise<void>((resolve) => {
+			releaseSlowRead = resolve;
+		});
+		const fastReadStarted = new Promise<void>((resolve) => {
+			markFastReadStarted = resolve;
+		});
+		const started: string[] = [];
+
+		const readTool: RuntimeToolDefinition = {
+			name: "read",
+			label: "read",
+			description: "Read file",
+			inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+			supportsParallelToolCalls: true,
+			async execute({ input }) {
+				const id = String(input.id);
+				started.push(id);
+				if (id === "r2") {
+					markFastReadStarted();
+					return { content: [{ type: "text", text: "fast-r2" }] };
+				}
+				await slowReadGate;
+				return { content: [{ type: "text", text: "slow-r1" }] };
+			},
+		};
+		const editTool: RuntimeToolDefinition = {
+			name: "edit",
+			label: "edit",
+			description: "Edit file",
+			inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+			supportsParallelToolCalls: false,
+			async execute({ input }) {
+				started.push(String(input.id));
+				return { content: [{ type: "text", text: "edit-e1" }] };
+			},
+		};
+
+		const responses = [
+			assistant(
+				[
+					{ type: "toolCall", id: "tc-r1", name: "read", arguments: { id: "r1" } },
+					{ type: "toolCall", id: "tc-r2", name: "read", arguments: { id: "r2" } },
+					{ type: "toolCall", id: "tc-e1", name: "edit", arguments: { id: "e1" } },
+				],
+				"toolUse",
+			),
+			assistant([{ type: "text", text: "done" }]),
+		];
+		const engine = new StatelessAgentCoreTurnEngine(options(responses));
+		const events: TurnEngineEvent[] = [];
+
+		const execution = (async () => {
+			for await (const event of engine.execute({
+				sessionId: "session-1",
+				turnId: "turn-1",
+				snapshot: snapshot([readTool, editTool]),
+				messages: [user("go")],
+				signal: new AbortController().signal,
+			})) {
+				events.push(event);
+			}
+		})();
+
+		await fastReadStarted;
+		expect(started).toEqual(["r1", "r2"]);
+		releaseSlowRead();
+		await execution;
+
+		const toolEndIds = events
+			.filter(
+				(event): event is Extract<TurnEngineEvent, { type: "execution_observation" }> =>
+					event.type === "execution_observation" && event.observation.type === "tool.execution.end",
+			)
+			.map((event) => (event.observation.type === "tool.execution.end" ? event.observation.toolCallId : ""));
+		const persistedToolResultIds = events
+			.filter(
+				(event): event is Extract<TurnEngineEvent, { type: "message" }> =>
+					event.type === "message" && event.message.role === "toolResult",
+			)
+			.map((event) => (event.message.role === "toolResult" ? event.message.toolCallId : ""));
+		const firstTurnEnd = events.find(
+			(event): event is Extract<TurnEngineEvent, { type: "execution_observation" }> =>
+				event.type === "execution_observation" && event.observation.type === "turn.end",
+		);
+		const turnEndToolResultIds =
+			firstTurnEnd && firstTurnEnd.observation.type === "turn.end"
+				? firstTurnEnd.observation.toolResults.map((item) => item.toolCallId)
+				: [];
+
+		// Real-time completion order observes r2 finishing before r1, then barrier e1.
+		expect(toolEndIds).toEqual(["tc-r2", "tc-r1", "tc-e1"]);
+		// Persisted message stream and turn.end strictly preserve assistant source order.
+		expect(persistedToolResultIds).toEqual(["tc-r1", "tc-r2", "tc-e1"]);
+		expect(turnEndToolResultIds).toEqual(["tc-r1", "tc-r2", "tc-e1"]);
+	});
 });
 
 function options(responses: readonly AssistantMessage[]) {

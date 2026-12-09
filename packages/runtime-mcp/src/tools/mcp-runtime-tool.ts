@@ -162,6 +162,7 @@ export interface McpRuntimeToolOptions {
 	readonly acquireAppClient?: () => McpAppClientLease;
 	readonly serverTools?: readonly McpTool[];
 	readonly autoApproveTools?: readonly string[];
+	readonly supportsParallelToolCalls?: boolean;
 }
 
 export function createMcpRuntimeTool(
@@ -177,6 +178,9 @@ export function createMcpRuntimeTool(
 			mcpTool.description?.trim() ||
 			`External MCP tool "${mcpTool.name}" from server "${serverName}". The server did not provide a capability description. Use only when the user explicitly refers to this tool or its input schema clearly matches the requested operation; do not infer behavior from the server name alone.`,
 		inputSchema: convertMcpJsonSchemaToTypeBox(mcpTool.inputSchema),
+		...(options.supportsParallelToolCalls === undefined
+			? {}
+			: { supportsParallelToolCalls: options.supportsParallelToolCalls }),
 		execute: (request) =>
 			executeMcpToolCall(client, mcpTool, omitNullOptionalProperties(request.input, mcpTool.inputSchema), {
 				resultPolicy: options.resultPolicy,

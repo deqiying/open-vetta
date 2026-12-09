@@ -140,6 +140,11 @@ export interface RuntimeToolDefinition<TInput extends object = Readonly<Record<s
 	/** 模型工具数组中的可选稳定顺序；未声明时保持贡献顺序并排在已声明工具之后。 */
 	readonly modelOrder?: number;
 	/**
+	 * Whether this tool may execute concurrently with adjacent parallel-capable tool calls
+	 * returned in the same assistant message. Defaults to `false` (acts as a serial barrier).
+	 */
+	readonly supportsParallelToolCalls?: boolean;
+	/**
 	 * 在 Turn admission 获取实现身份及其 owner lease；普通 reload 只退休旧实体。
 	 * Lease 不保证进程、连接或远端服务健康，物理失败仍由 execute() 传播。
 	 */
