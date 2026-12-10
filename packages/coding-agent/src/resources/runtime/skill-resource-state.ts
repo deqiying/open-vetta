@@ -2,6 +2,14 @@ import type { ResourceAccessPort, ResourceFileInfo } from "../contracts/resource
 import type { SessionResourceRuntimeOptions, SkillResourceLocations } from "../contracts/resource-runtime.js";
 import { resolveAgentSkillDirectories } from "../skills/agent-skill-directories.js";
 import { type LoadSkillsOptions, type LoadSkillsResult, loadSkills } from "../skills/index.js";
+import {
+	buildSkillPolicyKey,
+	EMPTY_SKILL_ACTIVATION_POLICY,
+	evaluateSkillActivation,
+	parseSkillActivationPolicy,
+	resolveSkillPolicyScope,
+	type SkillActivationPolicy,
+} from "../skills/skill-activation-policy.js";
 import { SKILL_IGNORE_FILES } from "../skills/skill-files.js";
 
 const FINGERPRINT_READ_CONCURRENCY = 8;
@@ -19,6 +27,7 @@ export async function computeSkillsFingerprint(
 		projectCwd: string | undefined;
 		includeAgentSkills: boolean;
 		manifestPath: string;
+		policyPath?: string;
 		signal?: AbortSignal;
 	},
 ): Promise<string> {
@@ -104,36 +113,55 @@ export async function computeSkillsFingerprint(
 	parts.push(
 		manifest?.kind === "file" ? `M:${options.manifestPath}:${manifest.modifiedAtMs}:${manifest.size}` : "M:none",
 	);
+	if (options.policyPath) {
+		const policyStat = await access.files.stat(options.policyPath, { signal: options.signal });
+		parts.push(
+			policyStat?.kind === "file"
+				? `P:${options.policyPath}:${policyStat.modifiedAtMs}:${policyStat.size}`
+				: "P:none",
+		);
+	}
 	return parts.join("\n");
 }
 
 export async function loadSkillResources(
-	options: LoadSkillsOptions,
+	options: LoadSkillsOptions & { readonly includeDisabledSkills?: boolean },
 	locations: SkillResourceLocations,
 	override: SessionResourceRuntimeOptions["skillsOverride"],
 ): Promise<LoadSkillsResult> {
-	const { resourceAccess, isSkillEnabled, signal } = options;
+	const { resourceAccess, isSkillEnabled, signal, includeDisabledSkills } = options;
 	const { paths } = resourceAccess;
-	const managedSkillsDir = paths.resolve(locations.managedSkillsDir);
-	const disabledNames = await readDisabledManagedSkillNames(resourceAccess, locations.manifestPath, signal);
+	const disabledNames = includeDisabledSkills
+		? new Set<string>()
+		: await readDisabledManagedSkillNames(resourceAccess, locations.manifestPath, signal);
+	const policy = includeDisabledSkills
+		? EMPTY_SKILL_ACTIVATION_POLICY
+		: await readSkillActivationPolicy(resourceAccess, locations.policyPath, signal);
+	const effectiveFilter = includeDisabledSkills
+		? undefined
+		: (skill: LoadSkillsResult["skills"][number]) => {
+				const scope = resolveSkillPolicyScope(skill, locations, paths);
+				if (scope !== null) {
+					const key = buildSkillPolicyKey(scope, skill.name);
+					const defaultEnabled = scope === "managed" ? !disabledNames.has(skill.name) : true;
+					const { effectiveEnabled } = evaluateSkillActivation({
+						key,
+						policy,
+						projectKey: locations.projectPolicyKey,
+						defaultEnabled,
+					});
+					if (!effectiveEnabled) return false;
+				}
+				return isSkillEnabled?.(skill) ?? true;
+			};
 	const loaded = await loadSkills({
 		...options,
-		isSkillEnabled: (skill) => {
-			if (disabledNames.has(skill.name)) {
-				const relativePath = paths.relative(managedSkillsDir, skill.filePath);
-				const managed =
-					relativePath !== ".." &&
-					!relativePath.startsWith(`..${paths.separator}`) &&
-					!paths.isAbsolute(relativePath);
-				if (managed) return false;
-			}
-			return isSkillEnabled?.(skill) ?? true;
-		},
+		isSkillEnabled: effectiveFilter,
 	});
 	const overridden = override?.(loaded);
 	const result =
-		overridden && isSkillEnabled
-			? { ...overridden, skills: overridden.skills.filter(isSkillEnabled) }
+		overridden && effectiveFilter
+			? { ...overridden, skills: overridden.skills.filter(effectiveFilter) }
 			: (overridden ?? loaded);
 	const bySource: Record<string, number> = {};
 	for (const skill of result.skills) bySource[skill.source] = (bySource[skill.source] ?? 0) + 1;
@@ -144,6 +172,21 @@ export async function loadSkillResources(
 		diagnosticCount: result.diagnostics.length,
 	});
 	return result;
+}
+
+async function readSkillActivationPolicy(
+	access: ResourceAccessPort,
+	policyPath: string | undefined,
+	signal?: AbortSignal,
+): Promise<SkillActivationPolicy> {
+	if (!policyPath) return EMPTY_SKILL_ACTIVATION_POLICY;
+	try {
+		if ((await access.files.stat(policyPath, { signal }))?.kind !== "file") return EMPTY_SKILL_ACTIVATION_POLICY;
+		return parseSkillActivationPolicy(JSON.parse(await access.files.readText(policyPath, { signal })));
+	} catch {
+		signal?.throwIfAborted();
+		return EMPTY_SKILL_ACTIVATION_POLICY;
+	}
 }
 
 async function readDisabledManagedSkillNames(

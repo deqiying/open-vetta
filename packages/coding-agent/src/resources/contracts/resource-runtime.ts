@@ -26,6 +26,12 @@ export interface ResourceExtensionPaths {
 export interface SkillResourceLocations {
 	readonly managedSkillsDir: string;
 	readonly manifestPath: string;
+	/** 全局/项目级技能激活策略文件路径（skill-policies.json）。缺省时不启用策略表。 */
+	readonly policyPath?: string;
+	/** 当前会话对应的归一化项目策略键；缺省时仅应用全局策略。 */
+	readonly projectPolicyKey?: string;
+	/** App 内置技能目录，用于在策略解析时准确识别 builtin 来源桶。 */
+	readonly builtinSkillsDir?: string;
 }
 
 export type ThemeResourceParser = (path: string, content: string) => Theme;
@@ -71,6 +77,8 @@ export interface SessionResourceRuntimeOptions {
 	extensionFactories?: ExtensionFactory[];
 	noExtensions?: boolean;
 	noSkills?: boolean;
+	/** 管理界面枚举模式：跳过禁用策略与 settings 覆写过滤，返回全量发现技能。 */
+	includeDisabledSkills?: boolean;
 	noPromptTemplates?: boolean;
 	noThemes?: boolean;
 	includeAgentSkills?: boolean;

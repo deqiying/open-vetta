@@ -74,6 +74,16 @@ export interface McpReferenceableServer {
 	config?: McpServerConfigData;
 }
 
+export interface ProjectMcpConfigSnapshot {
+	/** 项目 `.vetta/mcp.json`（可写）。 */
+	config: McpConfigData;
+	/** 项目根 `.mcp.json` 兼容文件（只读，ADR-0152/0153）。 */
+	compat: McpConfigData;
+	/** 远程 SSH 项目不支持在桌面端直接写项目级 MCP 文件。 */
+	editable: boolean;
+	reason?: "remote";
+}
+
 export interface DesktopMcpApi {
 	/**
 	 * Discover all tools without calling them; releases the connection after discovery.
@@ -84,6 +94,10 @@ export interface DesktopMcpApi {
 	listReferenceable(cwd?: string): Promise<McpReferenceableServer[]>;
 	get(): Promise<McpConfigData>;
 	set(config: McpConfigData): Promise<void>;
+	/** 读取指定项目的 `.vetta/mcp.json` 与只读 `.mcp.json`。 */
+	getProject(cwd: string): Promise<ProjectMcpConfigSnapshot>;
+	/** 整体写入指定项目的 `.vetta/mcp.json`（仅本机项目可写）。 */
+	setProject(cwd: string, config: McpConfigData): Promise<void>;
 	/**
 	 * 对 type:http 的远程 MCP 发起浏览器 OAuth 授权（通用机制，不限 Notion）。
 	 * 成功后 token 写入 ~/.vetta/agent/mcp-auth/<name>.json。

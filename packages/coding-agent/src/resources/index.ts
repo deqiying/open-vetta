@@ -50,7 +50,10 @@ export {
 } from "./prompts/index.js";
 export { createSessionResourceRuntime } from "./runtime/session-resource-runtime.js";
 export {
+	buildSkillPolicyKey,
 	createInvokeSkillTool,
+	EMPTY_SKILL_ACTIVATION_POLICY,
+	evaluateSkillActivation,
 	formatSkillsForPrompt,
 	type InvokeSkillToolDetails,
 	type InvokeSkillToolInput,
@@ -61,7 +64,14 @@ export {
 	type LoadSkillsResult,
 	loadSkills,
 	loadSkillsFromDir,
+	parseSkillActivationPolicy,
+	resolveSkillPolicyScope,
+	SKILL_ACTIVATION_POLICY_SCHEMA_VERSION,
 	type Skill,
+	type SkillActivationEvaluation,
+	type SkillActivationPolicy,
 	type SkillFrontmatter,
+	type SkillPolicyScope,
+	type SkillPolicyScopeLocations,
 	type SkillProvenance,
 } from "./skills/index.js";

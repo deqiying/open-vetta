@@ -9,6 +9,18 @@ export type {
 export { loadSkills, loadSkillsFromDir } from "./discovery.js";
 export { formatSkillsForPrompt } from "./prompt.js";
 export {
+	buildSkillPolicyKey,
+	EMPTY_SKILL_ACTIVATION_POLICY,
+	evaluateSkillActivation,
+	parseSkillActivationPolicy,
+	resolveSkillPolicyScope,
+	SKILL_ACTIVATION_POLICY_SCHEMA_VERSION,
+	type SkillActivationEvaluation,
+	type SkillActivationPolicy,
+	type SkillPolicyScope,
+	type SkillPolicyScopeLocations,
+} from "./skill-activation-policy.js";
+export {
 	createInvokeSkillTool,
 	createInvokeSkillToolRegistration,
 	INVOKE_SKILL_TOOL_CATEGORY,

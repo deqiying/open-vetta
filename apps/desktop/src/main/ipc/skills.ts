@@ -81,6 +81,49 @@ export function registerSkillsIpc(): () => void {
 		return skills.list(resolvedCwd);
 	});
 
+	ipcMain.handle("vetta:skills:list-manageable", async (_event, cwd: unknown) => {
+		const resolvedCwd = typeof cwd === "string" && cwd.trim().length > 0 ? cwd : undefined;
+		if (resolvedCwd) {
+			try {
+				allowProjectRoot(resolvedCwd);
+			} catch {
+				// ignore invalid/remote roots
+			}
+		}
+		const pluginSkillPaths =
+			pluginAgentContributionService.buildRuntimeConfig()?.skillPathContributions?.flatMap((c) => c.paths) ?? [];
+		for (const root of pluginSkillPaths) {
+			try {
+				allowProjectRoot(root);
+			} catch {
+				// ignore invalid roots
+			}
+		}
+		return skills.listManageable(resolvedCwd);
+	});
+
+	ipcMain.handle("vetta:skills:set-global-enabled", async (_event, skillKey: unknown, enabled: unknown) => {
+		assertNonEmptyString(skillKey, "skillKey");
+		if (typeof enabled !== "boolean") throw new Error("Invalid enabled");
+		return skills.setGlobalEnabled(skillKey.trim(), enabled);
+	});
+
+	ipcMain.handle(
+		"vetta:skills:set-project-override",
+		async (_event, cwd: unknown, skillKey: unknown, enabled: unknown) => {
+			assertNonEmptyString(cwd, "cwd");
+			assertNonEmptyString(skillKey, "skillKey");
+			if (typeof enabled !== "boolean") throw new Error("Invalid enabled");
+			return skills.setProjectOverride(cwd.trim(), skillKey.trim(), enabled);
+		},
+	);
+
+	ipcMain.handle("vetta:skills:clear-project-override", async (_event, cwd: unknown, skillKey: unknown) => {
+		assertNonEmptyString(cwd, "cwd");
+		assertNonEmptyString(skillKey, "skillKey");
+		return skills.clearProjectOverride(cwd.trim(), skillKey.trim());
+	});
+
 	/**
 	 * 官方能力市场已随 vetta 服务端下线（ADR-0156）。插件 SDK 的
 	 * `skills.installFromMarket` 仍保留在合同里，这里显式报错而不是静默失败，
@@ -105,8 +148,21 @@ export function registerSkillsIpc(): () => void {
 		return skills.getManifest();
 	});
 
-	ipcMain.handle("vetta:skills:get-skill-md-path", async (_event, name: unknown) => {
+	ipcMain.handle("vetta:skills:get-skill-md-path", async (_event, name: unknown, _type: unknown, cwd?: unknown) => {
 		assertNonEmptyString(name, "name");
+		const resolvedCwd = typeof cwd === "string" && cwd.trim().length > 0 ? cwd.trim() : undefined;
+		if (resolvedCwd) {
+			const projectSkillMd = join(resolvedCwd, ".vetta", "skills", name, "SKILL.md");
+			if (existsSync(projectSkillMd)) {
+				allowProjectRoot(resolvedCwd);
+				return projectSkillMd;
+			}
+			const projectAgentSkillMd = join(resolvedCwd, ".agents", "skills", name, "SKILL.md");
+			if (existsSync(projectAgentSkillMd)) {
+				allowProjectRoot(resolvedCwd);
+				return projectAgentSkillMd;
+			}
+		}
 		const skillMd = join(getSkillBaseDir(), name, "SKILL.md");
 		if (existsSync(skillMd)) {
 			return skillMd;
@@ -216,6 +272,10 @@ export function registerSkillsIpc(): () => void {
 
 	return () => {
 		ipcMain.removeHandler("vetta:skills:list");
+		ipcMain.removeHandler("vetta:skills:list-manageable");
+		ipcMain.removeHandler("vetta:skills:set-global-enabled");
+		ipcMain.removeHandler("vetta:skills:set-project-override");
+		ipcMain.removeHandler("vetta:skills:clear-project-override");
 		ipcMain.removeHandler("vetta:skills:install-from-market");
 		ipcMain.removeHandler("vetta:skills:install-from-market-slug");
 		ipcMain.removeHandler("vetta:skills:uninstall");

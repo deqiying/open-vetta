@@ -311,7 +311,8 @@ class DefaultSessionResourceRuntime implements SessionResourceRuntime {
 				skillPaths: this.merge(this.defaultSkillPaths(), resourcePaths),
 				includeDefaults: false,
 				includeAgentSkills: this.includeAgentSkills(),
-				isSkillEnabled: this.createSkillOverrideFilter(),
+				includeDisabledSkills: this.options.includeDisabledSkills,
+				isSkillEnabled: this.options.includeDisabledSkills ? undefined : this.createSkillOverrideFilter(),
 				signal,
 			},
 			this.options.skillLocations,
@@ -447,6 +448,7 @@ class DefaultSessionResourceRuntime implements SessionResourceRuntime {
 				projectCwd: this.projectCwd,
 				includeAgentSkills: this.includeAgentSkills(),
 				manifestPath: this.options.skillLocations.manifestPath,
+				policyPath: this.options.skillLocations.policyPath,
 				signal,
 			},
 		);

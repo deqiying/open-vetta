@@ -574,5 +574,103 @@
 			"submitEdit": "Save"
 		},
 		"error": "Operation failed: {{error}}"
+	},
+	"manage": {
+		"entryButton": "Manage",
+		"title": "Manage Abilities",
+		"backToHome": "Abilities",
+		"tabs": {
+			"skills": "Skills",
+			"plugins": "Installed Plugins",
+			"mcp": "MCP"
+		},
+		"actions": {
+			"exploreMarket": "Explore Abilities"
+		},
+		"projectSelector": {
+			"ariaLabel": "Select scope or project",
+			"global": "Global Default"
+		},
+		"skills": {
+			"scopeAll": "All",
+			"scopeGlobal": "Global",
+			"scopeProject": "Project",
+			"searchPlaceholder": "Search skills",
+			"projectSelectorAria": "Select skill scope",
+			"importArchive": "Import Skill",
+			"globalHint": "Editing global defaults. Skills disabled globally can still be enabled for specific projects.",
+			"projectHint": "Editing overrides for this project only. Your repository files remain untouched.",
+			"emptyTitle": "No manageable skills found",
+			"emptyHint": "Explore abilities or place skills in ~/.agents/skills",
+			"group": {
+				"project": "Project Skills",
+				"builtin": "Built-in Skills",
+				"managed": "Installed Skills",
+				"agents-user": "Global Universal Skills",
+				"user": "User Skills"
+			},
+			"sourceBadge": {
+				"builtin": "Built-in",
+				"managed": "Installed",
+				"agents-user": "Universal",
+				"user": "User",
+				"project": "Project",
+				"agents-project": "Project Universal",
+				"plugin": "Plugin"
+			},
+			"overrideEnabled": "Enabled here",
+			"overrideDisabled": "Disabled here",
+			"projectOverrideCount": "{{count}} project overrides",
+			"resetToGlobal": "Reset",
+			"toggleAria": "Toggle skill {{name}}",
+			"pluginBundledNotice": "{{count}} plugin-bundled skills follow their parent plugin's enabled state.",
+			"goToPlugins": "Manage Plugins"
+		},
+		"plugins": {
+			"filterAll": "All",
+			"filterUser": "Installed",
+			"filterBuiltin": "Built-in",
+			"searchPlaceholder": "Search installed plugins",
+			"importPackage": "Import Plugin",
+			"emptyTitle": "No installed plugins",
+			"emptyHint": "Explore the abilities catalog or import a local plugin package",
+			"required": "Required",
+			"toggleAria": "Toggle plugin {{name}}"
+		},
+		"mcp": {
+			"searchPlaceholder": "Search MCP servers",
+			"projectSelectorAria": "Select MCP scope",
+			"addGlobalMcp": "Add Global MCP",
+			"addProjectMcp": "Add to Project",
+			"remoteReadonlyHint": "Editing project-level MCP files is not supported for remote SSH projects. Global MCP servers remain active.",
+			"projectSectionTitle": "Project Configuration",
+			"projectEmpty": "No project-specific MCP servers configured yet",
+			"globalSectionTitle": "Global MCP Configuration",
+			"inheritedGlobalTitle": "Inherited from Global",
+			"globalEmptyTitle": "No global MCP servers configured",
+			"globalEmptyHint": "Explore abilities or add a manual MCP server",
+			"badgeProject": "Project",
+			"badgeCompatReadonly": ".mcp.json (read-only)",
+			"badgeGlobal": "Global",
+			"overriddenByProject": "Overridden by project",
+			"connected": "Connected",
+			"toggleAria": "Toggle MCP server {{name}}",
+			"dialog": {
+				"addTitle": "Add Project MCP",
+				"editTitle": "Edit Project MCP",
+				"description": "Saved to .vetta/mcp.json in \"{{project}}\" and scoped to this project only.",
+				"nameLabel": "Server name",
+				"transportLabel": "Transport",
+				"commandLabel": "Command",
+				"argsLabel": "Arguments (space-separated)",
+				"envLabel": "Environment variables (KEY=VALUE per line; prefer ${VAR} for secrets)",
+				"urlLabel": "Server URL",
+				"headersLabel": "Headers (Header=Value per line)",
+				"nameRequired": "Server name is required",
+				"commandRequired": "Command is required for stdio servers",
+				"urlRequired": "URL is required for remote servers",
+				"save": "Save"
+			}
+		}
 	}
 }

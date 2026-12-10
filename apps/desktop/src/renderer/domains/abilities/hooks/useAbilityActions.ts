@@ -428,7 +428,10 @@ export function useAbilityActions({
 
 	const toggle = useCallback(
 		(item: AbilityItem) => {
-			if (item.readonly) return;
+			// 非必需系统插件在后端支持整体启停（system-plugin-prefs.json），只禁止卸载；
+			// 因此这里放行非 required 的已安装插件切换开关，其余 readonly 项维持原约束。
+			const canToggleInstalledPlugin = item.type === "plugin" && item.installed && !item.plugin?.required;
+			if (item.readonly && !canToggleInstalledPlugin) return;
 			if (item.type === "bundle") {
 				const targets = item.memberItems.filter((member) => member.installed && member.enabled === item.enabled);
 				run(item.id, item.enabled ? "disabling" : "enabling", async () => {
