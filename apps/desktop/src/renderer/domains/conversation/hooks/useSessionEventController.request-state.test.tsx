@@ -122,4 +122,38 @@ describe("conversation request preparation", () => {
 		act(() => result.current.createSessionEventHandler("session-1")(event));
 		expect(store.get(chatMessagesAtom).at(-1)).toMatchObject({ modelRequestStartedAt: 7_000 });
 	});
+
+	it("ends active streaming on a matching turn error and ignores unrelated turnless errors", () => {
+		const { result } = renderHook(() =>
+			useSessionEventController({
+				activeSessionRef: {
+					current: { runtimeId: "session-1", cwd: "C:/workspace", sessionPath: "C:/session.jsonl" },
+				},
+			}),
+		);
+		const send = (event: SessionEvent) => act(() => result.current.createSessionEventHandler("session-1")(event));
+
+		send({ ...base, type: "conversation.turn.started", turnId: "turn-1", timestamp: 1_000 });
+		expect(store.get(activeSessionStreamingAtom)).toBe(true);
+
+		// An unrelated synthetic error without turnId must not end an in-flight turn.
+		send({
+			...base,
+			type: "error",
+			error: { code: "SESSION_BUSY", message: "Session is busy", retryable: true, origin: "runtime" },
+			timestamp: 1_100,
+		});
+		expect(store.get(activeSessionStreamingAtom)).toBe(true);
+
+		// A terminal error scoped to the running turn (e.g. turn.execution_failed before turn.failed)
+		// must still clear activeSessionStreamingAtom so the composer and recovery button unblock.
+		send({
+			...base,
+			type: "error",
+			turnId: "turn-1",
+			error: { code: "AI_TRANSPORT_FAILED", message: "502 Bad Gateway", retryable: true, origin: "provider" },
+			timestamp: 1_200,
+		});
+		expect(store.get(activeSessionStreamingAtom)).toBe(false);
+	});
 });

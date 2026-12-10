@@ -19,10 +19,18 @@ export interface TeamDelegateTaskRequest extends TeamTaskCaller {
 	readonly requestId: string;
 	readonly targetHandle: string;
 	readonly objective: string;
+	readonly modelKey?: string;
+	readonly reasoning?: string;
 }
 
 export interface TeamTaskRequest extends TeamTaskCaller {
 	readonly teamTaskId: string;
+}
+
+export interface TeamResumeTaskRequest extends TeamTaskRequest {
+	readonly mode: "continue" | "retry";
+	readonly modelKey?: string;
+	readonly reasoning?: string;
 }
 
 export interface TeamWaitTasksRequest extends TeamTaskCaller {
@@ -39,7 +47,7 @@ export interface TeamTaskControlPort {
 	delegateTask(input: TeamDelegateTaskRequest): Promise<TeamTaskSnapshot>;
 	getTask(input: TeamTaskRequest): Promise<TeamTaskSnapshot>;
 	waitTasks(input: TeamWaitTasksRequest): Promise<TeamWaitTasksResult>;
-	resumeTask(input: TeamTaskRequest & { readonly mode: "continue" | "retry" }): Promise<TeamTaskSnapshot>;
+	resumeTask(input: TeamResumeTaskRequest): Promise<TeamTaskSnapshot>;
 	cancelTask(input: TeamTaskRequest): Promise<TeamTaskSnapshot>;
 }
 
@@ -55,6 +63,8 @@ export interface TeamSendMessageRequest extends TeamTaskCaller {
 	readonly intent: "inform" | "question";
 	readonly text: string;
 	readonly modelIdentity: TeamMessageModelIdentity;
+	readonly modelKey?: string;
+	readonly reasoning?: string;
 }
 
 export interface TeamSendMessageResult {

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readCompatMcpConfig, readMcpConfig, writeMcpConfig } from "./mcp-settings-service.js";
+import { McpSettingsService, readCompatMcpConfig, readMcpConfig, writeMcpConfig } from "./mcp-settings-service.js";
 
 const variableReference = `\${SECRET_TOKEN}`;
 
@@ -76,5 +76,31 @@ describe("project MCP config files", () => {
 
 		expect(Object.keys(compat.mcpServers)).toEqual(["ok", "legacy"]);
 		expect(compat.mcpServers.ok).toMatchObject({ env: { TOKEN: variableReference } });
+	});
+
+	it("returns editable project snapshot for local projects and read-only metadata for remote ssh projects", async () => {
+		const cwd = await createProject();
+		await writeFile(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers: { compatOnly: { command: "node" } } }));
+		const service = new McpSettingsService({
+			readConfig: readMcpConfig,
+			writeConfig: writeMcpConfig,
+			readCompatConfig: readCompatMcpConfig,
+		});
+
+		await service.replaceProjectConfig(cwd, {
+			mcpServers: { localOnly: { command: "npx", args: ["-y", "local-mcp"] } },
+		});
+		const localSnapshot = await service.getProjectConfig(cwd);
+		expect(localSnapshot.editable).toBe(true);
+		expect(Object.keys(localSnapshot.config.mcpServers)).toEqual(["localOnly"]);
+		expect(Object.keys(localSnapshot.compat.mcpServers)).toEqual(["compatOnly"]);
+
+		const remoteSnapshot = await service.getProjectConfig("ssh://host/srv/app");
+		expect(remoteSnapshot).toEqual({
+			config: { mcpServers: {} },
+			compat: { mcpServers: {} },
+			editable: false,
+			reason: "remote",
+		});
 	});
 });

@@ -43,10 +43,13 @@ export interface ContextRingScopeModel {
 	readonly model: ContextRingModel;
 }
 
-export function useDefaultContextRingModel(includeDetails = true): ContextRingModel | null {
+export function useDefaultContextRingModel(includeDetails = true, enabled = true): ContextRingModel | null {
 	const usage = useAtomValue(contextUsageAtom);
 	const isCompacting = useAtomValue(isCompactingAtom);
-	return useContextRingModel({ usage, isCompacting }, includeDetails);
+	return useContextRingModel(
+		{ usage: enabled ? usage : null, isCompacting: enabled ? isCompacting : false },
+		includeDetails && enabled,
+	);
 }
 
 export function useContextRingModel(binding: ContextRingBinding, includeDetails = true): ContextRingModel | null {

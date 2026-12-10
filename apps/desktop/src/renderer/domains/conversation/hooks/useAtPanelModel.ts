@@ -125,6 +125,7 @@ export function useAtPanelModel({
 	const [entries, setEntries] = useState<FsEntry[]>([]);
 	const [allFiles, setAllFiles] = useState<FsFileRef[]>([]);
 	const [loading, setLoading] = useState(false);
+	const [searchingFiles, setSearchingFiles] = useState(false);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const panelRef = useRef<HTMLDivElement>(null);
 	// 仅键盘导航需要把高亮滚进视口；鼠标 hover 只改高亮，不抢滚动位置。
@@ -169,19 +170,28 @@ export function useAtPanelModel({
 	}, [open, currentDir]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			setSearchingFiles(false);
+			return;
+		}
 		const directory = normalizeAtPanelDirectory(cwd) ?? "";
 		if (!directory) {
 			setAllFiles([]);
+			setSearchingFiles(false);
 			return;
 		}
 		let cancelled = false;
+		setSearchingFiles(true);
 		void window.vetta.fs.listFilesRecursive(directory, { includeDirectories: true }).then(
 			(files) => {
-				if (!cancelled) setAllFiles(files);
+				if (cancelled) return;
+				setAllFiles(files);
+				setSearchingFiles(false);
 			},
 			() => {
-				if (!cancelled) setAllFiles([]);
+				if (cancelled) return;
+				setAllFiles([]);
+				setSearchingFiles(false);
 			},
 		);
 		return () => {
@@ -230,13 +240,11 @@ export function useAtPanelModel({
 		scored.sort((a, b) => b.score - a.score);
 		return scored.slice(0, MAX_SEARCH_RESULTS).map((s) => s.item);
 	}, [allFiles, entries, extraItems, isSearching, normalizedFilter]);
-	const isSearchWithNoResults = open && isSearching && (loading || allItems.length === 0);
+	// 异步文件索引未完成前不提前判定为无结果；无匹配时仅隐藏并停用键盘拦截，
+	// 不调用用户主动关闭语义的 onClose，避免误抑制同一次 `@` 触发会话。
+	const isSearchWithNoResults = open && isSearching && !loading && !searchingFiles && allItems.length === 0;
 
 	const canGoUp = !isSearching && currentDir !== safeCwd;
-
-	useEffect(() => {
-		if (isSearchWithNoResults) onClose();
-	}, [isSearchWithNoResults, onClose]);
 
 	// Reset highlight when filter/dir changes (deps intentional).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset on filter/dir identity
@@ -275,6 +283,11 @@ export function useAtPanelModel({
 	}, []);
 
 	const keyBindings = useMemo((): ShortcutBinding[] => {
+		const escapeBinding: ShortcutBinding = {
+			key: "escape",
+			run: () => onClose(),
+		};
+		if (totalCount === 0) return [escapeBinding];
 		const activeItem = allItems[canGoUp ? activeIndex - 1 : activeIndex];
 		// 只在当前行是目录时接管。否则 mod+enter 仍是「追加消息」，不能被面板吃掉。
 		const citeBinding: ShortcutBinding[] =
@@ -290,7 +303,6 @@ export function useAtPanelModel({
 			{
 				key: "arrowdown",
 				run: () => {
-					if (totalCount === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((i) => (i + 1) % totalCount);
 				},
@@ -298,7 +310,6 @@ export function useAtPanelModel({
 			{
 				key: "arrowup",
 				run: () => {
-					if (totalCount === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((i) => (i - 1 + totalCount) % totalCount);
 				},
@@ -306,7 +317,6 @@ export function useAtPanelModel({
 			{
 				key: "enter",
 				run: () => {
-					if (totalCount === 0) return;
 					if (canGoUp && activeIndex === 0) {
 						handleGoUp();
 					} else {
@@ -315,10 +325,7 @@ export function useAtPanelModel({
 					}
 				},
 			},
-			{
-				key: "escape",
-				run: () => onClose(),
-			},
+			escapeBinding,
 			{
 				key: "tab",
 				run: () => {
@@ -331,16 +338,18 @@ export function useAtPanelModel({
 		];
 	}, [totalCount, canGoUp, activeIndex, allItems, handleEntrySelect, handleGoUp, onClose, isSearching, citeDirectory]);
 
+	const panelInteractive = open && !isSearchWithNoResults;
+
 	useShortcutScope({
 		id: "overlay:at-panel",
 		kind: "overlay",
-		active: open,
+		active: panelInteractive,
 		exclusive: false,
 		bindings: keyBindings,
 	});
 
 	useEffect(() => {
-		if (!open) return;
+		if (!panelInteractive) return;
 		function handleClick(e: MouseEvent) {
 			if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
 				onClose();
@@ -353,7 +362,7 @@ export function useAtPanelModel({
 			clearTimeout(timer);
 			document.removeEventListener("mousedown", handleClick);
 		};
-	}, [open, onClose]);
+	}, [panelInteractive, onClose]);
 
 	useLayoutEffect(() => {
 		if (!open || !shouldScrollActiveIntoViewRef.current) return;
@@ -388,7 +397,7 @@ export function useAtPanelModel({
 		hidden: isSearchWithNoResults,
 		viewProps: {
 			open,
-			loading: loading && allItems.length === 0,
+			loading: (loading || searchingFiles) && allItems.length === 0,
 			normalizedFilter,
 			canGoUp,
 			goUpActive: activeIndex === 0,

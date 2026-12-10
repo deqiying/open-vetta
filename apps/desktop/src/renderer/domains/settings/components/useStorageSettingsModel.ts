@@ -7,6 +7,7 @@ import {
 	closeSettingsModal,
 	confirmDialogAtom,
 	defaultConversationCwdAtom,
+	detachSessionFnRef,
 	openSessionFnRef,
 	openSettingsModal,
 	runningSessionPathsAtom,
@@ -179,7 +180,10 @@ export function useStorageSettingsModel(): StorageSettingsViewProps {
 			return;
 		}
 		dropOwner((owner) => owner.path === path);
-		if (activeSession && `${activeSession.cwd}/`.startsWith(`${absolutePath}/`)) setActiveSession(null);
+		if (activeSession && `${activeSession.cwd}/`.startsWith(`${absolutePath}/`)) {
+			if (detachSessionFnRef.current) detachSessionFnRef.current();
+			else setActiveSession(null);
+		}
 		// 没登记在项目列表里的目录会报找不到，文件夹已经删掉，不算失败。
 		await removeProject(absolutePath).catch(() => undefined);
 		await rescan();
@@ -201,7 +205,10 @@ export function useStorageSettingsModel(): StorageSettingsViewProps {
 			dropOwner((owner) => owner.sessionPath === sessionPath);
 			// 会话没了，标注和正在显示的会话都不能再指向它。
 			void window.vetta.conversationTags.forgetConversations([sessionPath]);
-			if (activeSession?.sessionPath === sessionPath) setActiveSession(null);
+			if (activeSession?.sessionPath === sessionPath) {
+				if (detachSessionFnRef.current) detachSessionFnRef.current();
+				else setActiveSession(null);
+			}
 		} catch {
 			setError(t("storage.deleteFailed"));
 		}

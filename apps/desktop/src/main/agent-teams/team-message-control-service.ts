@@ -7,6 +7,7 @@ import {
 	type TeamSendMessageResult,
 	type TeamSessionDocument,
 	type TeamWorkItem,
+	type TeamWorkItemModelOverride,
 } from "@vetta/agent-team";
 import { createAssistantMessage } from "@vetta/ai";
 import type { ConversationMessageRecord } from "@vetta/runtime-core/conversation";
@@ -16,6 +17,13 @@ import { TeamNotificationJournal } from "./team-notification-journal.js";
 export interface TeamMessageControlHost {
 	readSession(id: string): Promise<TeamSessionDocument>;
 	resolveTarget(session: TeamSessionDocument, handle: string): string | undefined;
+	resolveQuestionModelOverride?(input: {
+		readonly session: TeamSessionDocument;
+		readonly sourceMemberId: string;
+		readonly targetMemberIds: readonly string[];
+		readonly modelKey?: string;
+		readonly reasoning?: string;
+	}): Promise<TeamWorkItemModelOverride | undefined>;
 	appendMessage(sessionId: string, message: ConversationMessageRecord): Promise<{ readonly entryId: string }>;
 	appendMetadata(sessionId: string, customType: string, data: unknown): Promise<void>;
 	startWorkItem(session: TeamSessionDocument, workItem: TeamWorkItem): void;
@@ -96,6 +104,29 @@ export class TeamMessageControlService {
 			return participantId;
 		});
 		if (new Set(recipients).size !== recipients.length) throw new Error("Team message recipients must be unique");
+		const hasModelParams = input.modelKey !== undefined || input.reasoning !== undefined;
+		if (hasModelParams) {
+			if (input.intent !== "question") {
+				throw new Error('model and reasoning are only allowed when intent is "question"');
+			}
+			if (input.reasoning !== undefined && input.modelKey === undefined) {
+				throw new Error("reasoning cannot be specified without model");
+			}
+		}
+		const modelOverride = hasModelParams
+			? await (async () => {
+					if (!this.host.resolveQuestionModelOverride) {
+						throw new Error("Leader model control is unavailable for this team session");
+					}
+					return this.host.resolveQuestionModelOverride({
+						session,
+						sourceMemberId,
+						targetMemberIds: recipients,
+						modelKey: input.modelKey,
+						reasoning: input.reasoning,
+					});
+				})()
+			: undefined;
 		const messageId = stableTeamEventId([
 			"agent-message",
 			session.id,
@@ -172,6 +203,7 @@ export class TeamMessageControlService {
 				intent,
 				state: "pending",
 				...(intent === "question" ? { workItemId: `work:${requestId}:${toParticipantId}` } : {}),
+				...(intent === "question" && modelOverride ? { modelOverride } : {}),
 				sourceTurnId: input.sourceTurnId,
 				toolCallId: input.toolCallId,
 				createdAt: timestamp,
@@ -196,6 +228,7 @@ export class TeamMessageControlService {
 				createdByParticipantId: sourceMemberId,
 				objective: questionPrompt(session, delivery, input.text),
 				kind: "question",
+				...(delivery.modelOverride ? { modelOverride: delivery.modelOverride } : {}),
 			});
 			const waiting = await this.store.updateDelivery(session, delivery.id, { state: "waiting" });
 			this.host.onDelivery(session, waiting);
@@ -269,6 +302,7 @@ export class TeamMessageControlService {
 				createdByParticipantId: delivery.fromParticipantId,
 				objective: questionPrompt(session, delivery, text),
 				kind: "question",
+				...(delivery.modelOverride ? { modelOverride: delivery.modelOverride } : {}),
 			})
 		).workItem;
 	}

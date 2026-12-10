@@ -69,7 +69,6 @@ export function useRootLayoutModel(): RootLayoutModel {
 	const activeSession = useAtomValue(activeSessionAtom);
 	const pendingSessionCreation = useAtomValue(pendingSessionCreationAtom);
 	const pendingSessionOpen = useAtomValue(pendingSessionOpenAtom);
-	const setActiveSession = useSetAtom(activeSessionAtom);
 	const [lastActiveSession, setLastActiveSession] = useAtom(lastActiveSessionAtom);
 	const matchesForGuard = useMatches();
 	const currentPath = matchesForGuard[matchesForGuard.length - 1]?.pathname ?? "/";
@@ -131,7 +130,7 @@ export function useRootLayoutModel(): RootLayoutModel {
 	// 队列的出队/续发已收归主进程 kernel（ADR-0060）：followUp 在 turn 自然停止点
 	// 接力消费，renderer 不再需要全局出队调度器。
 	// 会话打开/发送的唯一挂载点。ChatPage 与新会话页走模块级 ref，避免再挂一份。
-	const { openSession } = useSessionManager();
+	const { openSession, detachSession } = useSessionManager();
 	const switchSpace = useSpaceNavigation();
 	const activePath = activeSession?.sessionPath;
 	const activeCwd = activeSession?.cwd;
@@ -214,7 +213,7 @@ export function useRootLayoutModel(): RootLayoutModel {
 		void openSession(lastActiveSession.cwd, lastActiveSession.sessionPath)
 			.catch((error: unknown) => {
 				console.warn("[RootLayout] restore active session failed", error);
-				setActiveSession(null);
+				detachSession();
 				setLastActiveSession(null);
 			})
 			.finally(() => setSessionRestoreState("complete"));
@@ -227,7 +226,7 @@ export function useRootLayoutModel(): RootLayoutModel {
 		defaultConversationCwd,
 		switchSpace,
 		openSession,
-		setActiveSession,
+		detachSession,
 		setLastActiveSession,
 	]);
 

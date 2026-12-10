@@ -17,9 +17,24 @@ import {
 	insertImageToken,
 	insertSkillToken,
 } from "./editor/inputEditorHandle";
-import type { TriggerMatch } from "./editor/tokens/trigger";
+import type { TriggerAnchor, TriggerMatch } from "./editor/tokens/trigger";
 import type { SendInteractionContext } from "./types";
 import { useInputBarPanelModel } from "./useInputBarPanelModel";
+
+interface DismissedTrigger {
+	kind: TriggerMatch["kind"];
+	anchor: TriggerAnchor | null;
+}
+
+function isSameDismissedTrigger(dismissed: DismissedTrigger | null, next: TriggerMatch | null): boolean {
+	if (!dismissed || !next || dismissed.kind !== next.kind) return false;
+	if (dismissed.anchor) {
+		return (
+			next.anchor?.nodeKey === dismissed.anchor.nodeKey && next.anchor?.startOffset === dismissed.anchor.startOffset
+		);
+	}
+	return next.anchor === undefined && next.length > 0;
+}
 
 async function readFileSize(path: string, isDirectory: boolean): Promise<number | undefined> {
 	if (isDirectory) return undefined;
@@ -36,6 +51,7 @@ export function useInputBarTriggerModel({
 	activeSession,
 	focusInputRequest,
 	activityWorkspaceId,
+	hasQueueItems,
 	onExpandedChange,
 	onSend,
 	onAbort,
@@ -49,6 +65,7 @@ export function useInputBarTriggerModel({
 	activeSession: { cwd: string; runtimeId: string } | null;
 	focusInputRequest: number;
 	activityWorkspaceId?: string;
+	hasQueueItems?: boolean;
 	onExpandedChange?: (expanded: boolean) => void;
 	onSend: (overrideText?: string, context?: SendInteractionContext) => Promise<void>;
 	onAbort: () => Promise<void>;
@@ -63,17 +80,25 @@ export function useInputBarTriggerModel({
 	const handledEnterEvents = useRef(new WeakSet<KeyboardEvent>());
 	const [isFocused, setIsFocused] = useState(false);
 	const [trigger, setTrigger] = useState<TriggerMatch | null>(null);
-	const dismissedTriggerRef = useRef<string | null>(null);
+	const dismissedTriggerRef = useRef<DismissedTrigger | null>(null);
 	const { drawerActiveTab, setDrawerActiveTab, openTodoPanel } = useInputBarPanelModel(
 		activeSession,
 		activityWorkspaceId,
+		{ hasQueueItems },
 	);
 
-	const slashOpen = trigger?.kind === "slash" && dismissedTriggerRef.current !== `/${trigger.query}`;
-	const atOpen = trigger?.kind === "at" && dismissedTriggerRef.current !== `@${trigger.query}`;
+	const slashOpen = trigger?.kind === "slash";
+	const atOpen = trigger?.kind === "at";
 	const slashFilter = trigger?.kind === "slash" ? `/${trigger.query}` : "";
 	const atFilter = trigger?.kind === "at" ? `@${trigger.query}` : "";
 	const [slashVisible, setSlashVisible] = useState(false);
+
+	// 切换会话时重置面板与抑制状态，避免旧会话的触发锚点残留。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 依赖仅用于会话切换时重置状态
+	useEffect(() => {
+		dismissedTriggerRef.current = null;
+		setTrigger(null);
+	}, [activeSession?.runtimeId]);
 
 	useEffect(() => onExpandedChange?.(slashOpen), [onExpandedChange, slashOpen]);
 	useEffect(() => {
@@ -144,24 +169,34 @@ export function useInputBarTriggerModel({
 	);
 
 	const handleTriggerChange = useCallback((next: TriggerMatch | null) => {
-		setTrigger(next);
-		const key = next ? `${next.kind === "slash" ? "/" : "@"}${next.query}` : null;
-		if (dismissedTriggerRef.current !== null && dismissedTriggerRef.current !== key) {
-			dismissedTriggerRef.current = null;
+		if (isSameDismissedTrigger(dismissedTriggerRef.current, next)) {
+			setTrigger(null);
+			return;
 		}
+		dismissedTriggerRef.current = null;
+		setTrigger(next);
 	}, []);
 	const dismissTrigger = useCallback(() => {
 		if (!trigger) return;
-		dismissedTriggerRef.current = `${trigger.kind === "slash" ? "/" : "@"}${trigger.query}`;
+		// 仅文本触发（带文档锚点或 length > 0）需要抑制同一次触发会话；
+		// 点击命令按钮打开的手动面板不对应编辑器中的 `/`，关闭后不应抑制后续输入 `/`。
+		if (trigger.anchor || trigger.length > 0) {
+			dismissedTriggerRef.current = {
+				kind: trigger.kind,
+				anchor: trigger.anchor ?? null,
+			};
+		}
 		setTrigger(null);
 	}, [trigger]);
 	const handleSlashSelect = useCallback((skill: SkillInfo, icon?: string) => {
 		insertSkillToken(skill.name, skill.alias, icon, { replaceTrigger: true });
+		dismissedTriggerRef.current = null;
 		setTrigger(null);
 		focusInputEditor();
 	}, []);
 	const handleConnectorSelect = useCallback((connector: ConnectorTokenInput) => {
 		insertConnectorToken(connector, { replaceTrigger: true });
+		dismissedTriggerRef.current = null;
 		setTrigger(null);
 		focusInputEditor();
 	}, []);
@@ -169,6 +204,7 @@ export function useInputBarTriggerModel({
 		async (selection: AtPanelSelection) => {
 			if (!("path" in selection)) {
 				onAtItemSelect?.(selection);
+				dismissedTriggerRef.current = null;
 				setTrigger(null);
 				focusInputEditor();
 				return;
@@ -176,6 +212,7 @@ export function useInputBarTriggerModel({
 			const file = selection;
 			if (isImagePath(file.path)) insertImageToken(file.path, { replaceTrigger: true });
 			else insertFileToken(file.path, file.isDirectory, { replaceTrigger: true });
+			dismissedTriggerRef.current = null;
 			setTrigger(null);
 			const sizeBytes = await readFileSize(file.path, file.isDirectory);
 			recordInputFilesAdded("at-panel", [
@@ -192,12 +229,16 @@ export function useInputBarTriggerModel({
 	);
 	const handlePlusClick = useCallback(() => {
 		if (!hasSession) return;
-		setTrigger((prev) => (prev?.kind === "slash" ? null : { kind: "slash", query: "", length: 0 }));
-		dismissedTriggerRef.current = null;
+		if (trigger?.kind === "slash") {
+			dismissTrigger();
+		} else {
+			dismissedTriggerRef.current = null;
+			setTrigger({ kind: "slash", query: "", length: 0 });
+		}
 		// The trigger button receives the click, so the editor would otherwise stay blurred
 		// and the next `/` or search text would never reach Lexical.
 		focusInputEditor();
-	}, [hasSession]);
+	}, [dismissTrigger, hasSession, trigger?.kind]);
 
 	return {
 		atFilter,

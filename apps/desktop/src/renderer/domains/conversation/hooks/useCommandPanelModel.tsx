@@ -262,11 +262,17 @@ export function useCommandPanelModel({
 	const keyBindings = useMemo((): ShortcutBinding[] => {
 		const itemCount = entries.length;
 		const drill = entries[activeIndex]?.drill;
+		const escapeBinding: ShortcutBinding = {
+			key: "escape",
+			// 下钻里 Esc 是返回上一层，不是收起面板。
+			run: () => (scope.kind === "mcp" ? enterScope(ROOT_SCOPE) : onClose()),
+		};
+		// 无匹配项时释放 Enter 与方向键给输入框，避免空态吞掉发送/换行或光标移动。
+		if (itemCount === 0) return [escapeBinding];
 		return [
 			{
 				key: "arrowdown",
 				run: () => {
-					if (itemCount === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((index) => (index + 1) % itemCount);
 				},
@@ -274,7 +280,6 @@ export function useCommandPanelModel({
 			{
 				key: "arrowup",
 				run: () => {
-					if (itemCount === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((index) => (index - 1 + itemCount) % itemCount);
 				},
@@ -283,11 +288,7 @@ export function useCommandPanelModel({
 				key: "enter",
 				run: () => entries[activeIndex]?.select(),
 			},
-			{
-				key: "escape",
-				// 下钻里 Esc 是返回上一层，不是收起面板。
-				run: () => (scope.kind === "mcp" ? enterScope(ROOT_SCOPE) : onClose()),
-			},
+			escapeBinding,
 			// 只在当前行能下钻时接管 Tab，否则 Tab 仍归输入框（填入输入预测等）。
 			...(drill ? [{ key: "tab", run: drill }] : []),
 		];

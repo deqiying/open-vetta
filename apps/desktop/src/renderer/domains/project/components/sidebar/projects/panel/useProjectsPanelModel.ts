@@ -10,6 +10,7 @@ import {
 	defaultConversationCwdAtom,
 	defaultConversationFilterAtom,
 	defaultImConversationCwdAtom,
+	detachSessionFnRef,
 	expandedBatchProjectsAtom,
 	inlineFilePreviewAtom,
 	openSettingsModal,
@@ -76,6 +77,10 @@ export function useProjectsPanelModel({
 	const spaces = useAtomValue(spacesAtom);
 	const imCwd = useAtomValue(defaultImConversationCwdAtom);
 	const setActiveSession = useSetAtom(activeSessionAtom);
+	const detachActiveSession = useCallback(() => {
+		if (detachSessionFnRef.current) detachSessionFnRef.current();
+		else setActiveSession(null);
+	}, [setActiveSession]);
 	const setInlineFilePreview = useSetAtom(inlineFilePreviewAtom);
 	const setConfirm = useSetAtom(confirmDialogAtom);
 	const pruneManualSessionOrder = useSetAtom(pruneManualSessionOrderAtom);
@@ -220,10 +225,10 @@ export function useProjectsPanelModel({
 			void (async () => {
 				setInlineFilePreview(null);
 				await navigate({ to: "/project/$cwd", params: { cwd: encodeURIComponent(cwd) } });
-				setActiveSession(null);
+				detachActiveSession();
 			})();
 		},
-		[navigate, setActiveSession, setInlineFilePreview],
+		[detachActiveSession, navigate, setInlineFilePreview],
 	);
 
 	const newSession = useCallback(
@@ -324,7 +329,7 @@ export function useProjectsPanelModel({
 			const wasActive = activeSessionPathValue === session.path;
 			const goToProjectDetail = (projectCwd: string): void => {
 				if (!wasActive) return;
-				setActiveSession(null);
+				detachActiveSession();
 				if (currentPath === "/") {
 					void navigate({ to: "/new-session/$cwd", params: { cwd: encodeURIComponent(projectCwd) } });
 				}
@@ -349,7 +354,7 @@ export function useProjectsPanelModel({
 			batchProjects,
 			deleteBatchTask,
 			deleteSession,
-			setActiveSession,
+			detachActiveSession,
 			currentPath,
 			navigate,
 		],
@@ -372,7 +377,7 @@ export function useProjectsPanelModel({
 				activeSessionPath: activeSessionPathValue,
 				defaultConversationCwd,
 			});
-			if (clearActiveSession) setActiveSession(null);
+			if (clearActiveSession) detachActiveSession();
 			if (navigation.kind === "new-session") {
 				void navigate({ to: "/new-session/$cwd", params: { cwd: encodeURIComponent(navigation.cwd) } });
 				return;
@@ -382,7 +387,7 @@ export function useProjectsPanelModel({
 		[
 			activeSessionCwd,
 			activeSessionPathValue,
-			setActiveSession,
+			detachActiveSession,
 			currentPath,
 			routeCwd,
 			viewerSessionPath,
@@ -471,7 +476,7 @@ export function useProjectsPanelModel({
 						removedPaths.has(activeSessionPathValue) ||
 						(spaceId === MAIN_SPACE && activeSessionCwd === cwd && !removedPaths.size)
 					) {
-						setActiveSession(null);
+						detachActiveSession();
 						void navigate({
 							to: "/new-session/$cwd",
 							params: { cwd: encodeURIComponent(cwd) },
@@ -486,7 +491,7 @@ export function useProjectsPanelModel({
 			sessionsMap,
 			activeSessionPathValue,
 			activeSessionCwd,
-			setActiveSession,
+			detachActiveSession,
 			navigate,
 			loadSessions,
 			pruneManualSessionOrder,
@@ -510,7 +515,7 @@ export function useProjectsPanelModel({
 					removePinnedSessions(removedPaths);
 					pruneManualSessionOrder({ sessionPaths: removedPaths });
 					if (removedPaths.has(activeSessionPathValue)) {
-						setActiveSession(null);
+						detachActiveSession();
 						void navigate({
 							to: "/new-session/$cwd",
 							params: { cwd: encodeURIComponent(cwd) },
@@ -525,7 +530,7 @@ export function useProjectsPanelModel({
 			sessionsMap,
 			imCwd,
 			activeSessionPathValue,
-			setActiveSession,
+			detachActiveSession,
 			navigate,
 			loadSessions,
 			pruneManualSessionOrder,

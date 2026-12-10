@@ -202,6 +202,7 @@ export {
 } from "./session-resource-index.js";
 export {
 	DeferredRuntimeRetryEventStream,
+	type DeferredRuntimeRetryEventStreamOptions,
 	type RuntimeHostSessionRetryOptions,
 	withRuntimeHostSessionRetry,
 } from "./session-retry.js";

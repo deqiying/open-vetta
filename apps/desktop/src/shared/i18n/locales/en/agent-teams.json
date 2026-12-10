@@ -124,7 +124,19 @@
     "memberModelInherit": "Follow conversation default",
     "memberModelInheritHint": "Future turns follow the conversation model when it changes.",
     "memberModelFixedHint": "Future turns use this model even when the conversation model changes. Set reasoning in the model menu.",
+    "memberModelFallbackHint": "Used as fallback whenever the leader does not specify a model (e.g. direct @mentions).",
     "memberModelUnavailable": "{{model}} is no longer in the model list. Choose another model or follow the conversation model; it will not switch automatically.",
+    "leaderControlLabel": "Leader-controlled",
+    "leaderControlHint": "When enabled, the leader may pick a model and reasoning level from the checked list based on the task.",
+    "leaderControlCount": "Allowed models for leader ({{count}} selected)",
+    "leaderControlEmpty": "No models checked yet. Check at least 1 model, or the member will always use its fallback model.",
+    "leaderControlSearchPlaceholder": "Search allowed models…",
+    "leaderControlNoResults": "No matching models",
+    "leaderControlExpand": "Show model list",
+    "leaderControlCollapse": "Hide model list",
+    "leaderControlRemoveModel": "Remove {{model}}",
+    "leaderControlUnavailable": "Checked models no longer available: {{models}}",
+    "leaderControlSupportsReasoning": "Reasoning",
     "leader": "Lead",
     "makeLeader": "Make {{name}} the team lead",
     "addMember": "Add member",
@@ -233,6 +245,12 @@
     "members": "Members",
     "defaultHint": "Changing this affects only the {{count}} members following it.",
     "unavailable": "{{model}} is unavailable. Choose another model; it will not be replaced automatically.",
-    "memberScopeHint": "Changes are saved immediately and apply to this member across all team conversations."
+    "memberScopeHint": "Changes are saved immediately and apply to this member across all team conversations.",
+    "leaderControlledSummary": "Leader-controlled · {{count}} models",
+    "leaderControlledEmptySummary": "Leader-controlled · none selected",
+    "leaderControlledWithFallback": "{{fallback}} · Leader({{count}})",
+    "leaderControlTabPool": "Allowed ({{count}})",
+    "leaderControlTabFallback": "Fallback",
+    "leaderControlUnavailableWarning": "{{count}} checked model(s) are currently unavailable. Remove or replace them."
   }
 }

@@ -34,6 +34,25 @@ export interface TeamCapabilityDescriptor {
 	readonly label: string;
 }
 
+export interface TeamSelectableModelDescriptor {
+	readonly modelKey: string;
+	readonly name: string;
+	readonly reasoningLevels?: readonly string[];
+	readonly defaultReasoningLevel?: string;
+	readonly supportsImage?: boolean;
+	readonly contextWindow?: number;
+}
+
+export interface TeamMemberModelControlDescriptor {
+	readonly leaderControllable: true;
+	readonly allowedModels: readonly TeamSelectableModelDescriptor[];
+}
+
+export interface TeamWorkItemModelOverride {
+	readonly modelKey: string;
+	readonly reasoning?: string;
+}
+
 export interface TeamRosterMemberDescriptor {
 	readonly participantId: string;
 	readonly handle: string;
@@ -44,6 +63,8 @@ export interface TeamRosterMemberDescriptor {
 	readonly capabilities: readonly TeamCapabilityDescriptor[];
 	readonly availability: "idle" | "running" | "unavailable";
 	readonly profileRevision: number;
+	/** 仅对开启了主控选模且存在可用白名单模型的非主控成员填充。 */
+	readonly modelControl?: TeamMemberModelControlDescriptor;
 }
 
 export interface TeamRosterSnapshot {
@@ -57,6 +78,7 @@ export interface TeamRosterSnapshot {
 export interface TeamRosterRuntimeFacts {
 	readonly capabilitiesByParticipantId?: Readonly<Record<string, readonly TeamCapabilityDescriptor[]>>;
 	readonly availabilityByParticipantId?: Readonly<Record<string, TeamRosterMemberDescriptor["availability"]>>;
+	readonly modelControlByParticipantId?: Readonly<Record<string, TeamMemberModelControlDescriptor>>;
 }
 
 export function buildTeamRosterSnapshot(
@@ -71,6 +93,8 @@ export function buildTeamRosterSnapshot(
 		leaderParticipantId: team.leaderMemberId,
 		members: team.members.map((member) => {
 			const profile = resolveMemberProfile(document, member);
+			const modelControl =
+				member.id !== team.leaderMemberId ? facts.modelControlByParticipantId?.[member.id] : undefined;
 			return {
 				participantId: member.id,
 				handle: member.handle,
@@ -81,6 +105,7 @@ export function buildTeamRosterSnapshot(
 				capabilities: facts.capabilitiesByParticipantId?.[member.id] ?? [],
 				availability: facts.availabilityByParticipantId?.[member.id] ?? "idle",
 				profileRevision: profile.revision,
+				...(modelControl ? { modelControl } : {}),
 			};
 		}),
 	};
@@ -155,6 +180,8 @@ export interface TeamWorkItem {
 	readonly objective: string;
 	/** Legacy records omit this and are ordinary delegated tasks. */
 	readonly kind?: "task" | "question";
+	/** 主控在委派/重试/提问时显式指定的任务级模型覆盖；重试与恢复沿用该值。 */
+	readonly modelOverride?: TeamWorkItemModelOverride;
 	readonly contextEntryIds: readonly string[];
 	readonly artifactRefs?: readonly PromptAttachmentRef[];
 	readonly state: TeamWorkItemState;
@@ -188,6 +215,8 @@ export interface TeamMessageDelivery {
 	readonly state: "pending" | "delivered" | "waiting" | "responded" | "failed" | "cancelled";
 	readonly replyMessageId?: string;
 	readonly workItemId?: string;
+	/** 主控发起提问时指定的模型覆盖，用于在崩溃恢复重建提问任务时保持一致。 */
+	readonly modelOverride?: TeamWorkItemModelOverride;
 	readonly sourceTurnId?: string;
 	readonly toolCallId?: string;
 	readonly createdAt: number;
@@ -476,6 +505,7 @@ export function isTeamWorkItem(value: unknown): value is TeamWorkItem {
 		isNonEmptyString(value.assignedToParticipantId) &&
 		isNonEmptyString(value.objective) &&
 		(value.kind === undefined || value.kind === "task" || value.kind === "question") &&
+		(value.modelOverride === undefined || isTeamWorkItemModelOverride(value.modelOverride)) &&
 		Array.isArray(value.contextEntryIds) &&
 		isTeamWorkItemState(value.state) &&
 		(value.recovery === undefined || isTeamTaskRecovery(value.recovery)) &&
@@ -521,6 +551,7 @@ export function isTeamMessageDelivery(value: unknown): value is TeamMessageDeliv
 			value.state === "cancelled") &&
 		(value.replyMessageId === undefined || isNonEmptyString(value.replyMessageId)) &&
 		(value.workItemId === undefined || isNonEmptyString(value.workItemId)) &&
+		(value.modelOverride === undefined || isTeamWorkItemModelOverride(value.modelOverride)) &&
 		(value.sourceTurnId === undefined || isNonEmptyString(value.sourceTurnId)) &&
 		(value.toolCallId === undefined || isNonEmptyString(value.toolCallId)) &&
 		typeof value.createdAt === "number" &&
@@ -575,6 +606,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
 	return typeof value === "string" && value.length > 0;
+}
+
+function isTeamWorkItemModelOverride(value: unknown): value is TeamWorkItemModelOverride {
+	if (!isRecord(value)) return false;
+	return isNonEmptyString(value.modelKey) && (value.reasoning === undefined || isNonEmptyString(value.reasoning));
 }
 
 function isTeamWorkItemState(value: unknown): value is TeamWorkItemState {

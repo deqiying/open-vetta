@@ -163,6 +163,8 @@ const CHANNELS = {
 	MCP_LIST_REFERENCEABLE: "vetta:mcp:list-referenceable",
 	MCP_GET: "vetta:mcp:get",
 	MCP_SET: "vetta:mcp:set",
+	MCP_GET_PROJECT: "vetta:mcp:get-project",
+	MCP_SET_PROJECT: "vetta:mcp:set-project",
 	MCP_LOGIN: "vetta:mcp:login",
 	MCP_LOGOUT: "vetta:mcp:logout",
 	MCP_HAS_AUTH: "vetta:mcp:has-auth",
@@ -586,6 +588,16 @@ export function registerFsIpc(): () => void {
 		// 这样未使用的 session 不付出代价，且批量任务也能自然感知到变化。
 	});
 
+	ipcMain.handle(CHANNELS.MCP_GET_PROJECT, async (_event, cwd: unknown) => {
+		if (typeof cwd !== "string" || !cwd.trim()) throw new Error("Invalid project cwd");
+		return mcp.getProjectConfig(cwd.trim());
+	});
+
+	ipcMain.handle(CHANNELS.MCP_SET_PROJECT, async (_event, cwd: unknown, config: unknown) => {
+		if (typeof cwd !== "string" || !cwd.trim()) throw new Error("Invalid project cwd");
+		await mcp.replaceProjectConfig(cwd.trim(), config);
+	});
+
 	ipcMain.handle(CHANNELS.MCP_LOGIN, async (_event, serverName: unknown, options?: unknown) => {
 		if (typeof serverName !== "string" || !serverName.trim()) {
 			throw new Error("Invalid server name");
@@ -720,6 +732,8 @@ export function registerFsIpc(): () => void {
 		ipcMain.removeHandler(CHANNELS.MCP_LIST_REFERENCEABLE);
 		ipcMain.removeHandler(CHANNELS.MCP_GET);
 		ipcMain.removeHandler(CHANNELS.MCP_SET);
+		ipcMain.removeHandler(CHANNELS.MCP_GET_PROJECT);
+		ipcMain.removeHandler(CHANNELS.MCP_SET_PROJECT);
 		ipcMain.removeHandler(CHANNELS.MCP_LOGIN);
 		ipcMain.removeHandler(CHANNELS.MCP_LOGOUT);
 		ipcMain.removeHandler(CHANNELS.MCP_HAS_AUTH);

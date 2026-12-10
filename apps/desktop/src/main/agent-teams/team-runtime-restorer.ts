@@ -25,6 +25,7 @@ export interface TeamRuntimeResolvedConfig {
 	readonly agentProfileRevision: number;
 	readonly assignmentFingerprint?: string;
 	readonly rosterFingerprint?: string;
+	readonly leaderModelPolicyFingerprint?: string;
 }
 
 export async function restoreTeamMemberRuntimes<TRuntimeTool>(input: {
@@ -77,13 +78,15 @@ export async function restoreTeamMemberRuntimes<TRuntimeTool>(input: {
 						agentProfileRevision: resolved.agentProfileRevision,
 						assignmentFingerprint: resolved.assignmentFingerprint,
 						rosterFingerprint: resolved.rosterFingerprint,
+						leaderModelPolicyFingerprint: resolved.leaderModelPolicyFingerprint,
 					},
 					changed:
 						created.sessionId !== runtimeState.sessionId ||
 						runtimeState.agentProfileId !== resolved.agentProfileId ||
 						runtimeState.agentProfileRevision !== resolved.agentProfileRevision ||
 						runtimeState.assignmentFingerprint !== resolved.assignmentFingerprint ||
-						runtimeState.rosterFingerprint !== resolved.rosterFingerprint,
+						runtimeState.rosterFingerprint !== resolved.rosterFingerprint ||
+						runtimeState.leaderModelPolicyFingerprint !== resolved.leaderModelPolicyFingerprint,
 				};
 			}),
 		);

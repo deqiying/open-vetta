@@ -5,6 +5,7 @@ import { lazyRoutePage } from "./root-layout/lazy-route-page";
 import { RouteContentLoadingView } from "@vetta-org/theme-ui/app/RouteContentLoadingView";
 import { RootLayout } from "./App";
 import {
+	loadAbilitiesManagePage,
 	loadAbilitiesPage,
 	loadAgentCenterPage,
 	loadAutomationPage,
@@ -35,6 +36,7 @@ const SessionViewerPage = lazyRoutePage(async () => ({
 const AutomationPage = lazyRoutePage(loadAutomationPage);
 const BatchTasksPage = lazyRoutePage(loadBatchTasksPage);
 const AbilitiesPage = lazyRoutePage(loadAbilitiesPage);
+const AbilitiesManagePage = lazyRoutePage(loadAbilitiesManagePage);
 const AgentCenterPage = lazyRoutePage(loadAgentCenterPage);
 const TeamChatPage = lazyRoutePage(async () => ({
 	default: (await import("./domains/conversation/connectors/team/TeamChatPage")).TeamChatPage,
@@ -92,6 +94,31 @@ const abilitiesRoute = createRoute({
 		...(typeof search.detail === "string" ? { detail: search.detail } : {}),
 		...(typeof search.q === "string" && search.q ? { q: search.q } : {}),
 		...(search.scope === "mine" || search.scope === "discover" ? { scope: search.scope } : {}),
+	}),
+	beforeLoad: ({ search }) => {
+		// 兼容旧深链（如 Command Menu 传 `?scope=mine`）：统一导向能力管理页。
+		if (search.scope === "mine") {
+			throw redirect({
+				to: "/abilities/manage",
+				search: {
+					...(search.q ? { q: search.q } : {}),
+					...(search.detail ? { detail: search.detail } : {}),
+				},
+				replace: true,
+			});
+		}
+	},
+});
+
+const abilitiesManageRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/abilities/manage",
+	component: AbilitiesManagePage,
+	validateSearch: (search: Record<string, unknown>) => ({
+		...(search.tab === "skills" || search.tab === "plugins" || search.tab === "mcp" ? { tab: search.tab } : {}),
+		...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
+		...(typeof search.q === "string" && search.q ? { q: search.q } : {}),
+		...(typeof search.detail === "string" ? { detail: search.detail } : {}),
 	}),
 });
 
@@ -318,6 +345,7 @@ const routeTree = rootRoute.addChildren([
 	knowledgeRoute,
 	knowledgeListRoute,
 	abilitiesRoute,
+	abilitiesManageRoute,
 	abilityDetailRedirectRoute,
 	skillsRedirectRoute,
 	pluginsRedirectRoute,

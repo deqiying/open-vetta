@@ -19,12 +19,14 @@ import {
 	type TeamSharedContextCheckpoint,
 	type TeamSharedContextGeneration,
 	type TeamWorkItem,
+	type TeamWorkItemModelOverride,
 	teamAutomaticRetryDelay,
 	teamTaskRecovery,
 	transitionTeamMessageDelivery,
 	transitionTeamWorkItem,
 } from "@vetta/agent-team";
 import type { ConversationDocument, PromptAttachmentRef } from "@vetta/runtime-core";
+import { sameTeamWorkItemModelOverride } from "./team-member-model-policy.js";
 import { TeamOperationQueue } from "./team-operation-queue.js";
 
 export interface TeamCollaborationConversationPort {
@@ -51,6 +53,7 @@ export interface TeamWorkItemInput {
 	readonly objective: string;
 	readonly attachments?: readonly PromptAttachmentRef[];
 	readonly kind?: "task" | "question";
+	readonly modelOverride?: TeamWorkItemModelOverride;
 	readonly notificationIds?: readonly string[];
 }
 
@@ -188,6 +191,7 @@ export class TeamCollaborationStore {
 				assignedToParticipantId: input.memberId,
 				objective: input.objective,
 				...(input.kind ? { kind: input.kind } : {}),
+				...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
 				contextEntryIds: [],
 				...(input.attachments?.length ? { artifactRefs: [...input.attachments] } : {}),
 				state: "queued",
@@ -207,6 +211,8 @@ export class TeamCollaborationStore {
 			workItem.createdByParticipantId !== input.createdByParticipantId ||
 			(input.originToolCallId !== undefined && workItem.originToolCallId !== input.originToolCallId) ||
 			(workItem.kind ?? "task") !== (input.kind ?? "task") ||
+			(input.modelOverride !== undefined &&
+				!sameTeamWorkItemModelOverride(workItem.modelOverride, input.modelOverride)) ||
 			!sameArtifacts(workItem.artifactRefs ?? [], input.attachments ?? [])
 		) {
 			throw new Error(`Team work item identity was reused with different content: ${workItemId}`);
@@ -228,7 +234,8 @@ export class TeamCollaborationStore {
 						existing.messageId !== delivery.messageId ||
 						existing.fromParticipantId !== delivery.fromParticipantId ||
 						existing.toParticipantId !== delivery.toParticipantId ||
-						existing.intent !== delivery.intent
+						existing.intent !== delivery.intent ||
+						!sameTeamWorkItemModelOverride(existing.modelOverride, delivery.modelOverride)
 					) {
 						throw new Error(`Team delivery identity was reused with different content: ${delivery.id}`);
 					}
@@ -527,6 +534,7 @@ export class TeamCollaborationStore {
 		expectedRevision: number,
 		recoveryTrigger?: "automatic" | "user" | "external-change",
 		notificationIds?: readonly string[],
+		modelOverride?: TeamWorkItemModelOverride,
 	): Promise<{ readonly workItem: TeamWorkItem; readonly requeued: boolean }> {
 		return this.mutations.run(session.id, async () => {
 			const item = this.read(session).workItems.find((candidate) => candidate.id === workItemId);
@@ -539,6 +547,7 @@ export class TeamCollaborationStore {
 			const recovery = teamTaskRecovery(item);
 			const next = {
 				...transitionTeamWorkItem(item, { state: "queued", updatedAt: Date.now() }),
+				...(modelOverride ? { modelOverride } : {}),
 				...(recoveryTrigger
 					? {
 							recovery: {

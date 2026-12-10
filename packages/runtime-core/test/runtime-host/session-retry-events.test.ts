@@ -170,3 +170,53 @@ describe("DeferredRuntimeRetryEventStream 重试尝试抛错", () => {
 		expect(observed.map(eventName)).toContain("agent_end");
 	});
 });
+
+describe("DeferredRuntimeRetryEventStream deferOnlyWhileActive", () => {
+	it("未进入暂扣作用域时直接透传 error 与 agent_end", () => {
+		const source = new TestEventStream();
+		const stream = new DeferredRuntimeRetryEventStream("session-1", source, { deferOnlyWhileActive: true });
+		const observed: SessionEvent[] = [];
+		stream.subscribe((event) => observed.push(event));
+
+		source.emit(errorEvent("502 upstream_connect_failed", "error-1"));
+		source.emit(lifecycle("agent_end", "end-1"));
+
+		expect(observed.map(eventName)).toEqual(["error", "agent_end"]);
+	});
+
+	it("嵌套作用域仅在最外层释放时兜底放行未处理的 error 与 agent_end", () => {
+		const source = new TestEventStream();
+		const stream = new DeferredRuntimeRetryEventStream("session-1", source, { deferOnlyWhileActive: true });
+		const observed: SessionEvent[] = [];
+		stream.subscribe((event) => observed.push(event));
+
+		const releaseOuter = stream.enterDeferral();
+		const releaseInner = stream.enterDeferral();
+
+		source.emit(errorEvent("502 upstream_connect_failed", "error-1"));
+		source.emit(lifecycle("agent_end", "end-1"));
+		expect(observed).toEqual([]);
+
+		releaseInner();
+		expect(observed).toEqual([]);
+
+		releaseOuter();
+		releaseOuter(); // 幂等释放不重复广播
+		expect(observed.map(eventName)).toEqual(["error", "agent_end"]);
+	});
+
+	it("releasePendingLifecycle 只补放扣住的 agent_end 而不补放废弃的 error", () => {
+		const source = new TestEventStream();
+		const stream = new DeferredRuntimeRetryEventStream("session-1", source, { deferOnlyWhileActive: true });
+		const observed: SessionEvent[] = [];
+		stream.subscribe((event) => observed.push(event));
+
+		const release = stream.enterDeferral();
+		source.emit(errorEvent("transient", "error-1"));
+		source.emit(lifecycle("agent_end", "end-1"));
+
+		expect(stream.releasePendingLifecycle()).toBe(true);
+		release();
+		expect(observed.map(eventName)).toEqual(["agent_end"]);
+	});
+});

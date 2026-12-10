@@ -223,6 +223,7 @@ function teamActivities(
 			sourceMemberId: item.createdByParticipantId,
 			targetMemberId: item.assignedToParticipantId,
 			objective: item.objective,
+			...(item.modelOverride ? { modelOverride: item.modelOverride } : {}),
 			state: item.state,
 			timestamp: item.createdAt,
 		};

@@ -1,4 +1,3 @@
-import { SegmentedControl } from "@vetta-org/theme-ui/shared";
 import { Button, cn, INPUT_FILL_CLASS, Input } from "@vetta-org/ui";
 import { motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
@@ -12,7 +11,6 @@ import {
 	EMPTY_ABILITY_FILTER,
 	ENABLE_ABILITY_CATEGORIES,
 	type AbilitiesModel,
-	type AbilityScope,
 } from "../types";
 import { AbilitiesBanner } from "./AbilitiesBanner";
 import { AbilityCard } from "./AbilityCard";
@@ -27,11 +25,14 @@ export interface AbilitiesPageViewProps {
 	model: AbilitiesModel;
 	/** 是否按分类展示；缺省由代码级常量 ENABLE_ABILITY_CATEGORIES 控制。 */
 	categorized?: boolean;
+	/** 点击「能力管理」按钮切换到管理页面。 */
+	onOpenManage?: () => void;
 }
 
 export function AbilitiesPageView({
 	model,
 	categorized = ENABLE_ABILITY_CATEGORIES,
+	onOpenManage,
 }: AbilitiesPageViewProps): JSX.Element {
 	const { t, i18n } = useTranslation("abilities");
 	// 卡片 memo 只看 item；model 每次渲染都是新对象，这里给卡片一个稳定代理，调用时转给最新 model。
@@ -102,14 +103,12 @@ export function AbilitiesPageView({
 							/>
 						</Button>
 						<div data-tour="capabilities-scope">
-							<SegmentedControl
-								items={[
-									{ key: "discover" as AbilityScope, label: t("scope.discover") },
-									{ key: "mine" as AbilityScope, label: t("scope.mine") },
-								]}
-								value={model.scope}
-								onChange={model.setScope}
-							/>
+							{onOpenManage && (
+								<Button variant="secondary" size="sm" onClick={onOpenManage}>
+									<span className="icon-[solar--tuning-2-linear] h-3.5 w-3.5" />
+									{t("manage.entryButton")}
+								</Button>
+							)}
 						</div>
 					</div>
 				</motion.div>
@@ -142,15 +141,12 @@ export function AbilitiesPageView({
 							<AddAbilityMenu
 								importing={model.importing}
 								onImportSkill={() => {
-									model.setScope("mine");
 									skillFileInputRef.current?.click();
 								}}
 								onImportPlugin={() => {
-									model.setScope("mine");
 									pluginFileInputRef.current?.click();
 								}}
 								onAddMcp={() => {
-									model.setScope("mine");
 									model.startAddManualMcp();
 								}}
 							/>

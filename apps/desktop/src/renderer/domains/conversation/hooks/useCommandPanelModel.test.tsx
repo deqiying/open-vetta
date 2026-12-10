@@ -222,4 +222,28 @@ describe("useCommandPanelModel context compaction", () => {
 		if (toast) dismissToast(toast.id);
 		warn.mockRestore();
 	});
+
+	it("无匹配项时不拦截 Enter 与方向键，仅保留 Escape 关闭面板", () => {
+		let closed = false;
+		renderHook(() =>
+			useCommandPanelModel({
+				open: true,
+				onClose: () => {
+					closed = true;
+				},
+				onSelect: vi.fn(),
+				onSelectConnector: vi.fn(),
+				filter: "/不存在的关键词",
+				allowCompaction: false,
+			}),
+		);
+
+		const shortcutOptions = vi.mocked(useShortcutScope).mock.calls.at(-1)?.[0];
+		const keys = shortcutOptions?.bindings.map((binding) => binding.key) ?? [];
+		expect(keys).toEqual(["escape"]);
+
+		const escape = shortcutOptions?.bindings.find((binding) => binding.key === "escape");
+		act(() => escape?.run(new KeyboardEvent("keydown", { key: "Escape" })));
+		expect(closed).toBe(true);
+	});
 });

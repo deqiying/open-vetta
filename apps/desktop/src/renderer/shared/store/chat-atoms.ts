@@ -571,6 +571,17 @@ export const openSessionFnRef: {
 	current: null,
 };
 
+/**
+ * 主动解绑当前交互式会话：递增 openSessionToken 作废在途打开、拆除事件订阅与
+ * 流归属闸门、清空缓冲定时器并重置所有会话级瞬态 atom。
+ * 用于进入新会话页、项目详情页、删除当前会话等不再展示聊天会话的场景。
+ */
+export const detachSessionFnRef: {
+	current: (() => void) | null;
+} = {
+	current: null,
+};
+
 /** Optional per-send options for {@link sendMessageFnRef} / useSessionManager.sendMessage. */
 export interface SendMessageOptions {
 	/** Diagnostic correlation only; never merged into Prompt metadata or model context. */

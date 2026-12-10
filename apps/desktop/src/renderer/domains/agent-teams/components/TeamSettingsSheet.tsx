@@ -19,12 +19,18 @@ import {
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
+	Switch,
 	cn,
 } from "@vetta-org/ui";
 import { RendererMarkdownContent } from "@shared/components/RendererMarkdownContent";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	updateMemberFallbackModel,
+	updateMemberLeaderControl,
+} from "../../../../shared/agent-team-member-model";
 import { AgentAvatarStack } from "./agent-center/AgentAvatarStack";
+import { TeamMemberLeaderModelControl } from "./TeamMemberLeaderModelControl";
 import { TeamMemberModelSelector } from "./TeamMemberModelSelector";
 import { type BlueprintDisplayPlugin, resourceProviderName } from "../lib/blueprint-display";
 import {
@@ -78,7 +84,7 @@ export function TeamSettingsSheet({
 	const { state: modelState, select: setMemberModel, reload: reloadModels } = useTeamMemberModels(team.id, open);
 	const memberModels = modelState?.models ?? {};
 	const modelError = modelState?.error;
-	const { options: modelOptions } = useModelOptions();
+	const { options: modelOptions, grouped: groupedModelOptions, labelFor: modelProviderLabelFor } = useModelOptions();
 
 	// 团队被外部保存（改名、拉拢成员）后重新起草，避免抽屉里留着旧修订。
 	useEffect(() => setDraft(assemblyDraftFromTeam(team)), [team]);
@@ -284,7 +290,11 @@ export function TeamSettingsSheet({
 								{members.map((member) => {
 									const isLeader = member.id === leaderId;
 									const memberId = team.members.find((candidate) => candidate.binding.agentProfileId === member.id)?.id;
-									const selectedModel = memberId ? memberModels[memberId]?.modelKey : undefined;
+									const memberPreference = memberId ? memberModels[memberId] : undefined;
+									const selectedModel = memberPreference?.modelKey;
+									const leaderControl = !isLeader ? memberPreference?.leaderControl : undefined;
+									const leaderControlEnabled = leaderControl?.enabled === true;
+									const allowedModelKeys = leaderControl?.allowedModelKeys ?? [];
 									const modelUnavailable = Boolean(selectedModel && modelOptions.length > 0 && !modelOptions.some((option) => option.key === selectedModel));
 									return (
 										<li
@@ -367,24 +377,87 @@ export function TeamSettingsSheet({
 												/>
 											)}
 											{memberId ? <div className="flex flex-col gap-1.5 border-t border-border/40 pt-2">
-												<span className="text-[12px] font-medium text-muted-foreground">{t("settings.memberModel")}</span>
+												<div className="flex items-center justify-between gap-2">
+													<span className="text-[12px] font-medium text-muted-foreground">{t("settings.memberModel")}</span>
+													{!isLeader && (
+														<label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-muted-foreground">
+															<span>{t("settings.leaderControlLabel")}</span>
+															<Switch
+																size="sm"
+																checked={leaderControlEnabled}
+																disabled={!modelState?.models || modelState.loading}
+																aria-label={t("settings.leaderControlLabel")}
+																onCheckedChange={(checked) => {
+																	const seededKeys =
+																		checked && allowedModelKeys.length === 0 && selectedModel
+																			? [selectedModel]
+																			: allowedModelKeys;
+																	void setMemberModel(
+																		memberId,
+																		updateMemberLeaderControl(memberPreference, {
+																			enabled: checked,
+																			allowedModelKeys: seededKeys,
+																		}),
+																	);
+																}}
+															/>
+														</label>
+													)}
+												</div>
 												<TeamMemberModelSelector
 													value={selectedModel ?? null}
 													onChange={(value) => {
 														const defaultReasoning = resolveReasoning(modelOptions.find((option) => option.key === value))?.default;
-														void setMemberModel(memberId, value ? { modelKey: value, ...(defaultReasoning ? { reasoning: defaultReasoning } : {}) } : null);
+														void setMemberModel(
+															memberId,
+															updateMemberFallbackModel(memberPreference, value, defaultReasoning),
+														);
 													}}
 													emptyLabel={t("settings.memberModelInherit")}
 													ariaLabel={t("settings.memberModel")}
 													disabled={!modelState?.models || modelState.loading || modelState.saving}
 													placeholder={!modelState?.models ? t("models.loading") : selectedModel ?? t("settings.memberModelInherit")}
-													reasoning={memberModels[memberId]?.reasoning}
+													reasoning={memberPreference?.reasoning}
 													onReasoningChange={(reasoning) => {
-														if (selectedModel) void setMemberModel(memberId, { modelKey: selectedModel, reasoning });
+														if (selectedModel) {
+															void setMemberModel(
+																memberId,
+																updateMemberFallbackModel(memberPreference, selectedModel, reasoning),
+															);
+														}
 													}}
 												/>
-												<span className="text-[12px] text-muted-foreground">{!modelState?.models ? t("models.loading") : selectedModel ? t("settings.memberModelFixedHint") : t("settings.memberModelInheritHint")}</span>
+												<span className="text-[12px] text-muted-foreground">
+													{!modelState?.models
+														? t("models.loading")
+														: leaderControlEnabled
+															? t("settings.memberModelFallbackHint")
+															: selectedModel
+																? t("settings.memberModelFixedHint")
+																: t("settings.memberModelInheritHint")}
+												</span>
 												{modelUnavailable ? <span role="status" className="text-[12px] text-destructive">{t("settings.memberModelUnavailable", { model: selectedModel })}</span> : null}
+												{!isLeader && leaderControlEnabled && (
+													<TeamMemberLeaderModelControl
+														allowedModelKeys={allowedModelKeys}
+														options={modelOptions}
+														grouped={groupedModelOptions}
+														labelFor={modelProviderLabelFor}
+														disabled={!modelState?.models || modelState.loading}
+														onToggleModel={(key) => {
+															const nextKeys = allowedModelKeys.includes(key)
+																? allowedModelKeys.filter((candidate) => candidate !== key)
+																: [...allowedModelKeys, key];
+															void setMemberModel(
+																memberId,
+																updateMemberLeaderControl(memberPreference, {
+																	enabled: true,
+																	allowedModelKeys: nextKeys,
+																}),
+															);
+														}}
+													/>
+												)}
 											</div> : null}
 										</li>
 									);

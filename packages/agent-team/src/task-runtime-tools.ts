@@ -61,6 +61,31 @@ function waitResult(result: TeamWaitTasksResult): RuntimeToolResult {
 	return { content: [{ type: "text", text: JSON.stringify(view) }], details: result };
 }
 
+const OptionalModelOverrideProperties = {
+	model: Type.Optional(
+		Type.String({
+			minLength: 3,
+			maxLength: 512,
+			description:
+				"Optional provider/modelId override from the target member's leader-controllable allowed model list. Allowed only for the leader and only for members configured as leader-controllable.",
+		}),
+	),
+	reasoning: Type.Optional(
+		Type.String({
+			minLength: 1,
+			maxLength: 64,
+			description:
+				"Optional reasoning/thinking level supported by the specified model (e.g. low, medium, high). Must only be provided together with model; never pass reasoning without model.",
+		}),
+	),
+};
+
+function assertValidOptionalModelOverride(input: { readonly model?: string; readonly reasoning?: string }): void {
+	if (input.reasoning !== undefined && input.model === undefined) {
+		throw new Error("reasoning cannot be specified without model");
+	}
+}
+
 export const TeamDelegateTaskInputSchema = Type.Object(
 	{
 		requestId: Type.String({
@@ -75,6 +100,7 @@ export const TeamDelegateTaskInputSchema = Type.Object(
 			description: "Persistent Team member handle from team_list_members, without @.",
 		}),
 		objective: Type.String({ minLength: 1, maxLength: 16_000 }),
+		...OptionalModelOverrideProperties,
 	},
 	{ additionalProperties: false },
 );
@@ -87,6 +113,15 @@ export const TeamTaskInputSchema = Type.Object(
 	{ additionalProperties: false },
 );
 export type TeamTaskInput = Static<typeof TeamTaskInputSchema>;
+
+export const TeamRetryTaskInputSchema = Type.Object(
+	{
+		teamTaskId: Type.String({ minLength: 1, maxLength: 2048 }),
+		...OptionalModelOverrideProperties,
+	},
+	{ additionalProperties: false },
+);
+export type TeamRetryTaskInput = Static<typeof TeamRetryTaskInputSchema>;
 
 export const TeamWaitTasksInputSchema = Type.Object(
 	{
@@ -114,6 +149,7 @@ export const TeamSendMessageInputSchema = Type.Object(
 				"Use inform for results, acknowledgements, status, or any message that does not require a new response. Use question only for genuinely missing information.",
 		}),
 		text: Type.String({ minLength: 1, maxLength: 16_000 }),
+		...OptionalModelOverrideProperties,
 	},
 	{ additionalProperties: false },
 );
@@ -124,9 +160,10 @@ export function createTeamDelegateTaskTool(port: TeamTaskControlPort): RuntimeTo
 		name: "team_delegate_task",
 		label: "team_delegate_task",
 		description:
-			"Assign a bounded objective to an existing persistent Team member. The leader may delegate; ordinary members must not transfer ownership. Returns a durable teamTaskId immediately after admission, without waiting for completion. You can dispatch other members next, then use team_wait_tasks or team_get_task. Never use this to create or address a subagent; subagents are private temporary helpers, not Team members.",
+			"Assign a bounded objective to an existing persistent Team member. The leader may delegate; ordinary members must not transfer ownership. For members configured as leader-controllable, the leader may optionally pass model (and optionally reasoning with model) from that member's allowed model list. Returns a durable teamTaskId immediately after admission, without waiting for completion. You can dispatch other members next, then use team_wait_tasks or team_get_task. Never use this to create or address a subagent; subagents are private temporary helpers, not Team members.",
 		inputSchema: TeamDelegateTaskInputSchema,
 		async execute({ sessionId, turnId, toolCallId, input, signal }) {
+			assertValidOptionalModelOverride(input);
 			const task = await port.delegateTask({
 				sourceRuntimeSessionId: sessionId,
 				sourceTurnId: turnId,
@@ -135,6 +172,8 @@ export function createTeamDelegateTaskTool(port: TeamTaskControlPort): RuntimeTo
 				requestId: input.requestId,
 				targetHandle: input.target,
 				objective: input.objective,
+				...(input.model !== undefined ? { modelKey: input.model } : {}),
+				...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
 			});
 			return taskResult(task);
 		},
@@ -184,22 +223,11 @@ export function createTeamWaitTasksTool(port: TeamTaskControlPort): RuntimeToolD
 }
 
 export function createTeamContinueTaskTool(port: TeamTaskControlPort): RuntimeToolDefinition<TeamTaskInput> {
-	return createResumeTool(port, "continue");
-}
-
-export function createTeamRetryTaskTool(port: TeamTaskControlPort): RuntimeToolDefinition<TeamTaskInput> {
-	return createResumeTool(port, "retry");
-}
-
-function createResumeTool(port: TeamTaskControlPort, mode: "continue" | "retry"): RuntimeToolDefinition<TeamTaskInput> {
 	return {
-		name: `team_${mode}_task`,
-		label: `team_${mode}_task`,
-		description: `${
-			mode === "continue"
-				? "Continue a waiting Team task in its existing member conversation when execution ended without a publishable final answer. Only the leader or assigned member may resume it. Returns after admission, not completion. Do not manufacture a final result or repeatedly resume while credits, credentials or another external resource remain unavailable."
-				: "Retry a waiting Team task after a transient problem or after its external resource issue has been resolved. Only the leader or assigned member may retry it. Keeps the same teamTaskId and creates a new attempt in the existing conversation. Returns after admission; use team_wait_tasks for results. Do not blindly retry insufficient credits or invalid credentials."
-		} This action consumes the task automatic recovery budget. If TEAM_RECOVERY_EXHAUSTED is returned, explain the blocker and wait for user action; do not create replacement tasks to evade the limit.`,
+		name: "team_continue_task",
+		label: "team_continue_task",
+		description:
+			"Continue a waiting Team task in its existing member conversation when execution ended without a publishable final answer. Only the leader or assigned member may resume it. Returns after admission, not completion. Do not manufacture a final result or repeatedly resume while credits, credentials or another external resource remain unavailable. This action consumes the task automatic recovery budget. If TEAM_RECOVERY_EXHAUSTED is returned, explain the blocker and wait for user action; do not create replacement tasks to evade the limit.",
 		inputSchema: TeamTaskInputSchema,
 		async execute({ sessionId, turnId, toolCallId, input, signal }) {
 			const task = await port.resumeTask({
@@ -207,8 +235,32 @@ function createResumeTool(port: TeamTaskControlPort, mode: "continue" | "retry")
 				sourceTurnId: turnId,
 				toolCallId,
 				signal,
-				...input,
-				mode,
+				teamTaskId: input.teamTaskId,
+				mode: "continue",
+			});
+			return taskResult(task);
+		},
+	};
+}
+
+export function createTeamRetryTaskTool(port: TeamTaskControlPort): RuntimeToolDefinition<TeamRetryTaskInput> {
+	return {
+		name: "team_retry_task",
+		label: "team_retry_task",
+		description:
+			"Retry a waiting Team task after a transient problem or after its external resource issue has been resolved. Only the leader or assigned member may retry it. Keeps the same teamTaskId and creates a new attempt in the existing conversation. When the leader retries another member's task and that member is leader-controllable, the leader may optionally pass model (and optionally reasoning with model) from that member's allowed list to switch models for the retry. Returns after admission; use team_wait_tasks for results. Do not blindly retry insufficient credits or invalid credentials. This action consumes the task automatic recovery budget. If TEAM_RECOVERY_EXHAUSTED is returned, explain the blocker and wait for user action; do not create replacement tasks to evade the limit.",
+		inputSchema: TeamRetryTaskInputSchema,
+		async execute({ sessionId, turnId, toolCallId, input, signal }) {
+			assertValidOptionalModelOverride(input);
+			const task = await port.resumeTask({
+				sourceRuntimeSessionId: sessionId,
+				sourceTurnId: turnId,
+				toolCallId,
+				signal,
+				teamTaskId: input.teamTaskId,
+				mode: "retry",
+				...(input.model !== undefined ? { modelKey: input.model } : {}),
+				...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
 			});
 			return taskResult(task);
 		},
@@ -240,9 +292,13 @@ export function createTeamSendMessageTool(port: TeamMessageControlPort): Runtime
 		name: "team_send_message",
 		label: "team_send_message",
 		description:
-			"Publish a normal Agent message to the shared Team conversation and address one or more persistent members. Use intent=inform when no immediate response is needed; it will enter later shared context without starting a model. Use intent=question only when missing information requires the recipients to respond; recipients run independently and completion notifications automatically wake the initiating session. When answering an incoming Team question or integrating an automatic completion notification, do not send another question to the member who triggered this turn: your final response already reaches them, and reciprocal questions are delivered as inform to prevent a response loop. The result contains a messageId and per-recipient deliveryIds, not teamTaskIds; never pass those IDs or the requestId to team_wait_tasks. After a question, do not claim that all recipients replied from the admission result alone; integrate replies from the automatic continuation or team_read_shared_history. This is public Team communication, not private chat, task ownership transfer, or subagent messaging.",
+			"Publish a normal Agent message to the shared Team conversation and address one or more persistent members. Use intent=inform when no immediate response is needed; it will enter later shared context without starting a model. Use intent=question only when missing information requires the recipients to respond; recipients run independently and completion notifications automatically wake the initiating session. When the leader sends intent=question, the leader may optionally pass model (and optionally reasoning with model) only if every recipient is leader-controllable and allows that model; model and reasoning are forbidden for intent=inform and for non-leader callers. When answering an incoming Team question or integrating an automatic completion notification, do not send another question to the member who triggered this turn: your final response already reaches them, and reciprocal questions are delivered as inform to prevent a response loop. The result contains a messageId and per-recipient deliveryIds, not teamTaskIds; never pass those IDs or the requestId to team_wait_tasks. After a question, do not claim that all recipients replied from the admission result alone; integrate replies from the automatic continuation or team_read_shared_history. This is public Team communication, not private chat, task ownership transfer, or subagent messaging.",
 		inputSchema: TeamSendMessageInputSchema,
 		async execute({ sessionId, turnId, toolCallId, input, messages, signal }) {
+			assertValidOptionalModelOverride(input);
+			if (input.intent !== "question" && (input.model !== undefined || input.reasoning !== undefined)) {
+				throw new Error('model and reasoning are only allowed when intent is "question"');
+			}
 			const identity = [...(messages ?? [])].reverse().find((message) => message.role === "assistant");
 			if (!identity || identity.role !== "assistant")
 				throw new Error("Team communication requires the current Agent model identity");
@@ -256,6 +312,8 @@ export function createTeamSendMessageTool(port: TeamMessageControlPort): Runtime
 				intent: input.intent,
 				text: input.text,
 				modelIdentity: { api: identity.api, provider: identity.provider, model: identity.model },
+				...(input.model !== undefined ? { modelKey: input.model } : {}),
+				...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
 			});
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
 		},

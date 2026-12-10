@@ -51,11 +51,15 @@ export function useSkillPickerModel({
 	}, [activeIndex, open]);
 
 	const keyBindings = useMemo((): ShortcutBinding[] => {
+		const escapeBinding: ShortcutBinding = {
+			key: "escape",
+			run: () => onClose(),
+		};
+		if (items.length === 0) return [escapeBinding];
 		return [
 			{
 				key: "arrowdown",
 				run: () => {
-					if (items.length === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((index) => (index + 1) % items.length);
 				},
@@ -63,7 +67,6 @@ export function useSkillPickerModel({
 			{
 				key: "arrowup",
 				run: () => {
-					if (items.length === 0) return;
 					shouldScrollActiveIntoViewRef.current = true;
 					setActiveIndex((index) => (index - 1 + items.length) % items.length);
 				},
@@ -75,10 +78,7 @@ export function useSkillPickerModel({
 					if (target) onSelect(target);
 				},
 			},
-			{
-				key: "escape",
-				run: () => onClose(),
-			},
+			escapeBinding,
 		];
 	}, [activeIndex, items, onClose, onSelect]);
 

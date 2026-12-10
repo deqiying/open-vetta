@@ -14,6 +14,7 @@ import {
 	DEFAULT_AGENT_TEAM_EXTENSIONS,
 	parseTeamSessionDocument,
 	type SendTeamMessageInput,
+	type TeamDefinition,
 	type TeamExternalConditionChange,
 	type TeamMemberTurnAttemptMode,
 	type TeamMessageControlPort,
@@ -34,6 +35,7 @@ import type {
 	DesktopTeamConversationDisplay,
 	DesktopTeamSessionStreamEvent,
 } from "../../preload/api-types/team-conversation-display.js";
+import { getOrCreateSharedModelRuntime } from "../agent-runtime/host-services.js";
 import {
 	type ConversationOwnershipCatalogPort,
 	conversationOwnershipCatalog,
@@ -52,6 +54,7 @@ import {
 	type TeamLegacySessionMigrationPort,
 } from "./team-legacy-session-migration.js";
 import { TeamMemberAttemptRunner } from "./team-member-attempt-runner.js";
+import type { AvailableModelDescriptor } from "./team-member-model-policy.js";
 import { type TeamMemberModelPreference, teamMemberModelPreferences } from "./team-member-model-preferences.js";
 import { ensureLegacyAgentTeamOwnershipCatalog } from "./team-ownership-backfill.js";
 import { TeamPublicationWorkflow } from "./team-publication-workflow.js";
@@ -81,6 +84,10 @@ export interface AgentTeamSessionServiceOptions {
 		teamId: string,
 		memberId: string,
 	) => Promise<TeamMemberModelPreference | undefined>;
+	readonly listMemberModelPreferences?: (
+		team: TeamDefinition,
+	) => Promise<Readonly<Record<string, TeamMemberModelPreference>>>;
+	readonly readAvailableModels?: () => readonly AvailableModelDescriptor[];
 	readonly ownershipCatalog?: ConversationOwnershipCatalogPort;
 	readonly externalConditionChanges?: {
 		subscribe(listener: (change: TeamExternalConditionChange) => void): () => void;
@@ -158,6 +165,23 @@ export class AgentTeamSessionService {
 			onRunningChanged: (sessionId, running) => this.publishRunningChanged(sessionId, running),
 			onFirstResponseBlockCompleted: (sessionId) => this.scheduleRemainingMemberWarmup(sessionId),
 		});
+		const listMemberModelPreferences =
+			options.listMemberModelPreferences ??
+			(options.readMemberModelPreference
+				? async (team: TeamDefinition) => {
+						const entries = await Promise.all(
+							team.members.map(async (member) => {
+								const preference = await options.readMemberModelPreference?.(team.id, member.id);
+								return preference?.agentProfileId === member.binding.agentProfileId
+									? ([member.id, preference] as const)
+									: null;
+							}),
+						);
+						return Object.fromEntries(
+							entries.filter((entry): entry is readonly [string, TeamMemberModelPreference] => entry !== null),
+						);
+					}
+				: undefined);
 		this.turnCoordinator = new TeamTurnCoordinator({
 			runtime: () => this.getRuntime(),
 			extensions: this.extensions,
@@ -167,6 +191,8 @@ export class AgentTeamSessionService {
 			readSession: (sessionId) => this.read(sessionId),
 			readDocument: () => this.readDocument(),
 			readMemberModelPreference: options.readMemberModelPreference,
+			listMemberModelPreferences,
+			readAvailableModels: options.readAvailableModels,
 			observations: (session) => this.observations(session),
 			publishSessionUpdated: (session) => this.publishSessionUpdated(session),
 		});
@@ -175,6 +201,8 @@ export class AgentTeamSessionService {
 			createTeamToolRegistrations: (teamSessionId) => this.createTeamToolRegistrations(teamSessionId),
 			sessionState: this.sessionState,
 			collaborationStore: this.collaborationStore,
+			listMemberModelPreferences,
+			readAvailableModels: options.readAvailableModels,
 		});
 		this.sharedContextService = new TeamSharedContextService({
 			runtime: () => this.getRuntime(),
@@ -1205,6 +1233,8 @@ export const agentTeamSessionService = new AgentTeamSessionService({
 	extensions: agentTeamExtensionHost,
 	readDocument: () => agentTeamStore.read(),
 	readMemberModelPreference: (teamId, memberId) => teamMemberModelPreferences.get(teamId, memberId),
+	listMemberModelPreferences: (team) => teamMemberModelPreferences.list(team),
+	readAvailableModels: () => getOrCreateSharedModelRuntime().getAvailable(),
 	ownershipCatalog: conversationOwnershipCatalog,
 	externalConditionChanges: agentTeamExternalConditionChanges,
 });

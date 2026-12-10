@@ -27,7 +27,12 @@ vi.mock("@vetta-org/theme-ui/chat", () => ({
 	AgentAvatarView: ({ name }: { name: string }) => <span data-testid="avatar">{name}</span>,
 }));
 vi.mock("@shared/components/ModelSelect/useModelOptions", () => ({
-	useModelOptions: () => ({ options: [{ key: "provider/fixed" }, { key: "provider/other" }] }),
+	useModelOptions: () => ({
+		options: [
+			{ key: "provider/fixed", provider: "provider", modelId: "fixed", displayName: "Fixed" },
+			{ key: "provider/other", provider: "provider", modelId: "other", displayName: "Other" },
+		],
+	}),
 }));
 vi.mock("./TeamMemberModelSelector", () => ({
 	TeamMemberModelSelector: ({ value, onChange, placeholder, ariaLabel }: { value: string | null; onChange: (value: string | null) => void; placeholder: string; ariaLabel: string }) => (
@@ -55,6 +60,24 @@ vi.mock("@vetta-org/ui", () => ({
 		<div {...props}>{children}</div>
 	),
 	SelectValue: () => <span />,
+	Switch: ({
+		checked,
+		onCheckedChange,
+		size: _size,
+		...props
+	}: {
+		checked?: boolean;
+		onCheckedChange?: (checked: boolean) => void;
+		size?: string;
+	} & Record<string, unknown>) => (
+		<button
+			type="button"
+			role="switch"
+			aria-checked={Boolean(checked)}
+			onClick={() => onCheckedChange?.(!checked)}
+			{...props}
+		/>
+	),
 	cn: (...values: readonly unknown[]) => values.filter(Boolean).join(" "),
 }));
 
@@ -90,12 +113,36 @@ const team: TeamDefinition = {
 	updatedAt: 1,
 };
 
-let savedModels: Record<string, { agentProfileId: string; modelKey: string }> = {};
-const setMemberModel = vi.fn(async (_teamId: string, memberId: string, selection: { modelKey: string } | null) => {
-	if (selection) savedModels[memberId] = { agentProfileId: memberId === "member-alpha" ? "alpha" : "beta", modelKey: selection.modelKey };
-	else delete savedModels[memberId];
-	return { ...savedModels };
-});
+let savedModels: Record<
+	string,
+	{
+		agentProfileId: string;
+		modelKey?: string;
+		reasoning?: string;
+		leaderControl?: { enabled: boolean; allowedModelKeys: readonly string[] };
+	}
+> = {};
+const setMemberModel = vi.fn(
+	async (
+		_teamId: string,
+		memberId: string,
+		selection: {
+			modelKey?: string;
+			reasoning?: string;
+			leaderControl?: { enabled: boolean; allowedModelKeys: readonly string[] };
+		} | null,
+	) => {
+		if (selection) {
+			savedModels[memberId] = {
+				agentProfileId: memberId === "member-alpha" ? "alpha" : "beta",
+				...selection,
+			};
+		} else {
+			delete savedModels[memberId];
+		}
+		return { ...savedModels };
+	},
+);
 beforeEach(() => {
 	savedModels = {};
 	setMemberModel.mockClear();
@@ -342,5 +389,56 @@ describe("TeamSettingsSheet", () => {
 
 		await user.click(screen.getByRole("button", { name: "alpha" }));
 		expect(onOpenMember).toHaveBeenCalledWith("alpha");
+	});
+
+	it("lets non-leader members toggle leader control, check multiple models without losing rapid clicks, and keep pool when changing fallback", async () => {
+		savedModels["member-beta"] = { agentProfileId: "beta", modelKey: "provider/fixed" };
+		renderSheet();
+		const user = userEvent.setup();
+
+		// Only the non-leader member (beta) renders the leader-control switch; leader (alpha) never renders it.
+		const switches = await screen.findAllByRole("switch", { name: "settings.leaderControlLabel" });
+		expect(switches).toHaveLength(1);
+
+		await user.click(switches[0]!);
+		// Turning on auto-seeds the member's fixed fallback model when pool was empty.
+		await waitFor(() =>
+			expect(savedModels["member-beta"]).toEqual({
+				agentProfileId: "beta",
+				modelKey: "provider/fixed",
+				leaderControl: { enabled: true, allowedModelKeys: ["provider/fixed"] },
+			}),
+		);
+
+		// Expand model list and check a second model.
+		await user.click(screen.getByRole("button", { name: "settings.leaderControlExpand" }));
+		const otherCheckbox = screen.getByRole("checkbox", { name: /Other/ });
+		expect(otherCheckbox.getAttribute("aria-checked")).toBe("false");
+		await user.click(otherCheckbox);
+		await waitFor(() =>
+			expect(savedModels["member-beta"]?.leaderControl).toEqual({
+				enabled: true,
+				allowedModelKeys: ["provider/fixed", "provider/other"],
+			}),
+		);
+
+		// Clearing fallback model to inherit preserves leaderControl and its allowed list.
+		const selectors = screen.getAllByLabelText("settings.memberModel");
+		await user.selectOptions(selectors[1] as HTMLSelectElement, "");
+		await waitFor(() =>
+			expect(savedModels["member-beta"]).toEqual({
+				agentProfileId: "beta",
+				leaderControl: { enabled: true, allowedModelKeys: ["provider/fixed", "provider/other"] },
+			}),
+		);
+
+		// Turning switch OFF preserves allowedModelKeys for re-enabling later.
+		await user.click(screen.getByRole("switch", { name: "settings.leaderControlLabel" }));
+		await waitFor(() =>
+			expect(savedModels["member-beta"]?.leaderControl).toEqual({
+				enabled: false,
+				allowedModelKeys: ["provider/fixed", "provider/other"],
+			}),
+		);
 	});
 });

@@ -1,4 +1,4 @@
-import type { TeamMemberTurnAttemptMode } from "@vetta/agent-team";
+import type { TeamMemberTurnAttemptMode, TeamWorkItemModelOverride } from "@vetta/agent-team";
 import type { PromptAttachmentRef } from "@vetta/runtime-core";
 import type { SessionContextRecord } from "@vetta/runtime-core/kernel";
 
@@ -11,6 +11,8 @@ export interface TeamMemberTurnRequest {
 	readonly createdByParticipantId: string;
 	readonly signal?: AbortSignal;
 	readonly attachments?: readonly PromptAttachmentRef[];
+	/** 主控在委派/重试/提问时显式指定的任务级模型覆盖，优先级高于成员固定偏好与会话默认。 */
+	readonly taskModelOverride?: TeamWorkItemModelOverride;
 	readonly modelKey?: string;
 	readonly reasoning?: string;
 	readonly streamingBehavior?: "steer" | "followUp";

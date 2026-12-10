@@ -458,6 +458,10 @@ export function TeamComposerConnector({
 				removeTooltip: (path) => t("inputBar.capsule.removeTooltip", { path }),
 				activeGroup: (count) => t("inputBar.capsule.activeGroup", { count }),
 			},
+			drawer: {
+				expand: t("inputBar.drawer.expand"),
+				collapse: t("inputBar.drawer.collapse"),
+			},
 			permission: {
 				deny: t("inputBar.permission.deny"),
 				allow: t("inputBar.permission.allow"),

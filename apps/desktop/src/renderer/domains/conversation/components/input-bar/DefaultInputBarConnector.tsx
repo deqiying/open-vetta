@@ -68,7 +68,7 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 		goalMode,
 		disabled: !session.hasSession,
 	});
-	const contextUsageModel = useDefaultContextRingModel(true);
+	const contextUsageModel = useDefaultContextRingModel(true, Boolean(session.activeSession));
 	const canSend = composingGoal
 		? session.hasSession && !session.isStreaming && !session.isBlank && !goalMode.busy
 		: session.hasSession &&
@@ -90,6 +90,7 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 		canSend: canSend,
 		firstSuggestion: firstSuggestion,
 		focusInputRequest: session.focusInputRequest,
+		hasQueueItems: queue.items.length > 0,
 		hasSession: session.hasSession,
 		isEmpty: session.isBlank && captures.length === 0,
 		isStreaming: session.isStreaming,
@@ -165,6 +166,7 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 	}, [defaultPlaceholders, firstSuggestion, session.hasSession, session.isStreaming, t]);
 	const labels = useMemo<InputBarModel["labels"]>(() => ({
 		capsule: { removeDefault: t("inputBar.capsule.removeDefault"), removeImage: t("inputBar.capsule.removeImage"), removeTooltip: (path) => t("inputBar.capsule.removeTooltip", { path }), activeGroup: (count) => t("inputBar.capsule.activeGroup", { count }) },
+		drawer: { expand: t("inputBar.drawer.expand"), collapse: t("inputBar.drawer.collapse") },
 		permission: { deny: t("inputBar.permission.deny"), allow: t("inputBar.permission.allow"), allowSession: t("inputBar.permission.allowSession") },
 		toolbar: { skills: t("inputBar.toolbar.skills"), addImage: t("inputBar.toolbar.addImage"), attachFile: t("inputBar.toolbar.attachFile"), queue: t("inputBar.drawer.queueLabel") },
 	}), [t]);

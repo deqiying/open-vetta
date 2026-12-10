@@ -124,7 +124,19 @@
     "memberModelInherit": "跟随会话默认",
     "memberModelInheritHint": "会话切换模型时，此成员的下一次任务也会跟随。",
     "memberModelFixedHint": "固定用于此成员的后续任务，切换会话模型不会改变它；推理档位可在模型菜单中设置。",
+    "memberModelFallbackHint": "未由主控指定模型时使用此模型作为回退（例如直接 @ 该成员）。",
     "memberModelUnavailable": "{{model}} 已不在当前模型列表中。请重新选择，或改为跟随会话模型；系统不会自动替换。",
+    "leaderControlLabel": "可由主控控制",
+    "leaderControlHint": "开启后，主控可在下方勾选的模型范围内按任务内容选择合适的模型与思考强度。",
+    "leaderControlCount": "主控可选模型（已选 {{count}} 个）",
+    "leaderControlEmpty": "尚未勾选模型。请至少勾选 1 个模型，否则主控无法动态切换，将使用默认回退模型。",
+    "leaderControlSearchPlaceholder": "搜索可选模型…",
+    "leaderControlNoResults": "没有匹配的模型",
+    "leaderControlExpand": "展开模型列表",
+    "leaderControlCollapse": "收起模型列表",
+    "leaderControlRemoveModel": "移除 {{model}}",
+    "leaderControlUnavailable": "以下已勾选模型已不在当前模型列表中：{{models}}",
+    "leaderControlSupportsReasoning": "可调思考强度",
     "leader": "负责人",
     "makeLeader": "将 {{name}} 设为负责人",
     "addMember": "添加成员",
@@ -233,6 +245,12 @@
     "members": "成员",
     "defaultHint": "切换仅影响跟随默认的 {{count}} 位成员。",
     "unavailable": "{{model}} 当前不可用，请重新选择；系统不会自动替换。",
-    "memberScopeHint": "此成员的设置适用于团队所有会话，选择后立即保存。"
+    "memberScopeHint": "此成员的设置适用于团队所有会话，选择后立即保存。",
+    "leaderControlledSummary": "主控可选 · {{count}} 个模型",
+    "leaderControlledEmptySummary": "主控可选 · 未选模型",
+    "leaderControlledWithFallback": "{{fallback}} · 主控可选({{count}})",
+    "leaderControlTabPool": "主控可选 ({{count}})",
+    "leaderControlTabFallback": "默认回退",
+    "leaderControlUnavailableWarning": "勾选列表中有 {{count}} 个模型当前不可用，请清理或重新勾选。"
   }
 }

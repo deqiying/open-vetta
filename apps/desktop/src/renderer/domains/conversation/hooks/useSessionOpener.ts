@@ -20,13 +20,17 @@ import {
 	chatMessagesAtom,
 	claimExistingSessionInputDraft,
 	claimNewSessionInputDraft,
+	contextCompactionEligibilityAtom,
+	contextUsageAtom,
 	conversationBucketCwd,
 	conversationFeedAtom,
 	currentScenarioAtom,
 	defaultConversationCwdAtom,
 	inlineFilePreviewAtom,
 	isCompactingAtom,
+	isReloadingMcpAtom,
 	lastActiveSessionAtom,
+	lastTurnUsageAtom,
 	newSessionInputDraftKey,
 	type OpenSessionOptions,
 	openSettingsModal,
@@ -73,6 +77,8 @@ export interface SessionOpenerController {
 		executionMode?: SessionExecutionMode,
 		options?: OpenSessionOptions,
 	) => Promise<void>;
+	/** 主动解绑当前会话：作废在途打开、拆除订阅与事件闸门并重置会话级瞬态状态。 */
+	detachSession: () => void;
 	openSessionRef: MutableRefObject<SessionOpenerController["openSession"] | undefined>;
 	bumpSuggestionToken: (runtimeId: string) => void;
 }
@@ -126,6 +132,10 @@ export function useSessionOpener(): SessionOpenerController {
 	const setActiveToolNames = useSetAtom(activeToolNamesAtom);
 	const setCurrentScenario = useSetAtom(currentScenarioAtom);
 	const applySessionHydrationState = useSetAtom(applySessionHydrationStateAtom);
+	const setContextUsage = useSetAtom(contextUsageAtom);
+	const setCompactionEligibility = useSetAtom(contextCompactionEligibilityAtom);
+	const setLastTurnUsage = useSetAtom(lastTurnUsageAtom);
+	const setIsReloadingMcp = useSetAtom(isReloadingMcpAtom);
 	const setIsCompacting = useSetAtom(isCompactingAtom);
 	const setRetryProgress = useSetAtom(retryProgressAtom);
 	const setInlineFilePreview = useSetAtom(inlineFilePreviewAtom);
@@ -154,6 +164,67 @@ export function useSessionOpener(): SessionOpenerController {
 		  ) => Promise<void>)
 		| undefined
 	>(undefined);
+
+	const teardownSessionState = useCallback(
+		(options?: { readonly preserveMessages?: boolean }) => {
+			// 切换/离开 session 前清掉内嵌文件预览（指向旧 cwd 的某个具体文件），但
+			// **保留**活动面板的展开状态：用户在上一个 session 打开过 ActivityPanel
+			// 后，切到新 session 仍维持打开，避免每次切换都要重新点开。
+			// ActivityPanel 内部以 cwd 为 key remount，新 session 的数据会重拉。
+			setInlineFilePreview(null);
+			// Teardown previous session
+			currentUnsubscribe?.();
+			setCurrentUnsubscribe(null);
+			// Cancel any in-flight flush timer and drop pending deltas — otherwise the
+			// prior session's accumulated delta text gets flushed into the new session's atom.
+			resetEventBuffers();
+			// 切会话时清掉本地 streaming 信号；若新会话仍在跑，下面 state.isStreaming
+			// 分支 + runningSessionPathsAtom 派生兜底会把 TypingIndicator 重新拉回来。
+			setActiveSessionStreaming(false);
+			setIsCompacting(false);
+			setRetryProgress(null);
+			// 同步清掉上一会话的上下文用量、压缩资格、回合统计与 MCP 重载状态，
+			// 避免切换等待 getState 或离开会话时继续展示旧会话进度。
+			setContextUsage(null);
+			setCompactionEligibility({ status: "unknown" });
+			setLastTurnUsage(null);
+			setIsReloadingMcp(false);
+			// Clear messages immediately so the user sees the switch take effect
+			// instead of staring at the old session while history loads. Sends the
+			// previous Runtime has not confirmed come back when it is shown again.
+			if (!options?.preserveMessages) resetConversationFeed();
+			getDefaultStore().set(pendingMessageEditAtom, null);
+			// 切会话先把激活工具集置未知（null）→ badge 回退显示，等 getState 回填真实集合。
+			setActiveToolNames(null);
+			// 场景同样置未知（null）→ 插件插槽 fail-closed 暂不显示，等 getState 回填后按场景显隐。
+			setCurrentScenario(null);
+		},
+		[
+			resetEventBuffers,
+			setActiveSessionStreaming,
+			setActiveToolNames,
+			setCompactionEligibility,
+			setContextUsage,
+			setCurrentScenario,
+			setInlineFilePreview,
+			setIsCompacting,
+			setIsReloadingMcp,
+			setLastTurnUsage,
+			setRetryProgress,
+		],
+	);
+
+	const detachSession = useCallback(() => {
+		// 递增调用令牌以作废仍在飞的 openSession（如 getState 尚未返回），
+		// 并立即断开流归属与活跃引用，阻止旧会话后台事件继续回写全局 atom。
+		bumpOpenSessionToken();
+		setChatStreamOwner(null);
+		activeSessionRef.current = null;
+		setActiveSession(null);
+		setPendingSessionCreation(null);
+		setPendingSessionOpen(null);
+		teardownSessionState();
+	}, [setActiveSession, setPendingSessionCreation, setPendingSessionOpen, teardownSessionState]);
 
 	const openSession = useCallback(
 		async (cwd: string, sessionPath?: string, executionMode?: SessionExecutionMode, options?: OpenSessionOptions) => {
@@ -230,31 +301,7 @@ export function useSessionOpener(): SessionOpenerController {
 				void navigate({ to: "/" });
 				markSessionSwitch("navigation-dispatched");
 			}
-			// 切换 session 前清掉内嵌文件预览（指向旧 cwd 的某个具体文件），但
-			// **保留**活动面板的展开状态：用户在上一个 session 打开过 ActivityPanel
-			// 后，切到新 session 仍维持打开，避免每次切换都要重新点开。
-			// ActivityPanel 内部以 cwd 为 key remount，新 session 的数据会重拉。
-			setInlineFilePreview(null);
-			// Teardown previous session
-			currentUnsubscribe?.();
-			setCurrentUnsubscribe(null);
-			// Cancel any in-flight flush timer and drop pending deltas — otherwise the
-			// prior session's accumulated delta text gets flushed into the new session's atom.
-			resetEventBuffers();
-			// 切会话时清掉本地 streaming 信号；若新会话仍在跑，下面 state.isStreaming
-			// 分支 + runningSessionPathsAtom 派生兜底会把 TypingIndicator 重新拉回来。
-			setActiveSessionStreaming(false);
-			setIsCompacting(false);
-			setRetryProgress(null);
-			// Clear messages immediately so the user sees the switch take effect
-			// instead of staring at the old session while history loads. Sends the
-			// previous Runtime has not confirmed come back when it is shown again.
-			if (!options?.preserveMessagesBeforeCreate) resetConversationFeed();
-			getDefaultStore().set(pendingMessageEditAtom, null);
-			// 切会话先把激活工具集置未知（null）→ badge 回退显示，等 getState 回填真实集合。
-			setActiveToolNames(null);
-			// 场景同样置未知（null）→ 插件插槽 fail-closed 暂不显示，等 getState 回填后按场景显隐。
-			setCurrentScenario(null);
+			teardownSessionState({ preserveMessages: options?.preserveMessagesBeforeCreate });
 			if (stageExistingSessionOpen) {
 				setActiveSession(null);
 				activeSessionRef.current = null;
@@ -718,18 +765,13 @@ export function useSessionOpener(): SessionOpenerController {
 			setPendingSessionCreation,
 			setPendingSessionOpen,
 			setActiveSessionStreaming,
-			setIsCompacting,
-			setRetryProgress,
 			navigate,
 			loadSessions,
 			ensureLocalSession,
 			setLastActiveSession,
-			setActiveToolNames,
-			setCurrentScenario,
 			applySessionHydrationState,
 			createSessionEventHandler,
-			setInlineFilePreview,
-			resetEventBuffers,
+			teardownSessionState,
 			holdFeedWrites,
 			releaseFeedWrites,
 		],
@@ -737,5 +779,5 @@ export function useSessionOpener(): SessionOpenerController {
 
 	openSessionRef.current = openSession;
 
-	return { openSession, openSessionRef, bumpSuggestionToken };
+	return { openSession, detachSession, openSessionRef, bumpSuggestionToken };
 }

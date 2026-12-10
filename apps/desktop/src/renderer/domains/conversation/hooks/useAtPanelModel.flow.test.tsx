@@ -112,4 +112,66 @@ describe("useAtPanelModel directory citation", () => {
 		expect(fs.listFilesRecursive).toHaveBeenCalledWith(cwd, { includeDirectories: true });
 		expect(fs.readDir).not.toHaveBeenCalledWith(`${cwd}/src`);
 	});
+
+	it("搜索文件异步加载中及无匹配时不会误触发用户关闭回调，退格后仍能恢复结果", async () => {
+		let resolveFiles!: (files: Array<{ name: string; path: string; relPath: string; isDirectory?: boolean }>) => void;
+		const listFilesRecursive = vi.fn(
+			() =>
+				new Promise<Array<{ name: string; path: string; relPath: string; isDirectory?: boolean }>>((resolve) => {
+					resolveFiles = resolve;
+				}),
+		);
+		Object.defineProperty(window, "vetta", {
+			configurable: true,
+			value: {
+				fs: {
+					readDir: fs.readDir,
+					listFilesRecursive,
+				},
+			},
+		});
+
+		const onSelect = vi.fn();
+		let closeCount = 0;
+		const { result, rerender } = renderHook(
+			(props: { filter: string }) =>
+				useAtPanelModel({
+					open: true,
+					onClose: () => {
+						closeCount += 1;
+					},
+					onSelect,
+					filter: props.filter,
+					cwd,
+				}),
+			{ initialProps: { filter: "@src" } },
+		);
+
+		// 异步加载尚未返回时，不误调用 onClose 抑制整个 `@` 会话。
+		expect(closeCount).toBe(0);
+
+		await act(async () => {
+			resolveFiles([{ name: "src", path: `${cwd}/src`, relPath: "src", isDirectory: true }]);
+		});
+
+		await waitFor(() => {
+			expect(result.current.hidden).toBe(false);
+			expect(result.current.viewProps.entries.some((entry) => entry.relPath === "src")).toBe(true);
+		});
+		expect(closeCount).toBe(0);
+
+		// 多打一个不匹配的字符：面板隐藏且不调 onClose。
+		rerender({ filter: "@srcx" });
+		await waitFor(() => {
+			expect(result.current.hidden).toBe(true);
+		});
+		expect(closeCount).toBe(0);
+
+		// 退格回到 @src：重新展示匹配项。
+		rerender({ filter: "@src" });
+		await waitFor(() => {
+			expect(result.current.hidden).toBe(false);
+			expect(result.current.viewProps.entries.some((entry) => entry.relPath === "src")).toBe(true);
+		});
+	});
 });

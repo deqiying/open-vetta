@@ -164,12 +164,17 @@ export function createSystemApi(
 		},
 		skills: {
 			list: (cwd) => ipc.invoke("vetta:skills:list", cwd),
+			listManageable: (cwd) => ipc.invoke("vetta:skills:list-manageable", cwd),
+			setGlobalEnabled: (skillKey, enabled) => ipc.invoke("vetta:skills:set-global-enabled", skillKey, enabled),
+			setProjectOverride: (cwd, skillKey, enabled) =>
+				ipc.invoke("vetta:skills:set-project-override", cwd, skillKey, enabled),
+			clearProjectOverride: (cwd, skillKey) => ipc.invoke("vetta:skills:clear-project-override", cwd, skillKey),
 			installFromMarketSlug: (type, slug) => ipc.invoke("vetta:skills:install-from-market-slug", type, slug),
 			importCustom: (archiveBuffer) => ipc.invoke("vetta:skills:import-custom", archiveBuffer),
 			uninstall: (name, type) => ipc.invoke("vetta:skills:uninstall", name, type),
 			toggle: (name) => ipc.invoke("vetta:skills:toggle", name),
 			getMarketManifest: () => ipc.invoke("vetta:skills:get-market-manifest"),
-			getSkillMdPath: (name, type) => ipc.invoke("vetta:skills:get-skill-md-path", name, type),
+			getSkillMdPath: (name, type, cwd) => ipc.invoke("vetta:skills:get-skill-md-path", name, type, cwd),
 		},
 		config: {
 			get: () => ipc.invoke("vetta:config:get"),
@@ -218,6 +223,8 @@ export function createSystemApi(
 			listReferenceable: (cwd) => ipc.invoke("vetta:mcp:list-referenceable", cwd),
 			get: () => ipc.invoke("vetta:mcp:get"),
 			set: (config) => ipc.invoke("vetta:mcp:set", config),
+			getProject: (cwd) => ipc.invoke("vetta:mcp:get-project", cwd),
+			setProject: (cwd, config) => ipc.invoke("vetta:mcp:set-project", cwd, config),
 			login: (serverName, options) => ipc.invoke("vetta:mcp:login", serverName, options),
 			logout: (serverName) => ipc.invoke("vetta:mcp:logout", serverName),
 			hasAuth: (serverName) => ipc.invoke("vetta:mcp:has-auth", serverName),

@@ -108,39 +108,60 @@ describe("prependPlainText", () => {
 });
 
 describe("trigger replacement", () => {
-	it.each(["已有描述/skill", "已有描述@research"])(
-		"removes only the trailing trigger after existing text: %s",
-		async (text) => {
-			const editor = createEditor({
-				namespace: "trigger-replacement-test",
-				onError: (error) => {
-					throw error;
-				},
-			});
-			editor.update(
-				() => {
-					const paragraph = $createParagraphNode();
-					paragraph.append($createTextNode(text));
-					$getRoot().append(paragraph);
-					paragraph.selectEnd();
-				},
-				{ discrete: true },
-			);
-			setInputEditor(editor);
+	it.each([
+		["已有描述 /skill", "已有描述 "],
+		["已有描述@research", "已有描述"],
+	])("removes only the trailing trigger after existing text: %s", async (text, expected) => {
+		const editor = createEditor({
+			namespace: "trigger-replacement-test",
+			onError: (error) => {
+				throw error;
+			},
+		});
+		editor.update(
+			() => {
+				const paragraph = $createParagraphNode();
+				paragraph.append($createTextNode(text));
+				$getRoot().append(paragraph);
+				paragraph.selectEnd();
+			},
+			{ discrete: true },
+		);
+		setInputEditor(editor);
 
-			const committed = new Promise<void>((resolve) => {
-				const unregister = editor.registerUpdateListener(() => {
-					unregister();
-					resolve();
-				});
+		const committed = new Promise<void>((resolve) => {
+			const unregister = editor.registerUpdateListener(() => {
+				unregister();
+				resolve();
 			});
-			editor.update(() => $removeTriggerBeforeCaret());
-			await committed;
+		});
+		editor.update(() => $removeTriggerBeforeCaret());
+		await committed;
 
-			expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe("已有描述");
-			setInputEditor(null);
-		},
-	);
+		expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(expected);
+		setInputEditor(null);
+	});
+
+	it("does not remove inline slash text that is not a slash trigger", () => {
+		const editor = createEditor({
+			namespace: "trigger-replacement-inline-test",
+			onError: (error) => {
+				throw error;
+			},
+		});
+		editor.update(
+			() => {
+				const paragraph = $createParagraphNode();
+				paragraph.append($createTextNode("鱼篓/背包"));
+				$getRoot().append(paragraph);
+				paragraph.selectEnd();
+			},
+			{ discrete: true },
+		);
+		editor.update(() => $removeTriggerBeforeCaret(), { discrete: true });
+
+		expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe("鱼篓/背包");
+	});
 });
 
 describe("insertConnectorToken", () => {

@@ -9,6 +9,7 @@ interface InputBarDrawerProps {
 	activeTabId: string | null;
 	items: InputBarDrawerItem[];
 	onActiveTabChange: (tabId: string | null) => void;
+	drawerLabels?: InputBarLabels["drawer"];
 	permissionLabels: InputBarLabels["permission"];
 }
 
@@ -16,6 +17,7 @@ export const InputBarDrawer = memo(function InputBarDrawer({
 	activeTabId,
 	items,
 	onActiveTabChange,
+	drawerLabels,
 	permissionLabels,
 }: InputBarDrawerProps): JSX.Element {
 	const ThemedDrawerCard = useThemeComponent("chat.inputDrawer", DrawerCard);
@@ -44,5 +46,12 @@ export const InputBarDrawer = memo(function InputBarDrawer({
 		[items, permissionLabels],
 	);
 
-	return <ThemedDrawerCard tabs={tabs} activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} />;
+	return (
+		<ThemedDrawerCard
+			tabs={tabs}
+			activeTabId={activeTabId}
+			onActiveTabChange={onActiveTabChange}
+			labels={drawerLabels}
+		/>
+	);
 });

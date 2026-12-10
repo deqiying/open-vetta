@@ -179,6 +179,10 @@ export function useSessionEventController({ activeSessionRef }: SessionEventCont
 					return;
 				case "error":
 					setRetryProgress(null);
+					if (event.turnId && activeTurnIdRef.current === event.turnId) {
+						activeTurnIdRef.current = null;
+						setActiveSessionStreaming(false);
+					}
 					return;
 				default:
 					return;

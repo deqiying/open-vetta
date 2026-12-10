@@ -53,6 +53,134 @@ describe("自动重试尝试抛错后的回合终结", () => {
 		await host.prompt("session-1", { text: "还有什么别的地块吗" });
 
 		expect(reasons.at(-1)).toEqual({ running: false, reason: "error" });
+		expect(host.getRunningSessionPaths()).toEqual([]);
+		await host.close();
+	});
+
+	it("不经 turnControl 启动的回合失败时也要放行 error/agent_end 并把 running 落回 false", async () => {
+		const emitted: Array<(event: SessionEvent) => void> = [];
+		const observed: SessionEvent[] = [];
+		const reasons: Array<{ running: boolean; reason: RunningChangedReason | undefined }> = [];
+
+		const session = {
+			prompt: async () => ({ status: "completed", sessionId: "session-1", turnId: "turn-0", messages: [] }),
+			retry: async () => ({ status: "completed", sessionId: "session-1", turnId: "turn-0", messages: [] }),
+			continue: async () => undefined,
+			abort: async () => undefined,
+		} as unknown as RuntimeSession;
+
+		const host = new RuntimeHost({
+			sessionBackend: {
+				createAssembly: async () =>
+					withRuntimeHostSessionRetry(session, baseAssembly(emitted), {
+						policy: new ConfigurableRuntimeTurnRetryPolicy({
+							readSettings: () => ({ enabled: true, maxRetries: 3, baseDelayMs: 0 }),
+						}),
+						readFailure: (result) =>
+							typeof result === "object" && result !== null && "error" in result ? failure() : undefined,
+					}),
+			},
+		});
+		host.onRunningChanged((_path, running, _sessionId, reason) => reasons.push({ running, reason }));
+		await host.createSession({});
+		host.subscribe("session-1", (event) => observed.push(event));
+
+		// 模拟 sendQueuedNow / resumeQueue / requestContinuation 这类不经过 turnControl.prompt 的回合：
+		// 启动 -> 服务 502 中断 -> turn.failed + agent_end。
+		emit(emitted, lifecycle("agent_start"));
+		expect(host.getRunningSessionPaths()).toEqual(["/tmp/session-1.jsonl"]);
+
+		emit(emitted, errorEvent());
+		emit(emitted, {
+			...base(),
+			type: "conversation.turn.failed",
+			turnId: "turn-queued",
+			error: failure(),
+		} as SessionEvent);
+		emit(emitted, lifecycle("agent_end"));
+
+		expect(host.getRunningSessionPaths()).toEqual([]);
+		expect(reasons.at(-1)).toEqual({ running: false, reason: "error" });
+		expect(observed.some((event) => event.channel !== "assistant" && event.type === "error")).toBe(true);
+		expect(observed.some((event) => event.type === "session.lifecycle" && event.phase === "agent_end")).toBe(true);
+		await host.close();
+	});
+
+	it("不经 turnControl 启动的回合在排队 prompt 返回 queued 窗口内失败时仍会把 running 落回 false", async () => {
+		const emitted: Array<(event: SessionEvent) => void> = [];
+		const reasons: Array<{ running: boolean; reason: RunningChangedReason | undefined }> = [];
+
+		const session = {
+			prompt: async () => {
+				// 并发窗口：就在排队回执返回前，正在跑的非托管回合失败收尾。
+				emit(emitted, errorEvent());
+				emit(emitted, lifecycle("agent_end"));
+				return { status: "queued", pendingCount: 1, id: "q-1" };
+			},
+			retry: async () => ({ status: "completed", sessionId: "session-1", turnId: "turn-0", messages: [] }),
+			continue: async () => undefined,
+			abort: async () => undefined,
+		} as unknown as RuntimeSession;
+
+		const host = new RuntimeHost({
+			sessionBackend: {
+				createAssembly: async () =>
+					withRuntimeHostSessionRetry(session, baseAssembly(emitted), {
+						policy: new ConfigurableRuntimeTurnRetryPolicy({
+							readSettings: () => ({ enabled: true, maxRetries: 3, baseDelayMs: 0 }),
+						}),
+						readFailure: (result) =>
+							typeof result === "object" && result !== null && "error" in result ? failure() : undefined,
+					}),
+			},
+		});
+		host.onRunningChanged((_path, running, _sessionId, reason) => reasons.push({ running, reason }));
+		await host.createSession({});
+
+		emit(emitted, lifecycle("agent_start"));
+		const receipt = await host.prompt("session-1", { text: "顺便改一下", streamingBehavior: "followUp" });
+
+		expect(receipt).toMatchObject({ status: "queued" });
+		expect(host.getRunningSessionPaths()).toEqual([]);
+		expect(reasons.at(-1)).toEqual({ running: false, reason: "error" });
+		await host.close();
+	});
+
+	it("托管回合在扣住 agent_end 后以非失败结果返回时不会吞掉 agent_end", async () => {
+		const emitted: Array<(event: SessionEvent) => void> = [];
+		const reasons: Array<{ running: boolean; reason: RunningChangedReason | undefined }> = [];
+
+		const session = {
+			prompt: async () => {
+				emit(emitted, lifecycle("agent_start"));
+				emit(emitted, errorEvent());
+				emit(emitted, lifecycle("agent_end"));
+				return { status: "cancelled", sessionId: "session-1", turnId: "turn-1", messages: [] };
+			},
+			retry: async () => ({ status: "completed", sessionId: "session-1", turnId: "turn-1", messages: [] }),
+			continue: async () => undefined,
+			abort: async () => undefined,
+		} as unknown as RuntimeSession;
+
+		const host = new RuntimeHost({
+			sessionBackend: {
+				createAssembly: async () =>
+					withRuntimeHostSessionRetry(session, baseAssembly(emitted), {
+						policy: new ConfigurableRuntimeTurnRetryPolicy({
+							readSettings: () => ({ enabled: true, maxRetries: 3, baseDelayMs: 0 }),
+						}),
+						readFailure: (result) =>
+							typeof result === "object" && result !== null && "error" in result ? failure() : undefined,
+					}),
+			},
+		});
+		host.onRunningChanged((_path, running, _sessionId, reason) => reasons.push({ running, reason }));
+		await host.createSession({});
+
+		await host.prompt("session-1", { text: "继续" });
+
+		expect(host.getRunningSessionPaths()).toEqual([]);
+		expect(reasons.at(-1)).toEqual({ running: false, reason: "agent_end" });
 		await host.close();
 	});
 });

@@ -16,7 +16,7 @@ function deferred<T>() {
 }
 const pinned: Preferences = { member: { agentProfileId: "agent", modelKey: "p/fixed" } };
 const list = vi.fn<() => Promise<Preferences>>();
-const save = vi.fn<() => Promise<Preferences>>();
+const save = vi.fn<(_teamId?: unknown, _memberId?: unknown, _selection?: unknown) => Promise<Preferences>>();
 let changed: Set<(teamId: string) => void>;
 
 beforeEach(() => {
@@ -104,4 +104,56 @@ it("keeps a late response from a previous team out of the new team's settings", 
 		await old.promise;
 	});
 	expect(result.current.state?.models).toEqual({});
+});
+
+it("coalesces rapid concurrent saves for the same member without dropping later checkbox toggles", async () => {
+	const first = deferred<Preferences>();
+	const second = deferred<Preferences>();
+	const sentSelections: Array<unknown> = [];
+	const firstResult: Preferences = {
+		member: { agentProfileId: "agent", leaderControl: { enabled: true, allowedModelKeys: ["p/a"] } },
+	};
+	const finalResult: Preferences = {
+		member: { agentProfileId: "agent", leaderControl: { enabled: true, allowedModelKeys: ["p/a", "p/b", "p/c"] } },
+	};
+	save
+		.mockImplementationOnce((_teamId: unknown, _memberId: unknown, selection: unknown) => {
+			sentSelections.push(selection);
+			return first.promise;
+		})
+		.mockImplementationOnce((_teamId: unknown, _memberId: unknown, selection: unknown) => {
+			sentSelections.push(selection);
+			return second.promise;
+		});
+
+	const { result } = renderHook(() => useTeamMemberModels("team"), { wrapper: wrapper() });
+	await waitFor(() => expect(result.current.state?.models).toEqual({}));
+
+	let inFlight!: Promise<void>;
+	act(() => {
+		inFlight = result.current.select("member", { leaderControl: { enabled: true, allowedModelKeys: ["p/a"] } });
+		void result.current.select("member", { leaderControl: { enabled: true, allowedModelKeys: ["p/a", "p/b"] } });
+		void result.current.select("member", {
+			leaderControl: { enabled: true, allowedModelKeys: ["p/a", "p/b", "p/c"] },
+		});
+	});
+	// Optimistic UI immediately reflects the latest toggle; intermediate selections are coalesced while first save is in flight.
+	expect(result.current.state?.models?.member?.leaderControl?.allowedModelKeys).toEqual(["p/a", "p/b", "p/c"]);
+	expect(sentSelections).toEqual([{ leaderControl: { enabled: true, allowedModelKeys: ["p/a"] } }]);
+
+	await act(async () => {
+		first.resolve(firstResult);
+		await Promise.resolve();
+	});
+	expect(sentSelections).toEqual([
+		{ leaderControl: { enabled: true, allowedModelKeys: ["p/a"] } },
+		{ leaderControl: { enabled: true, allowedModelKeys: ["p/a", "p/b", "p/c"] } },
+	]);
+
+	await act(async () => {
+		second.resolve(finalResult);
+		await inFlight;
+	});
+	expect(result.current.state?.models).toEqual(finalResult);
+	expect(result.current.state?.saving).toBe(false);
 });

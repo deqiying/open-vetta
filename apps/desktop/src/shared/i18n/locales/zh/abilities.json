@@ -574,5 +574,103 @@
 			"submitEdit": "保存"
 		},
 		"error": "操作失败：{{error}}"
+	},
+	"manage": {
+		"entryButton": "能力管理",
+		"title": "能力管理",
+		"backToHome": "能力首页",
+		"tabs": {
+			"skills": "技能管理",
+			"plugins": "已安装插件",
+			"mcp": "MCP 管理"
+		},
+		"actions": {
+			"exploreMarket": "前往能力首页"
+		},
+		"projectSelector": {
+			"ariaLabel": "选择作用范围或项目",
+			"global": "全局默认"
+		},
+		"skills": {
+			"scopeAll": "全部",
+			"scopeGlobal": "全局",
+			"scopeProject": "项目",
+			"searchPlaceholder": "搜索技能",
+			"projectSelectorAria": "选择技能生效范围",
+			"importArchive": "导入技能包",
+			"globalHint": "当前正在编辑全局默认开关。全局关闭后，仍可在指定项目中单独开启。",
+			"projectHint": "当前正在编辑此项目的技能开关，仅影响本项目会话，不修改项目仓库文件。",
+			"emptyTitle": "暂无可管理的技能",
+			"emptyHint": "前往能力首页添加，或将技能放入 ~/.agents/skills 目录",
+			"group": {
+				"project": "项目级技能",
+				"builtin": "内置技能",
+				"managed": "已安装技能",
+				"agents-user": "全局通用技能",
+				"user": "用户技能"
+			},
+			"sourceBadge": {
+				"builtin": "内置",
+				"managed": "已安装",
+				"agents-user": "全局通用",
+				"user": "用户",
+				"project": "项目",
+				"agents-project": "项目通用",
+				"plugin": "插件"
+			},
+			"overrideEnabled": "本项目已开启",
+			"overrideDisabled": "本项目已禁用",
+			"projectOverrideCount": "{{count}} 个项目单独配置",
+			"resetToGlobal": "恢复默认",
+			"toggleAria": "切换技能 {{name}}",
+			"pluginBundledNotice": "另有 {{count}} 项插件附带技能，随所属插件整体启停。",
+			"goToPlugins": "前往插件管理"
+		},
+		"plugins": {
+			"filterAll": "全部",
+			"filterUser": "已安装",
+			"filterBuiltin": "内置",
+			"searchPlaceholder": "搜索已安装插件",
+			"importPackage": "导入插件包",
+			"emptyTitle": "暂无已安装的插件",
+			"emptyHint": "前往能力首页发现并安装插件，或从本地导入插件包",
+			"required": "必需",
+			"toggleAria": "切换插件 {{name}}"
+		},
+		"mcp": {
+			"searchPlaceholder": "搜索 MCP 服务",
+			"projectSelectorAria": "选择 MCP 配置作用域",
+			"addGlobalMcp": "添加全局 MCP",
+			"addProjectMcp": "添加到此项目",
+			"remoteReadonlyHint": "远程 SSH 项目暂不支持在桌面端编辑项目级 MCP，下方展示将生效的全局 MCP。",
+			"projectSectionTitle": "当前项目配置",
+			"projectEmpty": "当前项目尚未配置专属 MCP 服务",
+			"globalSectionTitle": "全局 MCP 配置",
+			"inheritedGlobalTitle": "继承自全局",
+			"globalEmptyTitle": "暂无已配置的全局 MCP",
+			"globalEmptyHint": "前往能力首页添加连接器，或手动配置 MCP 服务",
+			"badgeProject": "项目",
+			"badgeCompatReadonly": ".mcp.json 只读",
+			"badgeGlobal": "全局",
+			"overriddenByProject": "已被项目同名覆盖",
+			"connected": "已连接",
+			"toggleAria": "切换 MCP 服务 {{name}}",
+			"dialog": {
+				"addTitle": "添加项目级 MCP",
+				"editTitle": "编辑项目级 MCP",
+				"description": "将写入项目「{{project}}」的 .vetta/mcp.json，仅对该项目生效。",
+				"nameLabel": "服务名称",
+				"transportLabel": "传输方式",
+				"commandLabel": "启动命令",
+				"argsLabel": "命令参数（空格分隔）",
+				"envLabel": "环境变量（每行 KEY=VALUE，建议用 ${VAR} 引用密钥）",
+				"urlLabel": "服务地址",
+				"headersLabel": "请求头（每行 Header=Value）",
+				"nameRequired": "请填写服务名称",
+				"commandRequired": "stdio 服务必须填写启动命令",
+				"urlRequired": "远程服务必须填写地址",
+				"save": "保存"
+			}
+		}
 	}
 }

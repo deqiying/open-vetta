@@ -29,8 +29,10 @@ import {
 	nodeTextFileWatchPort,
 } from "@vetta/runtime-node/host";
 import { isSshProjectUri, parseProjectLocation } from "@vetta/ssh-transport";
+import { getBuiltinSkillsDir } from "../builtin-skills.js";
 import { getRuntimeManager } from "../runtimes/manager.js";
 import { npmGlobalPrefixDir } from "../runtimes/paths.js";
+import { getSkillPolicyPath, normalizeSkillPolicyProjectKey } from "../skills/skill-policy-store.js";
 import { getSshConnection } from "../ssh/ssh-runtime.js";
 
 interface DesktopResourceRuntimeScope {
@@ -125,6 +127,9 @@ export function createDesktopSessionResourceRuntime(
 		skillLocations: {
 			managedSkillsDir: getUserSkillsDir(),
 			manifestPath: host.resourceAccess.paths.join(getVettaHomePath(), "skills-manifest.json"),
+			policyPath: getSkillPolicyPath(),
+			projectPolicyKey: options.scope === "global" ? undefined : normalizeSkillPolicyProjectKey(options.cwd),
+			builtinSkillsDir: getBuiltinSkillsDir(),
 		},
 	});
 	return isSshProjectUri(options.cwd) ? presentRemotePathsAsSeenByTools(runtime) : runtime;
@@ -197,6 +202,7 @@ export function createDesktopSkillResourceRuntime(options: {
 	readonly cwd?: string;
 	readonly includeAgentSkills: boolean;
 	readonly additionalSkillPaths: string[];
+	readonly includeDisabledSkills?: boolean;
 }): SessionResourceRuntime {
 	const cwd = options.cwd ?? homedir();
 	const agentDir = getAgentDir();
@@ -207,6 +213,7 @@ export function createDesktopSkillResourceRuntime(options: {
 		settings: createDesktopSettingsRuntime(options.cwd, agentDir),
 		includeAgentSkills: options.includeAgentSkills,
 		additionalSkillPaths: options.additionalSkillPaths,
+		includeDisabledSkills: options.includeDisabledSkills,
 		noExtensions: true,
 		noPromptTemplates: true,
 		noThemes: true,

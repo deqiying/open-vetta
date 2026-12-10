@@ -6,8 +6,10 @@ import {
 	filterTeamMemberActiveToolNames,
 	resolveMemberProfile,
 	stableTeamEventId,
+	type TeamDefinition,
 	type TeamMember,
 	type TeamSessionDocument,
+	teamLeaderModelControlFingerprint,
 	teamMemberAssignmentFingerprint,
 	teamRosterFingerprint,
 } from "@vetta/agent-team";
@@ -22,6 +24,8 @@ import { toAgentConfigurationOverrides } from "./agent-ability-overrides.js";
 import { pinnedAbilityContext, resolveAgentBlueprint } from "./agent-blueprint-registry.js";
 import type { TeamCollaborationStore } from "./team-collaboration-store.js";
 import { restoreTeamMemberPinnedContext } from "./team-member-context.js";
+import { type AvailableModelDescriptor, buildLeaderModelControlByParticipantId } from "./team-member-model-policy.js";
+import type { TeamMemberModelPreference } from "./team-member-model-preferences.js";
 import { reconfigureTeamMemberRuntime } from "./team-member-runtime-reconfiguration.js";
 import { restoreTeamMemberRuntimes } from "./team-runtime-restorer.js";
 import type { TeamSessionStateRepository } from "./team-session-state-repository.js";
@@ -40,6 +44,10 @@ export interface TeamRuntimeManagerOptions {
 	readonly createTeamToolRegistrations: (teamSessionId: string) => readonly CodingAgentRuntimeToolRegistration[];
 	readonly sessionState: TeamSessionStateRepository;
 	readonly collaborationStore: TeamCollaborationStore;
+	readonly listMemberModelPreferences?: (
+		team: TeamDefinition,
+	) => Promise<Readonly<Record<string, TeamMemberModelPreference>>>;
+	readonly readAvailableModels?: () => readonly AvailableModelDescriptor[];
 }
 
 /** Owns Team Runtime creation, restoration, configuration, policy, and disposal boundaries. */
@@ -75,7 +83,7 @@ export class TeamRuntimeManager {
 		const blueprint = resolveAgentBlueprint(profile.blueprintId);
 		const systemPrompt = profile.systemPrompt ?? blueprint?.systemPrompt;
 		if (!systemPrompt) throw new Error(`Agent profile has no system prompt: ${profile.id}`);
-		const roster = buildTeamRosterSnapshot(document, team);
+		const roster = await this.buildRosterForMember(document, team, member.id);
 		const promptContext = this.createMemberPromptContext(
 			teamSessionId,
 			member.id,
@@ -109,6 +117,9 @@ export class TeamRuntimeManager {
 			agentProfileRevision: profile.revision,
 			assignmentFingerprint: teamMemberAssignmentFingerprint(member.assignment),
 			rosterFingerprint: teamRosterFingerprint(roster),
+			...(member.id === team.leaderMemberId
+				? { leaderModelPolicyFingerprint: teamLeaderModelControlFingerprint(roster) }
+				: {}),
 			deliveredEventIds: [],
 		};
 	}
@@ -184,6 +195,8 @@ export class TeamRuntimeManager {
 			createRuntimeTools: () => this.options.createTeamToolRegistrations(session.id),
 			resolveConfig: async ({ memberId, sessionPath, runtimeTools }) => {
 				const profile = this.resolveMemberProfile(session, document, memberId);
+				const team = this.resolveTeam(session, document);
+				const roster = await this.buildRosterForMember(document, team, memberId, session);
 				return {
 					config: await this.resolveMemberSessionConfig(
 						session,
@@ -192,13 +205,17 @@ export class TeamRuntimeManager {
 						sessionPath,
 						runtimeTools,
 						session.executionMode ?? "full-access",
+						roster,
 					),
 					agentProfileId: profile.id,
 					agentProfileRevision: profile.revision,
 					assignmentFingerprint: teamMemberAssignmentFingerprint(
 						this.resolveMember(session, document, memberId).assignment,
 					),
-					rosterFingerprint: teamRosterFingerprint(this.resolveRoster(session, document)),
+					rosterFingerprint: teamRosterFingerprint(roster),
+					...(memberId === team.leaderMemberId
+						? { leaderModelPolicyFingerprint: teamLeaderModelControlFingerprint(roster) }
+						: {}),
 				};
 			},
 			persist: (next) => this.options.sessionState.persist(next),
@@ -216,6 +233,8 @@ export class TeamRuntimeManager {
 		memberId: string,
 	): Promise<TeamSessionDocument> {
 		const profile = this.resolveMemberProfile(session, document, memberId);
+		const team = this.resolveTeam(session, document);
+		const roster = await this.buildRosterForMember(document, team, memberId, session);
 		const configured = await reconfigureTeamMemberRuntime({
 			session,
 			memberId,
@@ -224,7 +243,10 @@ export class TeamRuntimeManager {
 			assignmentFingerprint: teamMemberAssignmentFingerprint(
 				this.resolveMember(session, document, memberId).assignment,
 			),
-			rosterFingerprint: teamRosterFingerprint(this.resolveRoster(session, document)),
+			rosterFingerprint: teamRosterFingerprint(roster),
+			...(memberId === team.leaderMemberId
+				? { leaderModelPolicyFingerprint: teamLeaderModelControlFingerprint(roster) }
+				: {}),
 			runtime: this.options.runtime(),
 			resolveConfig: (sessionPath) =>
 				this.resolveMemberSessionConfig(
@@ -234,6 +256,7 @@ export class TeamRuntimeManager {
 					sessionPath,
 					this.options.createTeamToolRegistrations(session.id),
 					session.executionMode ?? "full-access",
+					roster,
 				),
 			persist: (next) => this.options.sessionState.persist(next),
 			logger: log,
@@ -243,19 +266,55 @@ export class TeamRuntimeManager {
 		return configured;
 	}
 
+	private resolveTeam(session: TeamSessionDocument, document: AgentTeamDocument): TeamDefinition {
+		const team = document.teams.find((candidate) => candidate.id === session.teamId);
+		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
+		return team;
+	}
+
+	private async buildRosterForMember(
+		document: AgentTeamDocument,
+		team: TeamDefinition,
+		memberId: string,
+		session?: TeamSessionDocument,
+	) {
+		if (memberId !== team.leaderMemberId) return buildTeamRosterSnapshot(document, team);
+		const preferencesByMemberId = (await this.options.listMemberModelPreferences?.(team)) ?? {};
+		const availableModels = this.readAvailableModels(session);
+		const modelControlByParticipantId = buildLeaderModelControlByParticipantId({
+			team,
+			preferencesByMemberId,
+			availableModels,
+		});
+		return buildTeamRosterSnapshot(
+			document,
+			team,
+			Object.keys(modelControlByParticipantId).length > 0 ? { modelControlByParticipantId } : {},
+		);
+	}
+
+	private readAvailableModels(session?: TeamSessionDocument): readonly AvailableModelDescriptor[] {
+		if (this.options.readAvailableModels) return this.options.readAvailableModels();
+		const leaderSessionId = session ? session.memberRuntime[session.leaderMemberId]?.sessionId : undefined;
+		const runtime = this.options.runtime() as RuntimeHost & {
+			readSessionAvailableModels?: (sessionId: string) => readonly AvailableModelDescriptor[];
+		};
+		if (leaderSessionId && typeof runtime.readSessionAvailableModels === "function") {
+			try {
+				return runtime.readSessionAvailableModels(leaderSessionId);
+			} catch {
+				return [];
+			}
+		}
+		return [];
+	}
+
 	private resolveMemberProfile(session: TeamSessionDocument, document: AgentTeamDocument, memberId: string) {
 		return resolveMemberProfile(document, this.resolveMember(session, document, memberId));
 	}
 
-	private resolveRoster(session: TeamSessionDocument, document: AgentTeamDocument) {
-		const team = document.teams.find((candidate) => candidate.id === session.teamId);
-		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
-		return buildTeamRosterSnapshot(document, team);
-	}
-
 	private resolveMember(session: TeamSessionDocument, document: AgentTeamDocument, memberId: string): TeamMember {
-		const team = document.teams.find((candidate) => candidate.id === session.teamId);
-		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
+		const team = this.resolveTeam(session, document);
 		const member = team.members.find((candidate) => candidate.id === memberId);
 		if (!member) throw new Error(`Agent team member not found: ${memberId}`);
 		return member;
@@ -268,14 +327,15 @@ export class TeamRuntimeManager {
 		sessionPath: string,
 		runtimeTools: readonly CodingAgentRuntimeToolRegistration[],
 		executionMode: SessionExecutionMode,
+		rosterOverride?: ReturnType<typeof buildTeamRosterSnapshot>,
 	) {
 		const profile = this.resolveMemberProfile(session, document, memberId);
-		const team = document.teams.find((candidate) => candidate.id === session.teamId);
-		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
+		const team = this.resolveTeam(session, document);
 		const member = team.members.find((candidate) => candidate.id === memberId);
 		const blueprint = resolveAgentBlueprint(profile.blueprintId);
 		const systemPrompt = profile.systemPrompt ?? blueprint?.systemPrompt;
 		if (!systemPrompt) throw new Error(`Agent profile has no system prompt: ${profile.id}`);
+		const roster = rosterOverride ?? (await this.buildRosterForMember(document, team, memberId, session));
 		return (
 			await resolveDesktopSessionConfig(
 				{
@@ -286,7 +346,7 @@ export class TeamRuntimeManager {
 					...this.createMemberPromptContext(
 						session.id,
 						memberId,
-						buildTeamRosterSnapshot(document, team),
+						roster,
 						systemPrompt,
 						member?.assignment?.instructions,
 					),

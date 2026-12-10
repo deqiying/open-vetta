@@ -7,10 +7,21 @@
  */
 
 import type { PrimitiveAtom } from "jotai";
-import { atom, useAtomValue, useSetAtom } from "jotai";
+import { atom, useSetAtom, useStore } from "jotai";
 import { selectAtom } from "jotai/utils";
 import type { ReactNode } from "react";
-import { createContext, createElement, useCallback, useContext, useMemo } from "react";
+import {
+	createContext,
+	createElement,
+	useCallback,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useReducer,
+} from "react";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const ExpansionContext = createContext<PrimitiveAtom<Record<string, boolean>> | null>(null);
 
@@ -30,15 +41,38 @@ export function MessageExpansionScope({ scope, children }: { scope: string | nul
  * 组件（每个工具行、每个阶段、每条消息的折叠条、每个错误块）都订阅同一个引用，
  * 点开任意一处就把它们全部重渲染一遍。selectAtom 取出布尔值后按 Object.is 比较，
  * 无关 key 的变化不再触发渲染。
+ *
+ * 订阅放在 layout effect 而非 Jotai `useAtomValue` 默认的 passive effect：
+ * 异步挂载后若交互（首帧点击或测试里 MutationObserver 紧接 `fireEvent.click`）落在
+ * passive effect 刷新之前，passive 订阅尚未挂载，会导致点击写入 atom 却未触发同步重渲。
  */
 export function useExpansion(key: string, defaultExpanded = false): [boolean, () => void] {
+	const store = useStore();
 	const local = useMemo(() => atom<Record<string, boolean>>({}), []);
 	const state = useContext(ExpansionContext) ?? local;
 	const valueAtom = useMemo(
 		() => selectAtom(state, (map) => map[key] ?? defaultExpanded),
 		[state, key, defaultExpanded],
 	);
-	const expanded = useAtomValue(valueAtom);
+	const [[valueFromReducer, storeFromReducer, atomFromReducer], rerender] = useReducer(
+		(prev: readonly [boolean, typeof store, typeof valueAtom]) => {
+			const next = store.get(valueAtom);
+			if (Object.is(prev[0], next) && prev[1] === store && prev[2] === valueAtom) return prev;
+			return [next, store, valueAtom] as const;
+		},
+		undefined,
+		() => [store.get(valueAtom), store, valueAtom] as const,
+	);
+	let expanded = valueFromReducer;
+	if (storeFromReducer !== store || atomFromReducer !== valueAtom) {
+		rerender();
+		expanded = store.get(valueAtom);
+	}
+	useIsomorphicLayoutEffect(() => {
+		const unsubscribe = store.sub(valueAtom, rerender);
+		rerender();
+		return unsubscribe;
+	}, [store, valueAtom]);
 	const setMap = useSetAtom(state);
 	const toggle = useCallback(() => {
 		setMap((previous) => ({ ...previous, [key]: !(previous[key] ?? defaultExpanded) }));

@@ -113,7 +113,7 @@ export {
 	DefaultSkillBadgeRow,
 	NEW_SESSION_SKILL_BADGE_SLOT_MIN_H_CLASS,
 } from "./DefaultSkillBadgeRow";
-export type { DrawerCardProps, DrawerTab } from "./DrawerCard";
+export type { DrawerCardLabels, DrawerCardProps, DrawerTab } from "./DrawerCard";
 export { DrawerCard } from "./DrawerCard";
 export type {
 	AnchorEditItemView,
@@ -320,6 +320,7 @@ export {
 export type {
 	ModelSelectorFavorites,
 	ModelSelectorLabels,
+	ModelSelectorMultiSelect,
 	ModelSelectorOptionView,
 	ModelSelectorProviderGroup,
 	ModelSelectorTarget,

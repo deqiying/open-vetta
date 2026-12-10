@@ -15,12 +15,18 @@ export interface DrawerTab {
 	content: ReactNode;
 }
 
+export interface DrawerCardLabels {
+	expand?: string;
+	collapse?: string;
+}
+
 export interface DrawerCardProps {
 	tabs: DrawerTab[];
 	/** Controlled active tab id. null = collapsed. */
 	activeTabId?: string | null;
 	/** Called when active tab changes (click to expand/collapse). */
 	onActiveTabChange?: (tabId: string | null) => void;
+	labels?: DrawerCardLabels;
 	className?: string;
 	classNames?: {
 		root?: string;
@@ -41,6 +47,7 @@ export function DrawerCard({
 	tabs,
 	activeTabId: controlledId,
 	onActiveTabChange,
+	labels,
 	className,
 	classNames,
 }: DrawerCardProps): JSX.Element | null {
@@ -55,9 +62,15 @@ export function DrawerCard({
 	if (tabs.length === 0) return null;
 
 	const activeTab = tabs.find((t) => t.id === activeId);
+	const isExpanded = Boolean(activeTab);
+	const toggleLabel = isExpanded ? labels?.collapse : labels?.expand;
 
 	function handleTabClick(tabId: string): void {
 		setActiveId(activeId === tabId ? null : tabId);
+	}
+
+	function handleToggleClick(): void {
+		setActiveId(isExpanded ? null : (tabs[0]?.id ?? null));
 	}
 
 	return (
@@ -126,6 +139,21 @@ export function DrawerCard({
 								</div>
 							);
 						})}
+						<button
+							type="button"
+							onClick={handleToggleClick}
+							aria-expanded={isExpanded}
+							aria-label={toggleLabel}
+							title={toggleLabel}
+							className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-muted/40 hover:text-foreground"
+						>
+							<span
+								className={`icon-[solar--alt-arrow-down-linear] h-3.5 w-3.5 transition-transform duration-200 ${
+									isExpanded ? "" : "rotate-180"
+								}`}
+								aria-hidden="true"
+							/>
+						</button>
 					</div>
 
 					<AnimatePresence initial={false}>

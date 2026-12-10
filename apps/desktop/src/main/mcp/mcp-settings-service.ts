@@ -264,6 +264,34 @@ export class McpSettingsService {
 		});
 	}
 
+	async getProjectConfig(cwd: string): Promise<{
+		config: McpConfigData;
+		compat: McpConfigData;
+		editable: boolean;
+		reason?: "remote";
+	}> {
+		await this.mutationQueue;
+		if (isSshProjectUri(cwd)) {
+			return {
+				config: { ...DEFAULT_MCP_CONFIG },
+				compat: { ...DEFAULT_MCP_CONFIG },
+				editable: false,
+				reason: "remote",
+			};
+		}
+		const [config, compat] = await Promise.all([
+			this.options.readConfig({ scope: "project", cwd }),
+			this.options.readCompatConfig?.(cwd) ?? Promise.resolve({ ...DEFAULT_MCP_CONFIG }),
+		]);
+		return { config, compat, editable: true };
+	}
+
+	async replaceProjectConfig(cwd: string, config: unknown): Promise<void> {
+		await this.runMutation(async () => {
+			await this.options.writeConfig(validateMcpConfig(config), { scope: "project", cwd });
+		});
+	}
+
 	/**
 	 * 不传目标只列全局（返回形状不变）；给出 `scope` 列该层；只给 `cwd` 则全局加项目一起列，
 	 * 并标明每项的来源，项目根 `.mcp.json` 里的条目标为只读。

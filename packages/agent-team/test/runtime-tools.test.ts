@@ -88,6 +88,122 @@ describe("team task runtime tools", () => {
 		]);
 	});
 
+	it("forwards model/reasoning overrides on delegate, retry, and question messages, and rejects reasoning without model", async () => {
+		const task = snapshot("queued");
+		let delegatedRequest: unknown;
+		let retriedRequest: unknown;
+		let sentMessageRequest: unknown;
+		const port: TeamTaskControlPort = {
+			delegateTask: async (request) => {
+				delegatedRequest = request;
+				return task;
+			},
+			getTask: async () => task,
+			waitTasks: async () => ({ reason: "timeout", tasks: [task] }),
+			resumeTask: async (request) => {
+				retriedRequest = request;
+				return task;
+			},
+			cancelTask: async () => task,
+		};
+		const sendMessage = async (request: unknown) => {
+			sentMessageRequest = request;
+			return { messageId: "m1", deliveryIds: ["d1"] };
+		};
+		const context = {
+			sessionId: "leader-runtime",
+			turnId: "turn",
+			toolCallId: "call",
+			signal: new AbortController().signal,
+		};
+		const assistantMessages = [
+			{
+				role: "assistant" as const,
+				content: [],
+				api: "openai-responses",
+				provider: "openai",
+				model: "test-model",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop" as const,
+				timestamp: 1,
+			},
+		];
+
+		const delegateTool = createTeamDelegateTaskTool(port);
+		await delegateTool.execute({
+			...context,
+			input: { requestId: "r1", target: "builder", objective: "Audit", model: "anthropic/opus", reasoning: "high" },
+		});
+		expect(delegatedRequest).toMatchObject({ modelKey: "anthropic/opus", reasoning: "high" });
+		await expect(
+			delegateTool.execute({
+				...context,
+				input: { requestId: "r2", target: "builder", objective: "Audit", reasoning: "high" },
+			}),
+		).rejects.toThrow("reasoning cannot be specified without model");
+
+		const retryTool = createTeamRetryTaskTool(port);
+		await retryTool.execute({
+			...context,
+			input: { teamTaskId: task.teamTaskId, model: "anthropic/opus", reasoning: "high" },
+		});
+		expect(retriedRequest).toMatchObject({ mode: "retry", modelKey: "anthropic/opus", reasoning: "high" });
+		await expect(
+			retryTool.execute({
+				...context,
+				input: { teamTaskId: task.teamTaskId, reasoning: "high" },
+			}),
+		).rejects.toThrow("reasoning cannot be specified without model");
+
+		const messageTool = createTeamSendMessageTool({ sendMessage });
+		await messageTool.execute({
+			...context,
+			messages: assistantMessages,
+			input: {
+				requestId: "q1",
+				recipients: ["builder"],
+				intent: "question",
+				text: "Check edge cases?",
+				model: "anthropic/sonnet",
+				reasoning: "medium",
+			},
+		});
+		expect(sentMessageRequest).toMatchObject({ modelKey: "anthropic/sonnet", reasoning: "medium" });
+		await expect(
+			messageTool.execute({
+				...context,
+				messages: assistantMessages,
+				input: {
+					requestId: "q2",
+					recipients: ["builder"],
+					intent: "question",
+					text: "Check edge cases?",
+					reasoning: "medium",
+				},
+			}),
+		).rejects.toThrow("reasoning cannot be specified without model");
+		await expect(
+			messageTool.execute({
+				...context,
+				messages: assistantMessages,
+				input: {
+					requestId: "i1",
+					recipients: ["builder"],
+					intent: "inform",
+					text: "FYI",
+					model: "anthropic/sonnet",
+				},
+			}),
+		).rejects.toThrow('only allowed when intent is "question"');
+	});
+
 	it("shows the model only what it needs to act on, keeping the full snapshot in details", async () => {
 		const issue = { category: "rate-limit", retryability: "automatic", code: "429" } as const;
 		const task: TeamTaskSnapshot = {

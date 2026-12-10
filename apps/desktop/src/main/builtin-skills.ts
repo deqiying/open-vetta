@@ -26,19 +26,26 @@ function isSkillsDir(dir: string): boolean {
  * Dev: packages/skill-presets next to desktop-app (process.cwd() is reliable; app.getAppPath() often points at dist/main).
  */
 export function getBuiltinSkillsDir(): string | undefined {
-	if (app.isPackaged) {
+	// 非 Electron 宿主（例如 CLI / 节点测试进程）下 `electron` 模块的 `app` 可能不存在或缺少 `getAppPath`。
+	const electronApp = app as { readonly isPackaged?: boolean; readonly getAppPath?: () => string } | undefined;
+	if (electronApp?.isPackaged) {
 		const packagedDir = join(process.resourcesPath, BUILTIN_SKILLS_RESOURCE_DIR);
 		return isSkillsDir(packagedDir) ? packagedDir : undefined;
 	}
 
+	const appPath = typeof electronApp?.getAppPath === "function" ? electronApp.getAppPath() : undefined;
 	const candidates = [
 		// electron-vite / package scripts: cwd is apps/desktop
 		join(process.cwd(), "..", "..", "packages", "skill-presets"),
-		// appPath = apps/desktop
-		resolve(app.getAppPath(), "..", "..", "packages", "skill-presets"),
-		// appPath = apps/desktop/dist/main (or similar nested out dir)
-		resolve(app.getAppPath(), "..", "..", "..", "packages", "skill-presets"),
-		resolve(app.getAppPath(), "..", "..", "..", "..", "packages", "skill-presets"),
+		...(appPath
+			? [
+					// appPath = apps/desktop
+					resolve(appPath, "..", "..", "packages", "skill-presets"),
+					// appPath = apps/desktop/dist/main (or similar nested out dir)
+					resolve(appPath, "..", "..", "..", "packages", "skill-presets"),
+					resolve(appPath, "..", "..", "..", "..", "packages", "skill-presets"),
+				]
+			: []),
 	];
 
 	for (const candidate of candidates) {

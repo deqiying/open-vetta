@@ -82,8 +82,9 @@ describe("CommandPanelView built-in operation", () => {
 		expect(onSendNow).not.toHaveBeenCalled();
 	});
 
-	it("压缩屏障后的消息不提供立即发送，屏障前的消息仍可发送", () => {
-		const onSendNow = vi.fn();
+	it("压缩屏障后的消息不提供立即发送，屏障前的消息只能通过右侧立即发送按钮发送", () => {
+		const sent: string[] = [];
+		const edited: string[] = [];
 		render(
 			<QueueCardView
 				items={[
@@ -91,16 +92,29 @@ describe("CommandPanelView built-in operation", () => {
 					{ id: "compact", kind: "context_compaction", displayText: "压缩上下文", canSendNow: false },
 					{ id: "after", kind: "message", displayText: "屏障后", canSendNow: false },
 				]}
-				labels={{ empty: "空", sendNow: "立即发送", delete: "删除" }}
+				labels={{ empty: "空", sendNow: "立即发送", edit: "编辑", delete: "删除" }}
 				onReorder={vi.fn()}
-				onSendNow={onSendNow}
+				onSendNow={(id) => sent.push(id)}
+				onEdit={(id) => edited.push(id)}
 				onRemove={vi.fn()}
 			/>,
 		);
 
+		// 点击消息正文不再触发立即发送
+		expect(screen.getByText("屏障前").closest("button")).toBeNull();
 		expect(screen.getByText("屏障后").closest("button")).toBeNull();
-		fireEvent.click(screen.getByRole("button", { name: "屏障前" }));
-		expect(onSendNow).toHaveBeenCalledWith("before");
+		fireEvent.click(screen.getByText("屏障前"));
+		expect(sent).toEqual([]);
+
+		const sendButtons = screen.getAllByRole("button", { name: "立即发送" });
+		expect(sendButtons).toHaveLength(1);
+		fireEvent.click(sendButtons[0]!);
+		expect(sent).toEqual(["before"]);
+
+		const editButtons = screen.getAllByRole("button", { name: "编辑" });
+		expect(editButtons).toHaveLength(2);
+		fireEvent.click(editButtons[1]!);
+		expect(edited).toEqual(["after"]);
 	});
 });
 

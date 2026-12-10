@@ -56,6 +56,34 @@ describe("useContextRingModel", () => {
 		expect(contextRingModelCapture.buildDetails).toHaveBeenCalledTimes(1);
 	});
 
+	it("returns null while disabled and restores usage readout once enabled", () => {
+		const store = createStore();
+		const composition: ContextCompositionReport = {
+			version: 1,
+			callId: "call-disabled",
+			snapshotId: "snapshot-disabled",
+			phase: "prepared",
+			createdAt: 1,
+			model: { provider: "test", modelId: "test-model", contextWindow: 100_000 },
+			estimate: { tokens: 60_000, knownTokens: 60_000, coverage: "complete" },
+			sections: [],
+		};
+		store.set(contextUsageAtom, { percent: 60, contextTokens: 60_000, contextWindow: 100_000, composition });
+		const wrapper = ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>;
+
+		const { result, rerender } = renderHook(({ enabled }) => useDefaultContextRingModel(true, enabled), {
+			initialProps: { enabled: false },
+			wrapper,
+		});
+
+		expect(result.current).toBeNull();
+
+		rerender({ enabled: true });
+		expect(result.current?.percent).toBe(60);
+		expect(result.current?.percentLabel).toBe("60%");
+		expect(result.current?.hint.value).toBe("60%");
+	});
+
 	it("uses provider-reported context tokens as the displayed percentage", () => {
 		const store = createStore();
 		store.set(contextUsageAtom, { percent: 10, contextTokens: 40_000, contextWindow: 100_000 });
