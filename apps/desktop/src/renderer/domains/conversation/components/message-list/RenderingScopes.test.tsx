@@ -4,7 +4,7 @@ import { createConversationAgentMessage } from "@shared/conversation";
 import { RendererMarkdownScope } from "@shared/components/RendererMarkdownScope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAssistantMessageModel } from "../../hooks/useAssistantMessageModel";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ConversationExtensionRegistry, useConversationExtension } from "../../conversation-view/extensions";
 import { SegmentRenderer } from "./MessageBlockSegments";
 import { MessageExpansionScope, useExpansion } from "./expansionStore";
@@ -48,6 +48,46 @@ describe("feed rendering boundaries", () => {
 		expect(screen.getByRole("button", { name: "A: open" })).toBeTruthy();
 		view.rerender(<Feeds scope="new" />);
 		expect(screen.getByRole("button", { name: "A: closed" })).toBeTruthy();
+	});
+
+	it("handles toggle clicks fired immediately after an async DOM commit before passive effects flush", async () => {
+		function AsyncToggle() {
+			const [expanded, toggle] = useExpansion("fold:async-msg", false);
+			return (
+				<div>
+					<button type="button" aria-expanded={expanded} onClick={toggle}>
+						{expanded ? "open" : "closed"}
+					</button>
+					{expanded ? <span>expanded-body</span> : null}
+				</div>
+			);
+		}
+		let triggerReady: (() => void) | undefined;
+		function AsyncHost() {
+			const [ready, setReady] = useState(false);
+			useEffect(() => {
+				triggerReady = () => setReady(true);
+			}, []);
+			return ready ? <AsyncToggle /> : <div>loading</div>;
+		}
+		render(<AsyncHost />);
+
+		let sawExpandedBody = false;
+		const clicked = new Promise<void>((resolve) => {
+			const observer = new MutationObserver(() => {
+				const button = screen.queryByRole("button", { name: "closed", expanded: false });
+				if (!button) return;
+				observer.disconnect();
+				fireEvent.click(button);
+				sawExpandedBody = screen.queryByText("expanded-body") !== null;
+				resolve();
+			});
+			observer.observe(document.body, { childList: true, subtree: true });
+		});
+
+		setTimeout(() => triggerReady?.(), 0);
+		await clicked;
+		expect(sawExpandedBody).toBe(true);
 	});
 
 	it("replaces a block in the real segment recipe and restores the default when the extension is removed", () => {
