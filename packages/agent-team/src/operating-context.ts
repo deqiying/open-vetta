@@ -43,6 +43,56 @@ export function teamRosterFingerprint(roster: TeamRosterSnapshot): string {
 }
 
 /**
+ * 仅主控可见的成员模型可控范围段落。
+ *
+ * 刻意放在主控自己的易变上下文里而非共享名册前缀中：这样调整某个成员的可选模型列表
+ * 不会破坏全队 Prompt Cache，也不会触发非主控成员重建运行时。
+ */
+export function buildTeamLeaderModelControlsContext(roster: TeamRosterSnapshot): string | undefined {
+	const controllable = roster.members.filter(
+		(member) => !member.isLeader && (member.modelControl?.allowedModels.length ?? 0) > 0,
+	);
+	if (controllable.length === 0) return undefined;
+	const lines = controllable.flatMap((member) => {
+		const models = member.modelControl?.allowedModels ?? [];
+		return [
+			`- @${member.handle} (${member.displayName}):`,
+			...models.map((model) => {
+				const hints: string[] = [];
+				if (model.reasoningLevels?.length) {
+					const levels = model.reasoningLevels
+						.map((level) => (level === model.defaultReasoningLevel ? `${level} (default)` : level))
+						.join(", ");
+					hints.push(`reasoning: ${levels}`);
+				} else {
+					hints.push("no reasoning levels");
+				}
+				if (model.supportsImage) hints.push("image");
+				const label = model.name && model.name !== model.modelKey ? ` (${model.name})` : "";
+				return `  - ${model.modelKey}${label} [${hints.join("; ")}]`;
+			}),
+		];
+	});
+	return [
+		"<team_member_model_controls>",
+		'You may select a model (and optionally a reasoning level together with model) from a member\'s allowed list when starting or retrying work via team_delegate_task, team_retry_task, or team_send_message (intent="question"):',
+		...lines,
+		"Model selection rules:",
+		"- Choose lighter/faster models or lower reasoning for straightforward lookups, summarization, or formatting; choose stronger models or higher reasoning for complex analysis, debugging, architecture, or thorough audits.",
+		"- Never pass reasoning without model.",
+		"- Omit both model and reasoning to use the member's default model (or keep the current task model on team_retry_task).",
+		'- Do not pass model or reasoning for members not listed above, or for team_send_message with intent="inform".',
+		"</team_member_model_controls>",
+	].join("\n");
+}
+
+/** 仅对主控生效的成员可控模型配置指纹；没有可控成员时返回 undefined。 */
+export function teamLeaderModelControlFingerprint(roster: TeamRosterSnapshot): string | undefined {
+	const section = buildTeamLeaderModelControlsContext(roster);
+	return section ? stableTeamEventId(["team-leader-model-controls", section]) : undefined;
+}
+
+/**
  * Member-specific instructions placed after the shared public checkpoint at Turn admission.
  *
  * `assignmentInstructions` 是团队任务书的**追加**段落：本体人格与 blueprint 的协作纪律
@@ -57,12 +107,14 @@ export function buildTeamMemberOperatingContext(
 ): string {
 	const self = roster.members.find((member) => member.participantId === selfParticipantId);
 	if (!self) throw new Error(`Team roster does not contain participant: ${selfParticipantId}`);
+	const leaderModelControls = self.isLeader ? buildTeamLeaderModelControlsContext(roster) : undefined;
 	return [
 		"<agent_team_member_identity>",
 		`You are @${self.handle} (${self.displayName}); participant id: ${self.participantId}.`,
 		`Team role: ${self.isLeader ? "leader" : "member"}.`,
 		`Responsibility: ${self.responsibilitySummary}`,
 		roleInstructions,
+		...(leaderModelControls ? [leaderModelControls] : []),
 		...(assignmentInstructions
 			? [
 					"<team_assignment>",

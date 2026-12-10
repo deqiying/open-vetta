@@ -4,22 +4,55 @@ import { getVettaHomePath } from "@vetta/action-rpc";
 import type { TeamDefinition } from "@vetta/agent-team";
 import { atomicWriteJSONAsync } from "@vetta/toolkit/atomic-write";
 import { z } from "zod";
-import type { TeamMemberModelPreference, TeamMemberModelSelection } from "../../shared/agent-team-member-model.js";
+import {
+	normalizeTeamMemberModelSelection,
+	type TeamMemberModelPreference,
+	type TeamMemberModelSelection,
+} from "../../shared/agent-team-member-model.js";
 
-export type { TeamMemberModelPreference, TeamMemberModelSelection } from "../../shared/agent-team-member-model.js";
+export type {
+	TeamMemberLeaderModelControl,
+	TeamMemberModelPreference,
+	TeamMemberModelSelection,
+} from "../../shared/agent-team-member-model.js";
+
+const ModelKeySchema = z
+	.string()
+	.trim()
+	.min(3)
+	.max(512)
+	.regex(/^[^/\s]+\/\S+$/);
+
+const LeaderControlSchema = z
+	.object({
+		enabled: z.boolean(),
+		allowedModelKeys: z.array(ModelKeySchema).max(64),
+	})
+	.strict();
+
+const SelectionSchema = z
+	.object({
+		modelKey: ModelKeySchema.optional(),
+		reasoning: z.string().min(1).max(64).optional(),
+		leaderControl: LeaderControlSchema.optional(),
+	})
+	.strict()
+	.refine((value) => value.reasoning === undefined || value.modelKey !== undefined, {
+		message: "reasoning requires modelKey",
+	});
 
 const PreferenceSchema = z
 	.object({
 		agentProfileId: z.string().min(1),
-		modelKey: z
-			.string()
-			.trim()
-			.min(3)
-			.max(512)
-			.regex(/^[^/\s]+\/\S+$/),
+		modelKey: ModelKeySchema.optional(),
 		reasoning: z.string().min(1).max(64).optional(),
+		leaderControl: LeaderControlSchema.optional(),
 	})
-	.strict();
+	.strict()
+	.refine((value) => value.reasoning === undefined || value.modelKey !== undefined, {
+		message: "reasoning requires modelKey",
+	});
+
 const DocumentSchema = z
 	.object({
 		version: z.literal(1),
@@ -29,7 +62,8 @@ const DocumentSchema = z
 
 export function parseTeamMemberModelSelection(value: unknown): TeamMemberModelSelection | null {
 	if (value === null) return null;
-	return PreferenceSchema.omit({ agentProfileId: true }).parse(value);
+	const parsed = SelectionSchema.parse(value);
+	return normalizeTeamMemberModelSelection(parsed);
 }
 
 /** User-owned overrides live outside plugin-owned Team definitions. */
@@ -66,8 +100,21 @@ export class TeamMemberModelPreferences {
 		const operation = this.mutationTail.then(async () => {
 			const current = await this.read();
 			const members = { ...(current.teams[team.id] ?? {}) };
-			if (parsed) members[memberId] = { ...parsed, agentProfileId: member.binding.agentProfileId };
-			else delete members[memberId];
+			if (parsed) {
+				members[memberId] = {
+					agentProfileId: member.binding.agentProfileId,
+					...(parsed.modelKey ? { modelKey: parsed.modelKey } : {}),
+					...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
+					...(parsed.leaderControl
+						? {
+								leaderControl: {
+									enabled: parsed.leaderControl.enabled,
+									allowedModelKeys: [...parsed.leaderControl.allowedModelKeys],
+								},
+							}
+						: {}),
+				};
+			} else delete members[memberId];
 			const next = { version: 1 as const, teams: { ...current.teams, [team.id]: members } };
 			await mkdir(dirname(this.path), { recursive: true });
 			await atomicWriteJSONAsync(this.path, next);

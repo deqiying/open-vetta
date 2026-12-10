@@ -274,6 +274,7 @@ const memberRuntime = Type.Object(
 		agentProfileRevision: Type.Integer({ minimum: 1 }),
 		assignmentFingerprint: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 		rosterFingerprint: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+		leaderModelPolicyFingerprint: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 		deliveredEventIds: stringList,
 		sharedCheckpointId: Type.Optional(id),
 	},

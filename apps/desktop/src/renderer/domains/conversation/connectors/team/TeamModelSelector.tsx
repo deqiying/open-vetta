@@ -1,16 +1,21 @@
 import { useSetAtom } from "jotai";
 import { useThemeComponent } from "@vetta-org/theme-sdk";
 import { ModelSelectorView } from "@vetta-org/theme-ui/chat/ModelSelectorView";
-import type { ModelSelectorTargets } from "@vetta-org/theme-ui/chat";
+import type { ModelSelectorMultiSelect, ModelSelectorTargets } from "@vetta-org/theme-ui/chat";
+import { cn, Switch } from "@vetta-org/ui";
 import { selectedModelAtom, modelSupportsImagesAtom } from "@shared/store/atoms";
 import { persistSelectedModel } from "../../hooks/useModelSelectorModel";
 import { useTeamMemberModels } from "@shared/agent-teams/useTeamMemberModels";
 import { resolveReasoning } from "@shared/components/ModelSelect/resolveReasoning";
 import { fallbackOptionFromKey, useModelPickerModel } from "@shared/components/ModelSelect/useModelPickerModel";
 import { agentAvatarUrl } from "@shared/agent-teams/agent-avatar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { resolveTeamMemberModel } from "../../../../../shared/agent-team-member-model";
+import {
+	resolveTeamMemberModel,
+	updateMemberFallbackModel,
+	updateMemberLeaderControl,
+} from "../../../../../shared/agent-team-member-model";
 import type { TeamChatActions, TeamComposerViewModel } from "./teamChatModel";
 
 const DEFAULT_TARGET = "default";
@@ -33,9 +38,29 @@ export function TeamModelSelector({
 	const preferences = state?.models;
 	const [open, setOpen] = useState(false);
 	const [targetId, setTargetId] = useState(DEFAULT_TARGET);
+	const [memberMode, setMemberMode] = useState<"pool" | "fallback">("fallback");
 	const member = model.members.find((candidate) => candidate.id === targetId);
+	const isLeaderMember = Boolean(member && member.id === model.leaderMemberId);
+	const canLeaderControl = Boolean(member && model.leaderMemberId && !isLeaderMember);
 	const pinned = member ? preferences?.[member.id] : undefined;
+	const leaderControlEnabled = Boolean(canLeaderControl && pinned?.leaderControl?.enabled);
+	const allowedModelKeys = useMemo(
+		() => (canLeaderControl ? (pinned?.leaderControl?.allowedModelKeys ?? []) : []),
+		[canLeaderControl, pinned?.leaderControl?.allowedModelKeys],
+	);
 	const memberBusy = !preferences || Boolean(state?.saving || state?.loading);
+	const memberReady = Boolean(preferences && !state?.loading);
+
+	const handleSelectTarget = useCallback(
+		(nextTargetId: string) => {
+			setTargetId(nextTargetId);
+			const nextMember = model.members.find((candidate) => candidate.id === nextTargetId);
+			const nextIsLeader = Boolean(nextMember && nextMember.id === model.leaderMemberId);
+			const nextEnabled = Boolean(nextMember && !nextIsLeader && preferences?.[nextMember.id]?.leaderControl?.enabled);
+			setMemberMode(nextEnabled ? "pool" : "fallback");
+		},
+		[model.leaderMemberId, model.members, preferences],
+	);
 
 	const rememberModel = useSetAtom(selectedModelAtom);
 	const setSupportsImages = useSetAtom(modelSupportsImagesAtom);
@@ -75,13 +100,15 @@ export function TeamModelSelector({
 				return;
 			}
 			if (memberBusy) return;
-			void select(member.id, key ? { modelKey: key, reasoning } : null);
+			void select(member.id, updateMemberFallbackModel(pinned, key, reasoning));
 		},
 		reasoning: {
 			value: member ? pinned?.reasoning : model.reasoning,
 			onChange: (level) => {
 				if (!member) return void updateDefault(() => actions.selectReasoning(level));
-				if (pinned && !memberBusy) void select(member.id, { modelKey: pinned.modelKey, reasoning: level });
+				if (pinned?.modelKey && !memberBusy) {
+					void select(member.id, updateMemberFallbackModel(pinned, pinned.modelKey, level));
+				}
 			},
 		},
 		emptyOption: member ? { label: t("settings.memberModelInherit") } : undefined,
@@ -120,7 +147,7 @@ export function TeamModelSelector({
 	}, [globalDefaultKey, model.activeSessionId, model.modelKey, model.teamId, options, selectDefault]);
 
 	const defaultLevel = effectiveLevel(model.modelKey ?? undefined, model.reasoning);
-	const followingCount = model.members.filter((candidate) => !preferences?.[candidate.id]).length;
+	const followingCount = model.members.filter((candidate) => !preferences?.[candidate.id]?.modelKey).length;
 	const effectiveKeys = new Set(
 		model.members.map(
 			(candidate) =>
@@ -134,7 +161,12 @@ export function TeamModelSelector({
 	);
 	const sharedKey =
 		effectiveKeys.size === 0 ? model.modelKey : effectiveKeys.size === 1 ? [...effectiveKeys][0] : undefined;
-	const customized = model.members.length > followingCount;
+	const customized = model.members.some((candidate) => {
+		const preference = preferences?.[candidate.id];
+		if (!preference) return false;
+		if (preference.modelKey) return true;
+		return candidate.id !== model.leaderMemberId && preference.leaderControl?.enabled === true;
+	});
 	const trigger = !preferences
 		? { label: t("common:modelSelect.placeholder") }
 		: customized
@@ -148,7 +180,7 @@ export function TeamModelSelector({
 	const targets: ModelSelectorTargets = {
 		label: t("models.title"),
 		activeId: member ? member.id : DEFAULT_TARGET,
-		onSelect: setTargetId,
+		onSelect: handleSelectTarget,
 		sections: [
 			{
 				id: DEFAULT_TARGET,
@@ -167,14 +199,29 @@ export function TeamModelSelector({
 				label: t("models.members"),
 				items: model.members.map((candidate) => {
 					const preference = preferences?.[candidate.id];
+					const isCandidateLeader = candidate.id === model.leaderMemberId;
+					const candidateLeaderControlled = !isCandidateLeader && preference?.leaderControl?.enabled === true;
+					const candidateAllowed = candidateLeaderControlled ? (preference?.leaderControl?.allowedModelKeys ?? []) : [];
+					const candidateUnavailableAllowed = candidateAllowed.filter((key) => unavailable(key));
+					const fallbackLabel = preference?.modelKey
+						? describe(preference.modelKey, effectiveLevel(preference.modelKey, preference.reasoning))
+						: undefined;
+					const detail = candidateLeaderControlled
+						? candidateAllowed.length === 0
+							? t("models.leaderControlledEmptySummary")
+							: fallbackLabel
+								? t("models.leaderControlledWithFallback", {
+										fallback: fallbackLabel,
+										count: candidateAllowed.length,
+									})
+								: t("models.leaderControlledSummary", { count: candidateAllowed.length })
+						: (fallbackLabel ?? t("settings.memberModelInherit"));
 					return {
 						id: candidate.id,
 						label: candidate.name || `@${candidate.handle}`,
 						avatar: agentAvatarUrl(candidate),
-						detail: preference
-							? describe(preference.modelKey, effectiveLevel(preference.modelKey, preference.reasoning))
-							: t("settings.memberModelInherit"),
-						warning: unavailable(preference?.modelKey),
+						detail,
+						warning: unavailable(preference?.modelKey) || candidateUnavailableAllowed.length > 0,
 						disabled: !preferences,
 					};
 				}),
@@ -182,10 +229,117 @@ export function TeamModelSelector({
 		],
 	};
 
+	const unavailableAllowedKeys = useMemo(
+		() => (leaderControlEnabled && options.length > 0 ? allowedModelKeys.filter((key) => !optionFor(key)) : []),
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[allowedModelKeys, leaderControlEnabled, options],
+	);
+	const toggleAllowedModel = useCallback(
+		(key: string) => {
+			if (!member || !memberReady) return;
+			const nextKeys = allowedModelKeys.includes(key)
+				? allowedModelKeys.filter((candidate) => candidate !== key)
+				: [...allowedModelKeys, key];
+			void select(
+				member.id,
+				updateMemberLeaderControl(pinned, {
+					enabled: true,
+					allowedModelKeys: nextKeys,
+				}),
+			);
+		},
+		[allowedModelKeys, member, memberReady, pinned, select],
+	);
+	const inPoolMode = leaderControlEnabled && memberMode === "pool";
+	const multiSelect = useMemo<ModelSelectorMultiSelect | undefined>(
+		() =>
+			inPoolMode
+				? {
+						selectedKeys: new Set(allowedModelKeys),
+						onToggle: toggleAllowedModel,
+						unavailableItems: unavailableAllowedKeys.map((key) => ({
+							key,
+							label: key,
+							removeLabel: t("settings.leaderControlRemoveModel", { model: key }),
+							onRemove: () => toggleAllowedModel(key),
+						})),
+						emptyHint: t("settings.leaderControlEmpty"),
+					}
+				: undefined,
+		[allowedModelKeys, inPoolMode, t, toggleAllowedModel, unavailableAllowedKeys],
+	);
+
+	const panelHeader = canLeaderControl && member ? (
+		<div className="flex flex-col gap-1.5">
+			<div className="flex items-center justify-between gap-2">
+				<span className="text-[11px] font-medium text-foreground">{t("settings.leaderControlLabel")}</span>
+				<Switch
+					size="sm"
+					checked={leaderControlEnabled}
+					disabled={!memberReady}
+					aria-label={t("settings.leaderControlLabel")}
+					onCheckedChange={(checked) => {
+						const seededKeys =
+							checked && allowedModelKeys.length === 0 && pinned?.modelKey ? [pinned.modelKey] : allowedModelKeys;
+						void select(
+							member.id,
+							updateMemberLeaderControl(pinned, {
+								enabled: checked,
+								allowedModelKeys: seededKeys,
+							}),
+						);
+						setMemberMode(checked ? "pool" : "fallback");
+					}}
+				/>
+			</div>
+			{leaderControlEnabled && (
+				<div
+					role="tablist"
+					aria-label={t("settings.leaderControlLabel")}
+					className="flex items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
+				>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={memberMode === "pool"}
+						onClick={() => setMemberMode("pool")}
+						className={cn(
+							"min-w-0 flex-1 truncate rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+							memberMode === "pool"
+								? "bg-accent text-foreground ring-1 ring-inset ring-border/50"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{t("models.leaderControlTabPool", { count: allowedModelKeys.length })}
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={memberMode === "fallback"}
+						onClick={() => setMemberMode("fallback")}
+						className={cn(
+							"min-w-0 flex-1 truncate rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+							memberMode === "fallback"
+								? "bg-accent text-foreground ring-1 ring-inset ring-border/50"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{t("models.leaderControlTabFallback")}
+					</button>
+				</div>
+			)}
+		</div>
+	) : undefined;
+
 	const activeKey = member ? pinned?.modelKey : model.modelKey;
 	const error = state?.error
 		? t("models.loadOrSaveError", { error: state.error })
-		: (defaultError ?? (unavailable(activeKey) ? t("models.unavailable", { model: nameFor(activeKey) }) : undefined));
+		: (defaultError ??
+			(inPoolMode && unavailableAllowedKeys.length > 0
+				? t("models.leaderControlUnavailableWarning", { count: unavailableAllowedKeys.length })
+				: unavailable(activeKey)
+					? t("models.unavailable", { model: nameFor(activeKey) })
+					: undefined));
 	const status = error
 		? undefined
 		: state?.loading
@@ -193,7 +347,9 @@ export function TeamModelSelector({
 			: state?.saving || defaultSaving
 				? t("models.saving")
 				: member
-					? t("models.memberScopeHint")
+					? leaderControlEnabled
+						? t("settings.leaderControlHint")
+						: t("models.memberScopeHint")
 					: t("models.defaultHint", { count: followingCount });
 
 	return (
@@ -206,12 +362,17 @@ export function TeamModelSelector({
 			open={open}
 			onOpenChange={(next) => {
 				setOpen(next);
-				if (!next) setTargetId(DEFAULT_TARGET);
+				if (!next) {
+					setTargetId(DEFAULT_TARGET);
+					setMemberMode("fallback");
+				}
 				picker.viewProps.onOpenChange?.(next);
 			}}
 			keepOpenOnSelect
 			targets={targets}
 			trigger={trigger}
+			panelHeader={panelHeader}
+			multiSelect={multiSelect}
 			footerStart={
 				error ? (
 					<span role="alert" title={error} className="truncate text-[11px] text-destructive">

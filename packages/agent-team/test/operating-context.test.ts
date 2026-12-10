@@ -4,6 +4,7 @@ import {
 	buildTeamOperatingContext,
 	buildTeamSharedOperatingContext,
 	type TeamRosterSnapshot,
+	teamLeaderModelControlFingerprint,
 	teamRosterFingerprint,
 } from "../src/index.js";
 
@@ -129,5 +130,46 @@ describe("teamRosterFingerprint", () => {
 		};
 
 		expect(teamRosterFingerprint(unrendered)).toBe(teamRosterFingerprint(roster));
+	});
+
+	it("renders leader-only model controls without polluting the shared prefix or non-leader context", () => {
+		const [leader, builder] = roster.members;
+		if (!leader || !builder) throw new Error("fixture roster is incomplete");
+		const withControls: TeamRosterSnapshot = {
+			...roster,
+			members: [
+				leader,
+				{
+					...builder,
+					modelControl: {
+						leaderControllable: true,
+						allowedModels: [
+							{
+								modelKey: "anthropic/sonnet",
+								name: "Claude Sonnet",
+								reasoningLevels: ["low", "medium", "high"],
+								defaultReasoningLevel: "medium",
+								supportsImage: true,
+							},
+						],
+					},
+				},
+			],
+		};
+
+		const shared = buildTeamSharedOperatingContext(withControls);
+		const leaderContext = buildTeamMemberOperatingContext(withControls, "leader", "Lead.");
+		const builderContext = buildTeamMemberOperatingContext(withControls, "builder", "Build.");
+
+		expect(shared).not.toContain("<team_member_model_controls>");
+		expect(builderContext).not.toContain("<team_member_model_controls>");
+		expect(leaderContext).toContain("<team_member_model_controls>");
+		expect(leaderContext).toContain(
+			"anthropic/sonnet (Claude Sonnet) [reasoning: low, medium (default), high; image]",
+		);
+		expect(leaderContext).toContain("Never pass reasoning without model.");
+		expect(teamRosterFingerprint(withControls)).toBe(teamRosterFingerprint(roster));
+		expect(teamLeaderModelControlFingerprint(roster)).toBeUndefined();
+		expect(teamLeaderModelControlFingerprint(withControls)).toBeTruthy();
 	});
 });

@@ -1,6 +1,7 @@
 import type {
 	TeamDelegateTaskRequest,
 	TeamExternalConditionChange,
+	TeamResumeTaskRequest,
 	TeamSessionDocument,
 	TeamTaskAction,
 	TeamTaskCaller,
@@ -10,6 +11,7 @@ import type {
 	TeamWaitTasksRequest,
 	TeamWaitTasksResult,
 	TeamWorkItem,
+	TeamWorkItemModelOverride,
 } from "@vetta/agent-team";
 import { canAutomaticallyRecoverTeamTask, matchesTeamExternalConditionChange } from "@vetta/agent-team";
 import type { ConversationDocument } from "@vetta/runtime-core";
@@ -38,6 +40,13 @@ export interface TeamTaskControlHost {
 		action: TeamTaskAction,
 	): boolean;
 	resolveTarget(session: TeamSessionDocument, handle: string): string | undefined;
+	resolveDelegationModelOverride?(input: {
+		readonly session: TeamSessionDocument;
+		readonly sourceMemberId: string;
+		readonly targetMemberId: string;
+		readonly modelKey?: string;
+		readonly reasoning?: string;
+	}): Promise<TeamWorkItemModelOverride | undefined>;
 	onAdmitted(session: TeamSessionDocument, workItem: TeamWorkItem, created: boolean): Promise<void>;
 	onSettled(session: TeamSessionDocument, workItem: TeamWorkItem): Promise<void>;
 	onRequeued(
@@ -211,6 +220,13 @@ export class TeamTaskControlService {
 		const target = this.host.resolveTarget(session, input.targetHandle);
 		if (!target) throw new Error(`Unknown team member handle: ${input.targetHandle}`);
 		this.authorize(session, sourceMemberId, target, "delegate");
+		const modelOverride = await this.resolveTaskModelOverride(
+			session,
+			sourceMemberId,
+			target,
+			input.modelKey,
+			input.reasoning,
+		);
 		const requestId = `task:${sourceMemberId}:${input.sourceTurnId}:${input.requestId}`;
 		const admitted = await this.store.enqueueAssignment({
 			session,
@@ -219,6 +235,7 @@ export class TeamTaskControlService {
 			originToolCallId: input.toolCallId,
 			createdByParticipantId: sourceMemberId,
 			objective: input.objective,
+			...(modelOverride ? { modelOverride } : {}),
 		});
 		if (!this.isAdmissionCurrent(teamSessionId, stopGeneration)) {
 			await this.store.cancelWorkItemForTeamStop(session, admitted.workItem.id);
@@ -265,10 +282,7 @@ export class TeamTaskControlService {
 		);
 	}
 
-	private async resumeTask(
-		teamSessionId: string,
-		input: TeamTaskRequest & { readonly mode: "continue" | "retry" },
-	): Promise<TeamTaskSnapshot> {
+	private async resumeTask(teamSessionId: string, input: TeamResumeTaskRequest): Promise<TeamTaskSnapshot> {
 		if (this.host.isStopped(teamSessionId)) throw new Error("Team session was stopped");
 		const stopGeneration = this.host.stopGeneration(teamSessionId);
 		const { session, sourceMemberId } = await this.caller(teamSessionId, input);
@@ -276,10 +290,28 @@ export class TeamTaskControlService {
 		const snapshot = this.snapshot(session, input.teamTaskId);
 		const item = snapshot.workItem;
 		this.authorize(session, sourceMemberId, item.assignedToParticipantId, "resume");
-		if (item.state === "queued" || item.state === "running") return snapshot;
+		const hasModelParams = input.modelKey !== undefined || input.reasoning !== undefined;
+		if (input.mode !== "retry" && hasModelParams) {
+			throw new Error("model and reasoning overrides are only supported on team_retry_task");
+		}
+		if (item.state === "queued" || item.state === "running") {
+			if (hasModelParams) {
+				throw new Error(`Team task cannot change model while in state: ${item.state}`);
+			}
+			return snapshot;
+		}
 		if (item.state !== "waiting" && item.state !== "attention-required")
 			throw new Error(`Team task cannot resume from state: ${item.state}`);
-		await this.requeueAndStart(session, item, input.mode, "automatic");
+		const modelOverride = hasModelParams
+			? await this.resolveTaskModelOverride(
+					session,
+					sourceMemberId,
+					item.assignedToParticipantId,
+					input.modelKey,
+					input.reasoning,
+				)
+			: undefined;
+		await this.requeueAndStart(session, item, input.mode, "automatic", modelOverride);
 		return this.snapshot(session, item.id);
 	}
 
@@ -316,6 +348,7 @@ export class TeamTaskControlService {
 						sourceTurnId: `${item.requestTurnId}:${item.assignedToParticipantId}:${mode}:${item.revision}`,
 						createdByParticipantId: item.createdByParticipantId,
 						attachments: item.artifactRefs,
+						...(item.modelOverride ? { taskModelOverride: item.modelOverride } : {}),
 						workItemKind: item.kind,
 						...(item.kind === "question"
 							? {
@@ -407,6 +440,7 @@ export class TeamTaskControlService {
 		item: TeamWorkItem,
 		mode: "continue" | "retry",
 		trigger: "manual" | "automatic" | "external-change",
+		modelOverride?: TeamWorkItemModelOverride,
 	): Promise<boolean> {
 		if (this.host.isStopped(session.id)) return false;
 		const stopGeneration = this.host.stopGeneration(session.id);
@@ -415,6 +449,8 @@ export class TeamTaskControlService {
 			item.id,
 			item.revision,
 			trigger === "external-change" ? "external-change" : "automatic",
+			undefined,
+			modelOverride,
 		);
 		if (!result.requeued) return false;
 		if (!this.isAdmissionCurrent(session.id, stopGeneration)) {
@@ -432,6 +468,29 @@ export class TeamTaskControlService {
 		}
 		this.start(mode, session, result.workItem);
 		return true;
+	}
+
+	private async resolveTaskModelOverride(
+		session: TeamSessionDocument,
+		sourceMemberId: string,
+		targetMemberId: string,
+		modelKey?: string,
+		reasoning?: string,
+	): Promise<TeamWorkItemModelOverride | undefined> {
+		if (modelKey === undefined && reasoning === undefined) return undefined;
+		if (reasoning !== undefined && modelKey === undefined) {
+			throw new Error("reasoning cannot be specified without model");
+		}
+		if (!this.host.resolveDelegationModelOverride) {
+			throw new Error("Leader model control is unavailable for this team session");
+		}
+		return this.host.resolveDelegationModelOverride({
+			session,
+			sourceMemberId,
+			targetMemberId,
+			modelKey,
+			reasoning,
+		});
 	}
 
 	private isAdmissionCurrent(teamSessionId: string, stopGeneration: number): boolean {

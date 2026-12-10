@@ -6,6 +6,7 @@ import {
 	isDefaultTeamTaskActionAllowed,
 	resolveMemberByHandle,
 	type SendTeamMessageInput,
+	type TeamDefinition,
 	type TeamExternalConditionChange,
 	type TeamMemberTurnAttempt,
 	type TeamMemberTurnAttemptMode,
@@ -15,6 +16,7 @@ import {
 	type TeamSessionDocument,
 	type TeamTaskControlPort,
 	type TeamWorkItem,
+	type TeamWorkItemModelOverride,
 	teamUserMessageId,
 	validateTeamMessageMentions,
 } from "@vetta/agent-team";
@@ -25,6 +27,11 @@ import { getAppLogger } from "../logger.js";
 import type { TeamCollaborationState, TeamCollaborationStore } from "./team-collaboration-store.js";
 import { planTeamInitiatorContinuation } from "./team-initiator-continuation.js";
 import type { TeamMemberAttemptRunner } from "./team-member-attempt-runner.js";
+import {
+	type AvailableModelDescriptor,
+	buildLeaderModelControlByParticipantId,
+	resolveLeaderModelOverride,
+} from "./team-member-model-policy.js";
 import type { TeamMemberModelPreference } from "./team-member-model-preferences.js";
 import { TeamMemberScheduler } from "./team-member-scheduler.js";
 import type { TeamMemberTurnRequest } from "./team-member-turn-request.js";
@@ -49,6 +56,10 @@ export interface TeamTurnCoordinatorOptions {
 		teamId: string,
 		memberId: string,
 	) => Promise<TeamMemberModelPreference | undefined>;
+	readonly listMemberModelPreferences?: (
+		team: TeamDefinition,
+	) => Promise<Readonly<Record<string, TeamMemberModelPreference>>>;
+	readonly readAvailableModels?: () => readonly AvailableModelDescriptor[];
 	readonly observations: (session: TeamSessionDocument) => TeamObservationPublisher | undefined;
 	readonly publishSessionUpdated: (session: TeamSessionDocument) => void;
 }
@@ -102,6 +113,8 @@ export class TeamTurnCoordinator {
 				);
 			},
 			resolveTarget: (session, handle) => resolveMemberByHandle(this.syntheticTeam(session), handle)?.id,
+			resolveDelegationModelOverride: ({ session, sourceMemberId, targetMemberId, modelKey, reasoning }) =>
+				this.resolveMemberModelOverride(session, sourceMemberId, [targetMemberId], modelKey, reasoning),
 			authorizeTask: (session, sourceMemberId, targetMemberId, action) => {
 				const team = this.syntheticTeam(session);
 				const policy = options.extensions.orchestrationPolicies.get(team.orchestrationPolicyId);
@@ -125,6 +138,8 @@ export class TeamTurnCoordinator {
 		this.messageControl = new TeamMessageControlService(options.collaborationStore, {
 			readSession: options.readSession,
 			resolveTarget: (session, handle) => resolveMemberByHandle(this.syntheticTeam(session), handle)?.id,
+			resolveQuestionModelOverride: ({ session, sourceMemberId, targetMemberIds, modelKey, reasoning }) =>
+				this.resolveMemberModelOverride(session, sourceMemberId, targetMemberIds, modelKey, reasoning),
 			appendMessage: (sessionId, message) => options.runtime().appendConversationMessage(sessionId, message),
 			appendMetadata: (sessionId, customType, data) =>
 				options.runtime().appendSessionMetadataEntry(sessionId, customType, data),
@@ -496,6 +511,7 @@ export class TeamTurnCoordinator {
 				createdByParticipantId: workItem.createdByParticipantId,
 				signal: controller.signal,
 				attachments: workItem.artifactRefs,
+				...(workItem.modelOverride ? { taskModelOverride: workItem.modelOverride } : {}),
 				mode,
 				expectedWorkItemRevision: requeued.workItem.revision,
 			});
@@ -642,6 +658,7 @@ export class TeamTurnCoordinator {
 		if (!this.isAdmissionCurrent(input.teamSessionId, stopGeneration)) throw new Error("Team session was stopped");
 		const preference = await this.options.readMemberModelPreference?.(session.teamId, input.memberId);
 		const { modelKey, reasoning } = resolveTeamMemberModel({
+			taskModelOverride: input.taskModelOverride,
 			modelKey: input.modelKey,
 			reasoning: input.reasoning,
 			sessionModelKey: session.modelSettings?.modelKey,
@@ -649,7 +666,12 @@ export class TeamTurnCoordinator {
 			agentProfileId: session.memberRuntime[input.memberId]?.agentProfileId,
 			preference,
 		});
-		const { modelKey: _requestedModelKey, reasoning: _requestedReasoning, ...inputWithoutModel } = input;
+		const {
+			modelKey: _requestedModelKey,
+			reasoning: _requestedReasoning,
+			taskModelOverride: _taskModelOverride,
+			...inputWithoutModel
+		} = input;
 		const resolvedInput: TeamMemberTurnRequest = {
 			...inputWithoutModel,
 			...(modelKey ? { modelKey } : {}),
@@ -662,6 +684,7 @@ export class TeamTurnCoordinator {
 			createdByParticipantId: resolvedInput.createdByParticipantId,
 			objective: resolvedInput.promptText,
 			attachments: resolvedInput.attachments,
+			...(input.taskModelOverride ? { modelOverride: input.taskModelOverride } : {}),
 			kind: resolvedInput.workItemKind,
 		});
 		if (!this.isAdmissionCurrent(input.teamSessionId, stopGeneration)) {
@@ -749,12 +772,24 @@ export class TeamTurnCoordinator {
 	}
 	async listMembers(teamSessionId: string, sourceRuntimeSessionId: string) {
 		const session = await this.options.readSession(teamSessionId);
-		if (!Object.values(session.memberRuntime).some((state) => state.sessionId === sourceRuntimeSessionId)) {
+		const caller = Object.entries(session.memberRuntime).find(
+			([, state]) => state.sessionId === sourceRuntimeSessionId,
+		);
+		if (!caller) {
 			throw new Error("Source session is not a persistent member of this Agent Team");
 		}
+		const sourceMemberId = caller[0];
 		const document = await this.options.readDocument();
 		const team = document.teams.find((candidate) => candidate.id === session.teamId);
 		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
+		const modelControlByParticipantId =
+			sourceMemberId === session.leaderMemberId
+				? buildLeaderModelControlByParticipantId({
+						team,
+						preferencesByMemberId: await this.readPreferencesForTeam(team),
+						availableModels: this.readAvailableModelsForSession(sourceRuntimeSessionId),
+					})
+				: undefined;
 		return buildTeamRosterSnapshot(document, team, {
 			capabilitiesByParticipantId: Object.fromEntries(
 				Object.entries(session.memberRuntime).map(([participantId, state]) => {
@@ -777,7 +812,68 @@ export class TeamTurnCoordinator {
 					this.options.eventHub.isTurnActive(state.sessionId) ? "running" : "idle",
 				]),
 			),
+			...(modelControlByParticipantId && Object.keys(modelControlByParticipantId).length > 0
+				? { modelControlByParticipantId }
+				: {}),
 		});
+	}
+
+	private async resolveMemberModelOverride(
+		session: TeamSessionDocument,
+		sourceMemberId: string,
+		targetMemberIds: readonly string[],
+		modelKey?: string,
+		reasoning?: string,
+	): Promise<TeamWorkItemModelOverride | undefined> {
+		const document = await this.options.readDocument();
+		const team = document.teams.find((candidate) => candidate.id === session.teamId);
+		if (!team) throw new Error(`Agent team not found: ${session.teamId}`);
+		const preferencesByMemberId = await this.readPreferencesForTeam(team);
+		const leaderRuntimeId = session.memberRuntime[session.leaderMemberId]?.sessionId;
+		return resolveLeaderModelOverride({
+			team,
+			sourceMemberId,
+			targetMemberIds,
+			preferencesByMemberId,
+			availableModels: this.readAvailableModelsForSession(leaderRuntimeId),
+			modelKey,
+			reasoning,
+		});
+	}
+
+	private async readPreferencesForTeam(
+		team: TeamDefinition,
+	): Promise<Readonly<Record<string, TeamMemberModelPreference>>> {
+		if (this.options.listMemberModelPreferences) {
+			return this.options.listMemberModelPreferences(team);
+		}
+		if (!this.options.readMemberModelPreference) return {};
+		const entries = await Promise.all(
+			team.members.map(async (member) => {
+				const preference = await this.options.readMemberModelPreference?.(team.id, member.id);
+				return preference?.agentProfileId === member.binding.agentProfileId
+					? ([member.id, preference] as const)
+					: null;
+			}),
+		);
+		return Object.fromEntries(
+			entries.filter((entry): entry is readonly [string, TeamMemberModelPreference] => entry !== null),
+		);
+	}
+
+	private readAvailableModelsForSession(runtimeSessionId?: string): readonly AvailableModelDescriptor[] {
+		if (this.options.readAvailableModels) return this.options.readAvailableModels();
+		const runtime = this.options.runtime() as RuntimeHost & {
+			readSessionAvailableModels?: (sessionId: string) => readonly AvailableModelDescriptor[];
+		};
+		if (runtimeSessionId && typeof runtime.readSessionAvailableModels === "function") {
+			try {
+				return runtime.readSessionAvailableModels(runtimeSessionId);
+			} catch {
+				return [];
+			}
+		}
+		return [];
 	}
 
 	private async recordTaskAdmission(sessionId: string, item: TeamWorkItem, created: boolean): Promise<void> {

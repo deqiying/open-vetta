@@ -100,6 +100,8 @@ export interface TeamMemberRuntimeState {
 	readonly assignmentFingerprint?: string;
 	/** 已生效的团队名册指纹；队长、成员或队友职责变化时，已有成员也要重建提示词。 */
 	readonly rosterFingerprint?: string;
+	/** 仅主控使用：已生效的成员可控模型列表指纹，变更时只重建主控提示词。 */
+	readonly leaderModelPolicyFingerprint?: string;
 	readonly deliveredEventIds: readonly string[];
 	/** Latest immutable public checkpoint referenced by this member's private context. */
 	readonly sharedCheckpointId?: string;
@@ -326,6 +328,7 @@ export interface TeamSessionActivity {
 	readonly sourceMemberId: string;
 	readonly targetMemberId: string;
 	readonly objective: string;
+	readonly modelOverride?: { readonly modelKey: string; readonly reasoning?: string };
 	readonly state: "queued" | "running" | "waiting" | "attention-required" | "completed" | "failed" | "cancelled";
 	readonly timestamp: number;
 }

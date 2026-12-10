@@ -25,6 +25,8 @@ export async function reconfigureTeamMemberRuntime(input: {
 	readonly assignmentFingerprint?: string;
 	/** 渲染进提示词的团队名册指纹；队友、队长变动不改本成员的 Profile 与任务书，也必须重开。 */
 	readonly rosterFingerprint?: string;
+	/** 仅主控使用：成员模型可控范围变化时只重开主控提示词。 */
+	readonly leaderModelPolicyFingerprint?: string;
 	readonly runtime: TeamMemberRuntimeReconfigurationHost;
 	readonly resolveConfig: (sessionPath: string) => Promise<SessionConfig>;
 	readonly persist: (session: TeamSessionDocument) => Promise<void>;
@@ -42,7 +44,8 @@ export async function reconfigureTeamMemberRuntime(input: {
 		current.agentProfileId === input.agentProfileId &&
 		current.agentProfileRevision === input.agentProfileRevision &&
 		current.assignmentFingerprint === input.assignmentFingerprint &&
-		current.rosterFingerprint === input.rosterFingerprint
+		current.rosterFingerprint === input.rosterFingerprint &&
+		current.leaderModelPolicyFingerprint === input.leaderModelPolicyFingerprint
 	) {
 		return input.session;
 	}
@@ -72,6 +75,7 @@ export async function reconfigureTeamMemberRuntime(input: {
 					agentProfileRevision: input.agentProfileRevision,
 					assignmentFingerprint: input.assignmentFingerprint,
 					rosterFingerprint: input.rosterFingerprint,
+					leaderModelPolicyFingerprint: input.leaderModelPolicyFingerprint,
 				},
 			},
 		};

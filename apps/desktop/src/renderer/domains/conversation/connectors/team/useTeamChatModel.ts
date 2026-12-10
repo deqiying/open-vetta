@@ -1001,7 +1001,9 @@ export function useTeamChatModel(
 			history,
 			attachments,
 			members,
-			...(session?.leaderMemberId ? { leaderMemberId: session.leaderMemberId } : {}),
+			...((session?.leaderMemberId ?? team?.leaderMemberId)
+				? { leaderMemberId: session?.leaderMemberId ?? team?.leaderMemberId }
+				: {}),
 			feedItems,
 			...(pendingLabel ? { pendingLabel } : {}),
 			editorEnabled: Boolean(session || createNewSession || preferredSessionId) && !memberViewId,

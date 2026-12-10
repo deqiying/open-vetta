@@ -320,6 +320,7 @@ export {
 export type {
 	ModelSelectorFavorites,
 	ModelSelectorLabels,
+	ModelSelectorMultiSelect,
 	ModelSelectorOptionView,
 	ModelSelectorProviderGroup,
 	ModelSelectorTarget,

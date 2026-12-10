@@ -149,6 +149,21 @@ export interface ModelSelectorTargets {
 	readonly onSelect: (id: string) => void;
 }
 
+/** 多选模型池模式配置；不传则保持常规单选模式。 */
+export interface ModelSelectorMultiSelect {
+	readonly selectedKeys: ReadonlySet<string>;
+	readonly onToggle: (key: string) => void;
+	/** 已勾选但当前目录已下架/不可用的条目，展示在列表顶部以便清理。 */
+	readonly unavailableItems?: readonly {
+		readonly key: string;
+		readonly label: string;
+		readonly removeLabel: string;
+		readonly onRemove: () => void;
+	}[];
+	/** 未勾选任何模型时的轻量提示。 */
+	readonly emptyHint?: string;
+}
+
 export interface ModelSelectorViewProps {
 	selectedModel?: string;
 	selectedOption: ModelSelectorOptionView | null;
@@ -203,6 +218,10 @@ export interface ModelSelectorViewProps {
 	trigger?: { readonly label: string; readonly icon?: string; readonly reasoningLabel?: string };
 	/** 选中模型、空值项或档位后都不关闭菜单（例如还要接着给别的成员选）。 */
 	keepOpenOnSelect?: boolean;
+	/** 右侧模型面板顶部的可选控制区（位于搜索栏上方）。 */
+	panelHeader?: ReactNode;
+	/** 多选模型池模式；提供后点击模型行切换勾选态并保留搜索词，且隐藏单选空值项与推理档位栏。 */
+	multiSelect?: ModelSelectorMultiSelect;
 }
 
 const MODEL_ITEM_SELECTOR = "[data-model-key]";
@@ -274,6 +293,8 @@ export function ModelSelectorView({
 	targets,
 	trigger,
 	keepOpenOnSelect = false,
+	panelHeader,
+	multiSelect,
 }: ModelSelectorViewProps): JSX.Element {
 	const [openState, setOpenState] = useState(false);
 	// 宿主可以传 open 来控制（例如快捷键唤起）；不传就由视图自己管。
@@ -446,12 +467,19 @@ export function ModelSelectorView({
 	// 宿主的回调会随会话状态换引用；经 ref 取最新值，行组件的 memo 才不会被它们打穿。
 	const onModelSelectRef = useRef(onModelSelect);
 	onModelSelectRef.current = onModelSelect;
+	const multiSelectRef = useRef(multiSelect);
+	multiSelectRef.current = multiSelect;
 	const reasoningModelKeysRef = useRef(reasoningModelKeys);
 	reasoningModelKeysRef.current = reasoningModelKeys;
 	const keepOpenRef = useRef(keepOpenOnSelect);
 	keepOpenRef.current = keepOpenOnSelect;
 	const handleModelSelect = useCallback(
 		(model: ModelSelectorOptionView, event: Event) => {
+			if (multiSelectRef.current) {
+				event.preventDefault();
+				multiSelectRef.current.onToggle(model.key);
+				return;
+			}
 			onModelSelectRef.current(model.key);
 			// 带推理档位的模型：留着菜单，底部推理条会随新的选中项刷出档位。
 			if (keepOpenRef.current || reasoningModelKeysRef.current?.has(model.key)) event.preventDefault();
@@ -462,9 +490,11 @@ export function ModelSelectorView({
 		[searching],
 	);
 
+	const multiSelectKeys = multiSelect?.selectedKeys;
 	const listContext = useMemo<ModelListContext>(
 		() => ({
 			selectedModel,
+			multiSelectKeys,
 			defaultKey,
 			favorites,
 			providerHeaderClassName,
@@ -480,6 +510,7 @@ export function ModelSelectorView({
 		}),
 		[
 			selectedModel,
+			multiSelectKeys,
 			defaultKey,
 			favorites,
 			providerHeaderClassName,
@@ -590,6 +621,17 @@ export function ModelSelectorView({
 								</div>
 							)}
 							<div className="flex w-80 min-w-0 shrink flex-col p-1">
+								{panelHeader && (
+									<div
+										className="mb-1 shrink-0 border-b border-border/40 px-1.5 pb-1.5 pt-1"
+										onClick={(event) => event.stopPropagation()}
+										onKeyDown={(event) => {
+											if (event.key !== "Escape") event.stopPropagation();
+										}}
+									>
+										{panelHeader}
+									</div>
+								)}
 								<div className="flex shrink-0 items-center gap-0.5 p-0.5">
 									<div className="relative min-w-0 flex-1" onKeyDown={handleSearchKeyDown}>
 										<span
@@ -635,7 +677,7 @@ export function ModelSelectorView({
 										</button>
 									)}
 								</div>
-								{emptyOption && (
+								{!multiSelect && emptyOption && (
 									<>
 										<DropdownMenuItem
 											aria-current={!selectedModel ? "true" : undefined}
@@ -649,6 +691,33 @@ export function ModelSelectorView({
 										</DropdownMenuItem>
 										<DropdownMenuSeparator />
 									</>
+								)}
+								{multiSelect && (multiSelect.unavailableItems?.length ?? 0) > 0 && (
+									<div className="mb-1 flex shrink-0 flex-col gap-0.5 rounded-md border border-destructive/30 bg-destructive/5 p-1">
+										{multiSelect.unavailableItems?.map((item) => (
+											<div
+												key={item.key}
+												className="flex items-center justify-between gap-2 px-1.5 py-0.5 text-[11px] text-destructive"
+											>
+												<span className="min-w-0 flex-1 truncate font-mono">{item.label}</span>
+												<button
+													type="button"
+													aria-label={item.removeLabel}
+													title={item.removeLabel}
+													onClick={(event) => {
+														event.stopPropagation();
+														item.onRemove();
+													}}
+													className="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-destructive/15"
+												>
+													<span aria-hidden="true" className="icon-[solar--close-circle-linear] size-3.5" />
+												</button>
+											</div>
+										))}
+									</div>
+								)}
+								{multiSelect && multiSelect.selectedKeys.size === 0 && multiSelect.emptyHint && (
+									<p className="px-2 pb-1 text-[11px] text-muted-foreground">{multiSelect.emptyHint}</p>
 								)}
 								{!favoritesEmpty && (
 					<DropdownMenuLabel className={COMPACT_LABEL_CLASS}>{listTitle}</DropdownMenuLabel>
@@ -685,7 +754,7 @@ export function ModelSelectorView({
 								)}
 							</div>
 						</div>
-						{menuLevels.length > 0 && (
+						{!multiSelect && menuLevels.length > 0 && (
 							<div
 								data-slot="model-selector-reasoning-bar"
 								className="relative shrink-0 overflow-hidden border-t border-border/40"
@@ -862,6 +931,7 @@ type ListEntry =
 /** 列表项渲染所需的一切。整体 memo 成一个对象，行组件的 memo 才不会被它打穿。 */
 interface ModelListContext {
 	readonly selectedModel?: string;
+	readonly multiSelectKeys?: ReadonlySet<string>;
 	readonly defaultKey?: string;
 	readonly favorites?: ModelSelectorFavorites;
 	readonly providerHeaderClassName?: string;
@@ -897,11 +967,13 @@ function ListEntryView({
 		);
 	}
 	const { model } = entry;
-	const { favorites } = context;
+	const { favorites, multiSelectKeys } = context;
+	const multiSelectMode = multiSelectKeys !== undefined;
 	return (
 		<ModelRow
 			model={model}
-			selected={model.key === context.selectedModel}
+			selected={multiSelectMode ? multiSelectKeys.has(model.key) : model.key === context.selectedModel}
+			multiSelect={multiSelectMode}
 			isDefault={model.key === context.defaultKey}
 			isFavorite={favorites ? favorites.keys.has(model.key) : undefined}
 			favoriteLabels={favorites?.labels}
@@ -1114,6 +1186,7 @@ function ModelRowLabel({ model }: { readonly model: ModelSelectorOptionView }): 
 const ModelRow = memo(function ModelRow({
 	model,
 	selected,
+	multiSelect = false,
 	isDefault,
 	isFavorite,
 	favoriteLabels,
@@ -1131,6 +1204,7 @@ const ModelRow = memo(function ModelRow({
 }: {
 	readonly model: ModelSelectorOptionView;
 	readonly selected: boolean;
+	readonly multiSelect?: boolean;
 	readonly isDefault: boolean;
 	/** undefined 表示宿主没有接收藏功能，不渲染星标。 */
 	readonly isFavorite?: boolean;
@@ -1151,10 +1225,24 @@ const ModelRow = memo(function ModelRow({
 	return (
 		<DropdownMenuItem
 			data-model-key={model.key}
-			aria-current={selected ? "true" : undefined}
+			{...(multiSelect ? { role: "menuitemcheckbox" as const, "aria-checked": selected } : {})}
+			aria-current={!multiSelect && selected ? "true" : undefined}
 			className={cn(COMPACT_ITEM_CLASS, "group h-10", selected && "bg-accent text-accent-foreground", itemClassName)}
 			onSelect={(event) => onSelect(model, event)}
 		>
+			{multiSelect && (
+				<span
+					aria-hidden="true"
+					className={cn(
+						"flex size-3.5 shrink-0 items-center justify-center rounded border transition-colors",
+						selected
+							? "border-primary bg-primary text-primary-foreground"
+							: "border-border bg-background/60 text-transparent",
+					)}
+				>
+					<span className="icon-[solar--check-read-linear] size-2.5" />
+				</span>
+			)}
 			<ModelRowLabel model={model} />
 			{info && (
 				<ModelInfoButton

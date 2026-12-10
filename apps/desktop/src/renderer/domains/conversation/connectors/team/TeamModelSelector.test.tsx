@@ -61,6 +61,7 @@ const members: TeamComposerViewModel["members"] = [
 const baseModel: TeamComposerViewModel = {
 	teamId: "team",
 	activeSessionId: "session",
+	leaderMemberId: "leader",
 	members,
 	draft: "",
 	history: [],
@@ -324,5 +325,46 @@ describe("team model selector", () => {
 		await user.click(screen.getByRole("menuitem", { name: "跟随会话默认" }));
 		await waitFor(() => expect(saved).toEqual({}));
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("lets non-leader members toggle leader control and check a model pool directly in TeamModelSelector", async () => {
+		mount();
+		const user = await openMenu();
+
+		// Leader target does NOT expose the leader-control switch.
+		await user.click(target("负责人"));
+		expect(screen.queryByRole("switch", { name: "可由主控控制" })).toBeNull();
+
+		// Non-leader target exposes the switch; toggling ON opens multi-select model pool mode.
+		await user.click(target("开发者"));
+		const toggle = screen.getByRole("switch", { name: "可由主控控制" });
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		await user.click(toggle);
+
+		await waitFor(() => expect(saved.builder?.leaderControl?.enabled).toBe(true));
+		expect(screen.getByRole("tab", { name: "主控可选 (0)" }).getAttribute("aria-selected")).toBe("true");
+
+		// Check two models in sequence directly in the menu.
+		await user.click(screen.getByRole("menuitemcheckbox", { name: /Model A/ }));
+		await user.click(screen.getByRole("menuitemcheckbox", { name: /Model B/ }));
+		await waitFor(() =>
+			expect(saved.builder?.leaderControl).toEqual({
+				enabled: true,
+				allowedModelKeys: ["provider/a", "provider/b"],
+			}),
+		);
+		expect(target("开发者").textContent).toContain("主控可选 · 2 个模型");
+
+		// Switching to fallback tab sets fallback model without wiping the model pool.
+		await user.click(screen.getByRole("tab", { name: "默认回退" }));
+		await user.click(modelItem("Model C"));
+		await waitFor(() =>
+			expect(saved.builder).toEqual({
+				agentProfileId: "builder",
+				modelKey: "provider/c",
+				leaderControl: { enabled: true, allowedModelKeys: ["provider/a", "provider/b"] },
+			}),
+		);
+		expect(target("开发者").textContent).toContain("Model C · 主控可选(2)");
 	});
 });
