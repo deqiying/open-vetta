@@ -269,7 +269,10 @@ function checkDesktopRendererMcpImports(posixPath, text, findings) {
 				`${posixPath}: desktop renderer must import MCP runtime values from @vetta/runtime-mcp/browser (${specifier})`,
 			);
 		}
-		if (!isTestFile && (specifier === "@vetta/runtime-core" || specifier === "@vetta/ai")) {
+		if (
+			!isTestFile &&
+			(specifier === "@vetta/runtime-core" || specifier === "@vetta/ai" || specifier === "@vetta/ssh-transport")
+		) {
 			findings.push(
 				`${posixPath}: desktop renderer must not value-import Node-backed root entry ${specifier}; use a browser-safe subpath or import type`,
 			);

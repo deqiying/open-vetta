@@ -49,4 +49,27 @@ describe("platform Runtime package boundary", () => {
 			"packages/runtime-desktop/src/composition.ts: libs/plugins must not import app package (@vetta/desktop)",
 		);
 	});
+
+	it("rejects Desktop Renderer value imports from Node-backed @vetta/ssh-transport root entry", () => {
+		expect(
+			findPackageBoundaryViolations(
+				"apps/desktop/src/renderer/domains/abilities/components/AbilitiesManagePage.tsx",
+				'import { isSshProjectUri } from "@vetta/ssh-transport";',
+			),
+		).toContainEqual(
+			expect.stringContaining("desktop renderer must not value-import Node-backed root entry @vetta/ssh-transport"),
+		);
+		expect(
+			findPackageBoundaryViolations(
+				"apps/desktop/src/renderer/domains/abilities/components/AbilitiesManagePage.tsx",
+				'import { isSshProjectUri } from "@vetta/ssh-transport/project-uri";',
+			),
+		).toEqual([]);
+		expect(
+			findPackageBoundaryViolations(
+				"apps/desktop/src/renderer/shared/hooks/useSshHost.ts",
+				'import type { SshHost } from "@vetta/ssh-transport";',
+			),
+		).toEqual([]);
+	});
 });

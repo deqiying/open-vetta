@@ -257,7 +257,7 @@ function createMemoryResourceAccess(files: Map<string, string>): ResourceAccessP
 			resolve: (...segments) => path.posix.resolve(...segments),
 			join: (...segments) => path.posix.join(...segments),
 			dirname: (value) => path.posix.dirname(value),
-			basename: (value, suffix) => path.posix.basename(value, suffix),
+			basename: (value) => path.posix.basename(value),
 			relative: (from, to) => path.posix.relative(from, to),
 			isAbsolute: (value) => path.posix.isAbsolute(value),
 		},
