@@ -175,6 +175,69 @@ describe("ContextRing", () => {
 		await unmount();
 	});
 
+	it("cross-highlights the matching bar segment and legend row on hover or focus", async () => {
+		const { container, unmount } = render({ ...model, details: details() });
+		try {
+			await toggle(container);
+
+			const panel = popover();
+			const toolsSegment = panel?.querySelector<HTMLButtonElement>('button[aria-label="group:tools"]');
+			const conversationSegment = panel?.querySelector<HTMLButtonElement>('button[aria-label="group:conversation"]');
+			const legendRows = [...(panel?.querySelectorAll<HTMLButtonElement>("button:not([aria-label])") ?? [])];
+			const toolsRow = legendRows.find((row) => row.textContent?.includes("group:tools"));
+			const conversationRow = legendRows.find((row) => row.textContent?.includes("group:conversation"));
+			if (!toolsSegment || !conversationSegment || !toolsRow || !conversationRow) {
+				throw new Error("missing overview bar segments or legend rows");
+			}
+
+			// 初始无高亮，进入某分段时该段和对应列表行高亮、其余分段退暗。
+			expect(toolsSegment.dataset.state).toBeUndefined();
+			expect(conversationSegment.dataset.state).toBeUndefined();
+
+			await act(async () => {
+				toolsSegment.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+			});
+			expect(toolsSegment.dataset.state).toBe("active");
+			expect(conversationSegment.dataset.state).toBe("dimmed");
+			expect(toolsRow.dataset.state).toBe("active");
+			expect(conversationRow.dataset.state).toBeUndefined();
+
+			// 移到另一条列表行时，上方分段同步切换高亮。
+			await act(async () => {
+				conversationRow.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+			});
+			expect(toolsSegment.dataset.state).toBe("dimmed");
+			expect(conversationSegment.dataset.state).toBe("active");
+			expect(toolsRow.dataset.state).toBeUndefined();
+			expect(conversationRow.dataset.state).toBe("active");
+
+			// 指针移出列表容器后恢复默认态。
+			await act(async () => {
+				conversationRow.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: panel }));
+			});
+			expect(toolsSegment.dataset.state).toBeUndefined();
+			expect(conversationSegment.dataset.state).toBeUndefined();
+			expect(conversationRow.dataset.state).toBeUndefined();
+
+			// 键盘聚焦与失焦同样驱动联动并恢复。
+			await act(async () => {
+				toolsSegment.focus();
+			});
+			expect(toolsSegment.dataset.state).toBe("active");
+			expect(conversationSegment.dataset.state).toBe("dimmed");
+			expect(toolsRow.dataset.state).toBe("active");
+
+			await act(async () => {
+				toolsSegment.blur();
+			});
+			expect(toolsSegment.dataset.state).toBeUndefined();
+			expect(conversationSegment.dataset.state).toBeUndefined();
+			expect(toolsRow.dataset.state).toBeUndefined();
+		} finally {
+			await unmount();
+		}
+	});
+
 	it("opens the selected group as a second pane and returns to the overview", async () => {
 		const { container, unmount } = render({ ...model, details: details() });
 		await toggle(container);

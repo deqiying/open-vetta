@@ -174,7 +174,7 @@ export function ContextRingContent({
 			{...props}
 			// 与模型选择、待办弹层同一层皮：沿用外投影与深色细线，底色换成同款毛玻璃。
 			className={cn(
-				"max-h-[min(420px,calc(100vh-120px))] w-[min(340px,calc(100vw-24px))] gap-3.5 overflow-hidden p-3.5",
+				"max-h-[min(420px,calc(100vh-120px))] w-[min(340px,calc(100vw-24px))] gap-3 overflow-hidden p-3.5",
 				FROSTED_SURFACE_CLASS,
 				className,
 			)}
@@ -324,7 +324,7 @@ function UsageReadout({ model }: { model: ContextRingModel }): JSX.Element {
 	);
 }
 
-/** 分段色块（每组一块矩形，可点）和下面的分组列表。 */
+/** 分段细条（每组一段，可点，外包透明垂直热区便于点击）和下面的分组列表。 */
 function OverviewPane({
 	details,
 	onSelect,
@@ -333,32 +333,52 @@ function OverviewPane({
 	onSelect: (group: ContextRingDetailGroupKind) => void;
 }): JSX.Element {
 	const segments = useMemo(() => buildContextRingBarSegments(details.groups), [details.groups]);
+	const [hoveredGroup, setHoveredGroup] = useState<ContextRingDetailGroupKind | null>(null);
 	return (
 		<>
-			<div className="flex h-7 shrink-0 gap-0.5 px-0.5">
+			<div
+				className="-my-1.5 flex shrink-0 px-0.5"
+				onMouseLeave={() => setHoveredGroup(null)}
+			>
 				{segments.map((segment) => {
 					const group = details.groups.find((item) => item.id === segment.id);
+					const state = hoveredGroup === null ? undefined : hoveredGroup === segment.id ? "active" : "dimmed";
 					return (
 						<button
 							key={segment.id}
 							type="button"
 							title={group ? `${group.title} · ${group.tokens} · ${group.share}` : undefined}
 							aria-label={group?.title}
+							data-state={state}
 							onClick={() => onSelect(segment.id)}
-							style={{ width: `${segment.percent}%`, backgroundColor: GROUP_COLORS[segment.id] }}
-							className="h-full min-w-1 rounded-md transition-opacity hover:opacity-80"
-						/>
+							onMouseEnter={() => setHoveredGroup(segment.id)}
+							onFocus={() => setHoveredGroup(segment.id)}
+							onBlur={() => setHoveredGroup((current) => (current === segment.id ? null : current))}
+							style={{ width: `${segment.percent}%` }}
+							// 间隙算在段内，指针滑过相邻分段时不会落空；上下 py-1.5 保持舒适热区，外层 -my-1.5 抵消视觉占位。
+							className="group/segment flex min-w-1.5 items-center py-1.5 pr-0.5 transition-opacity last:min-w-1 last:pr-0 data-[state=dimmed]:opacity-35 focus-visible:outline-none"
+						>
+							<span
+								aria-hidden="true"
+								style={{ backgroundColor: GROUP_COLORS[segment.id] }}
+								className="block h-2 w-full group-first/segment:rounded-l-full group-last/segment:rounded-r-full group-focus-visible/segment:ring-1 group-focus-visible/segment:ring-ring group-focus-visible/segment:ring-offset-1 group-focus-visible/segment:ring-offset-popover"
+							/>
+						</button>
 					);
 				})}
 			</div>
 			<ScrollFade edges="both" fadeSize={16} className="-mx-1.5 -mb-1 min-h-0 flex-1 overflow-y-auto">
-				<div className="flex flex-col pb-1">
+				<div className="flex flex-col pb-1" onMouseLeave={() => setHoveredGroup(null)}>
 					{details.groups.map((group) => (
 						<button
 							key={group.id}
 							type="button"
+							data-state={hoveredGroup === group.id ? "active" : undefined}
 							onClick={() => onSelect(group.id)}
-							className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted dark:hover:bg-card"
+							onMouseEnter={() => setHoveredGroup(group.id)}
+							onFocus={() => setHoveredGroup(group.id)}
+							onBlur={() => setHoveredGroup((current) => (current === group.id ? null : current))}
+							className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted data-[state=active]:bg-muted dark:hover:bg-card dark:data-[state=active]:bg-card"
 						>
 							<span
 								className="h-2 w-2 shrink-0 rounded-xs"
@@ -369,7 +389,7 @@ function OverviewPane({
 							<span className="text-[12px] font-medium tabular-nums text-foreground">{group.tokens}</span>
 							<span className="w-11 text-right text-[11px] tabular-nums text-muted-foreground">{group.share}</span>
 							<span
-								className="icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+								className="icon-[solar--alt-arrow-right-linear] h-3.5 w-3.5 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground group-data-[state=active]:text-muted-foreground"
 								aria-hidden="true"
 							/>
 						</button>
