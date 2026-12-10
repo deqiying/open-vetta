@@ -51,6 +51,7 @@ export function useInputBarTriggerModel({
 	activeSession,
 	focusInputRequest,
 	activityWorkspaceId,
+	hasQueueItems,
 	onExpandedChange,
 	onSend,
 	onAbort,
@@ -64,6 +65,7 @@ export function useInputBarTriggerModel({
 	activeSession: { cwd: string; runtimeId: string } | null;
 	focusInputRequest: number;
 	activityWorkspaceId?: string;
+	hasQueueItems?: boolean;
 	onExpandedChange?: (expanded: boolean) => void;
 	onSend: (overrideText?: string, context?: SendInteractionContext) => Promise<void>;
 	onAbort: () => Promise<void>;
@@ -82,6 +84,7 @@ export function useInputBarTriggerModel({
 	const { drawerActiveTab, setDrawerActiveTab, openTodoPanel } = useInputBarPanelModel(
 		activeSession,
 		activityWorkspaceId,
+		{ hasQueueItems },
 	);
 
 	const slashOpen = trigger?.kind === "slash";

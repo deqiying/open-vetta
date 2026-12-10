@@ -661,9 +661,12 @@
 			"imageBadge": "Image {{index}}"
 		},
 		"drawer": {
+			"collapse": "Collapse",
+			"expand": "Expand",
 			"permissionDesc": "Awaiting confirmation",
 			"permissionLabel": "Permission request",
 			"queueDelete": "Remove",
+			"queueEdit": "Edit",
 			"contextCompaction": "Compact context",
 			"queueDesc": "{{count}} queued",
 			"queueEmpty": "No queued messages",

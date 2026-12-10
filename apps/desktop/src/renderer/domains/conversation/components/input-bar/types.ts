@@ -67,6 +67,10 @@ export interface InputBarLabels {
 		/** 多个 input action 折叠成一枚胶囊时的文案，如「3 个插件」。 */
 		activeGroup: (count: number) => string;
 	};
+	drawer?: {
+		expand: string;
+		collapse: string;
+	};
 	permission: {
 		deny: string;
 		allow: string;

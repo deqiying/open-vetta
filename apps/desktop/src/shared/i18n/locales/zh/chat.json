@@ -661,9 +661,12 @@
 			"imageBadge": "图 {{index}}"
 		},
 		"drawer": {
+			"collapse": "收起",
+			"expand": "展开",
 			"permissionDesc": "等待确认",
 			"permissionLabel": "权限请求",
 			"queueDelete": "删除",
+			"queueEdit": "编辑",
 			"contextCompaction": "压缩上下文",
 			"queueDesc": "{{count}} 条待发",
 			"queueEmpty": "暂无排队消息",

@@ -118,6 +118,7 @@ export function InputBarView({ model, className, classNames, children }: InputBa
 					items={model.drawerItems}
 					activeTabId={model.drawerActiveTab}
 					onActiveTabChange={model.actions.setDrawerActiveTab}
+					drawerLabels={model.labels.drawer}
 					permissionLabels={model.labels.permission}
 				/>
 
