@@ -23,7 +23,16 @@ export function TriggerPlugin({ onTriggerChange }: TriggerPluginProps): null {
 			const next = editorState.read(() => $readTriggerBeforeCaret());
 			const last = lastRef.current;
 			if (next === null && last === null) return;
-			if (next !== null && last !== null && next.kind === last.kind && next.query === last.query) return;
+			if (
+				next !== null &&
+				last !== null &&
+				next.kind === last.kind &&
+				next.query === last.query &&
+				next.anchor?.nodeKey === last.anchor?.nodeKey &&
+				next.anchor?.startOffset === last.anchor?.startOffset
+			) {
+				return;
+			}
 			lastRef.current = next;
 			onTriggerChangeRef.current(next);
 		});
