@@ -12,6 +12,7 @@ import {
 	contextUsageAtom,
 	currentScenarioAtom,
 	defaultConversationCwdAtom,
+	detachSessionFnRef,
 	emptySessionInputActionState,
 	lastActiveSessionAtom,
 	newSessionInputDraftKey,
@@ -32,7 +33,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { ConversationScenario } from "@vetta-org/plugin-sdk";
 import type { NewSessionHeroIdentity } from "@vetta-org/theme-ui";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TeamChatActions, TeamChatViewModel } from "../../connectors/team/teamChatModel";
 import { useSkillList } from "../../hooks/useSkillList";
@@ -269,8 +270,9 @@ export function useNewSessionPageModel(): NewSessionPageModel {
 		prefetch: true,
 	});
 
-	// 进入页面：草稿按 `new:${cwd}` 隔离恢复；其它上下文仍重置，避免串会话。
-	useEffect(() => {
+	// 进入页面：在首帧绘制前同步解绑上一会话（作废在途 openSession、拆除 IPC 订阅与事件闸门），
+	// 并按 `new:${cwd}` 隔离恢复草稿；其余上下文一并重置，避免后台旧会话事件回写 60% 等残留状态。
+	useLayoutEffect(() => {
 		// 会话对象只是发送路由，不改变当前新会话的草稿身份。这样切换普通
 		// 对话、单 Agent 与 Team 时，用户正在编辑的正文和附件保持可见。
 		switchSessionInputDraftScope(draftKey);
@@ -281,6 +283,8 @@ export function useNewSessionPageModel(): NewSessionPageModel {
 		// 清空 input-action / 知识检索工作集，并关掉 hardIsolation contribution mode。
 		// 各既有会话的持久化状态仍在 sessionInputActionStateMap，切回可恢复。
 		applyInputActionWorkingState(emptySessionInputActionState());
+		// 主动解绑旧会话：拆除订阅、关闭事件归属闸门、递增 openSessionToken 并清空会话级 atom。
+		detachSessionFnRef.current?.();
 		// 重置输入栏 action 的两道可见性闸门，避免继承上个会话（如批量任务）的隐藏态：
 		// 1) 对话场景置为新建普通对话的默认 "conversation"（与 session.create 落库一致），
 		//    否则残留 "batch" 会让 fail-closed 过滤把默认 action 全部隐藏。
@@ -288,10 +292,9 @@ export function useNewSessionPageModel(): NewSessionPageModel {
 		//    不含 generate_image，会让 requiresActiveTool 闸门继续隐藏「图像生成」。
 		if (!isTeamTarget(targetKey)) setCurrentScenario("conversation");
 		setActiveToolNames(null);
-		// 清掉上一个会话残留的上下文用量，避免 ContextRing 显示旧会话的百分比。
+		// 隔离测试环境未挂载 useSessionManager 时兜底清空关键 atom。
 		setContextUsage(null);
 		setCompactionEligibility({ status: "unknown" });
-		// 清掉 activeSession，避免 InputBar 的 todo 抽屉等仍读取旧会话状态。
 		setActiveSession(null);
 		setPendingSessionCreation(null);
 		// 用户主动进入新会话页后，不应在后续刷新/回到根路由时恢复旧会话。

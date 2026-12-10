@@ -254,3 +254,105 @@ it("会话 A 仍在流式输出时新建会话 B，A 的事件不得写进 B 的
 		await opening;
 	});
 });
+
+it("从 60% 上下文的会话 A 切到会话 B 时，在 B 水合完成前即刻清空旧上下文用量", { timeout: 30_000 }, async () => {
+	const { activeSessionAtom, chatMessagesAtom, contextUsageAtom, inputValueAtom } = await import(
+		"@shared/store/atoms"
+	);
+	const { useSessionManager } = await import("./useSessionManager");
+	const store = getDefaultStore();
+	store.set(activeSessionAtom, null);
+	store.set(chatMessagesAtom, []);
+	store.set(contextUsageAtom, null);
+	store.set(inputValueAtom, "");
+
+	const sessionBPath = "C:\\sessions\\b.jsonl";
+	let resolveBState: ((value: unknown) => void) | undefined;
+	let notifyBStateEntered: (() => void) | undefined;
+	const bStateEntered = new Promise<void>((resolve) => {
+		notifyBStateEntered = resolve;
+	});
+	const sessionApi = {
+		autoTitle: vi.fn(),
+		create: vi.fn(async (config: { sessionPath?: string }) => ({
+			cwd,
+			sessionId: config.sessionPath === sessionAPath ? "runtime-a" : "runtime-b",
+			sessionPath: config.sessionPath ?? sessionBPath,
+		})),
+		getFullHistory: vi.fn(async () => []),
+		openViewer: vi.fn(async () => ({ history: [] })),
+		getQueueState: vi.fn(async () => ({ paused: false, entries: [] })),
+		getSessionPath: vi.fn(async (sessionId: string) => (sessionId === "runtime-a" ? sessionAPath : sessionBPath)),
+		getState: vi.fn(async (sessionId: string) => {
+			if (sessionId === "runtime-a") {
+				return {
+					activeToolNames: [],
+					contextPercent: 60,
+					contextTokens: 60_000,
+					contextWindow: 100_000,
+					executionMode: "full-access" as const,
+					isStreaming: false,
+					messageCount: 2,
+					model: null,
+					scenario: "project" as const,
+				};
+			}
+			return await new Promise((resolve) => {
+				resolveBState = resolve;
+				notifyBStateEntered?.();
+			});
+		}),
+		prompt: mocks.prompt,
+		subscribe: vi.fn(async () => () => undefined),
+		updateSettings: vi.fn(async () => undefined),
+	};
+	Object.defineProperty(window, "vetta", {
+		configurable: true,
+		value: {
+			batchTasks: { resumeTaskWithText: vi.fn() },
+			config: { get: vi.fn(async () => ({})) },
+			dialog: { persistImages: vi.fn() },
+			session: withSessionAttach(sessionApi),
+		},
+	});
+
+	function RootLayoutProbe() {
+		rootLayoutManager = useSessionManager();
+		return null;
+	}
+
+	await act(async () => {
+		root = createRoot(container as HTMLDivElement);
+		root.render(createElement(RootLayoutProbe));
+	});
+
+	await act(async () => {
+		await rootLayoutManager?.openSession(cwd, sessionAPath);
+	});
+	expect(store.get(contextUsageAtom)).toMatchObject({ percent: 60, contextTokens: 60_000, contextWindow: 100_000 });
+
+	let openingB: Promise<void> | undefined;
+	await act(async () => {
+		openingB = rootLayoutManager?.openSession(cwd, sessionBPath);
+		await bStateEntered;
+	});
+
+	// B 尚未完成 getState 水合，此时不得继续显示 A 的 60%。
+	expect(store.get(contextUsageAtom)).toBeNull();
+
+	resolveBState?.({
+		activeToolNames: [],
+		contextPercent: 0,
+		contextTokens: 0,
+		contextWindow: 100_000,
+		executionMode: "full-access" as const,
+		isStreaming: false,
+		messageCount: 0,
+		model: null,
+		scenario: "project" as const,
+	});
+	await act(async () => {
+		await openingB;
+	});
+	expect(store.get(contextUsageAtom)).toMatchObject({ percent: 0, contextTokens: 0, contextWindow: 100_000 });
+});

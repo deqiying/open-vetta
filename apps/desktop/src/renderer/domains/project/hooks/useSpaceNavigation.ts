@@ -9,6 +9,7 @@ import {
 	activeSessionAtom,
 	conversationBucketCwd,
 	defaultConversationCwdAtom,
+	detachSessionFnRef,
 	openSessionFnRef,
 	pendingSessionCreationAtom,
 	pendingSessionOpenAtom,
@@ -216,6 +217,7 @@ export function useSpaceNavigation() {
 				console.warn("[space] restore location failed", error);
 			}
 			if (current() && defaultCwd) {
+				detachSessionFnRef.current?.();
 				store.set(activeSessionAtom, null);
 				store.set(pendingSessionCreationAtom, null);
 				await navigate({ to: "/new-session/$cwd", params: { cwd: encodeURIComponent(defaultCwd) } });

@@ -68,7 +68,7 @@ export const DefaultInputBarConnector = memo(function DefaultInputBarConnector(p
 		goalMode,
 		disabled: !session.hasSession,
 	});
-	const contextUsageModel = useDefaultContextRingModel(true);
+	const contextUsageModel = useDefaultContextRingModel(true, Boolean(session.activeSession));
 	const canSend = composingGoal
 		? session.hasSession && !session.isStreaming && !session.isBlank && !goalMode.busy
 		: session.hasSession &&
