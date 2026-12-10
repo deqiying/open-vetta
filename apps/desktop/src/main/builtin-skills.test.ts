@@ -2,9 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const files = vi.hoisted(() => ({ manifest: "{}" }));
 const catalog = vi.hoisted(() => ({ entries: {} as Record<string, string> }));
+const electronState = vi.hoisted(() => ({
+	app: { isPackaged: false, getAppPath: () => "/repo/apps/desktop" } as
+		| { isPackaged?: boolean; getAppPath?: () => string }
+		| undefined,
+}));
 
 vi.mock("electron", () => ({
-	app: { isPackaged: false, getAppPath: () => "/repo/apps/desktop" },
+	get app() {
+		return electronState.app;
+	},
 }));
 
 // 复刻 i18next 行为：缺 key 时回吐的是去掉 ns 前缀的 key。
@@ -17,7 +24,7 @@ vi.mock("node:fs", () => ({
 	readFileSync: () => files.manifest,
 }));
 
-import { builtinSkillText, readBuiltinSkillsManifest } from "./builtin-skills.js";
+import { builtinSkillText, getBuiltinSkillsDir, readBuiltinSkillsManifest } from "./builtin-skills.js";
 
 const MANIFEST = {
 	"create-skill": {
@@ -43,8 +50,25 @@ const MANIFEST = {
 	},
 };
 
+describe("getBuiltinSkillsDir", () => {
+	beforeEach(() => {
+		electronState.app = { isPackaged: false, getAppPath: () => "/repo/apps/desktop" };
+	});
+
+	it("在非 Electron 宿主（app 缺失或缺少 getAppPath）下不抛异常并回退到 cwd 候选目录", () => {
+		electronState.app = undefined;
+		expect(() => getBuiltinSkillsDir()).not.toThrow();
+		expect(getBuiltinSkillsDir()).toBeTruthy();
+
+		electronState.app = { isPackaged: false };
+		expect(() => getBuiltinSkillsDir()).not.toThrow();
+		expect(getBuiltinSkillsDir()).toBeTruthy();
+	});
+});
+
 describe("readBuiltinSkillsManifest", () => {
 	beforeEach(() => {
+		electronState.app = { isPackaged: false, getAppPath: () => "/repo/apps/desktop" };
 		files.manifest = JSON.stringify(MANIFEST);
 	});
 
