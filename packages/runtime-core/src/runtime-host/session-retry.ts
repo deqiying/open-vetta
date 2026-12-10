@@ -17,6 +17,15 @@ export interface RuntimeHostSessionRetryOptions {
 	readonly observationPublisher?: RuntimeObservationPublisher;
 }
 
+export interface DeferredRuntimeRetryEventStreamOptions {
+	/**
+	 * 仅在存在活动的托管重试作用域（`enterDeferral()` 尚未释放）时暂扣 error / agent_end。
+	 * 不经 `withRuntimeHostSessionRetry` 启动的回合（如队列立即发送、恢复队列、后台续跑）
+	 * 不会调用 `flushPendingError()`，必须直接放行终结事件，避免宿主 running 态永久卡住。
+	 */
+	readonly deferOnlyWhileActive?: boolean;
+}
+
 type RuntimeErrorEvent = ErrorEvent;
 type RuntimeAgentEndEvent = Extract<SessionEvent, { readonly type: "session.lifecycle" }>;
 
@@ -31,7 +40,9 @@ export function withRuntimeHostSessionRetry(
 	options: RuntimeHostSessionRetryOptions,
 ): RuntimeHostSessionAssembly {
 	const sessionId = assembly.lifecycle.sessionId;
-	const events = new DeferredRuntimeRetryEventStream(sessionId, assembly.corePorts.eventStream);
+	const events = new DeferredRuntimeRetryEventStream(sessionId, assembly.corePorts.eventStream, {
+		deferOnlyWhileActive: true,
+	});
 	const retry = new RuntimeTurnRetryCoordinator({
 		policy: options.policy,
 		emit: (event) => events.emitRetry(event),
@@ -39,15 +50,18 @@ export function withRuntimeHostSessionRetry(
 		observationContext: { sessionId },
 	});
 	const run = async (execute: () => Promise<unknown>): Promise<unknown> => {
+		const release = events.enterDeferral();
 		try {
 			const result = await retry.run(execute, () => session.retry(), options.readFailure);
 			if (isPromptReceipt(result)) return result;
 			if (options.readFailure(result)) events.flushPendingError();
-			else events.clearPendingError();
+			else events.releasePendingLifecycle();
 			return result;
 		} catch (error) {
 			if (!events.flushPendingError()) throw error;
 			return undefined;
+		} finally {
+			release();
 		}
 	};
 	const lifecycle = assembly.lifecycle;
@@ -88,6 +102,8 @@ export function withRuntimeHostSessionRetry(
 export class DeferredRuntimeRetryEventStream implements RuntimeSessionEventStream {
 	private readonly listeners = new Set<(event: SessionEvent) => void>();
 	private readonly unsubscribe: () => void;
+	private readonly deferOnlyWhileActive: boolean;
+	private deferralDepth = 0;
 	private pendingError: RuntimeErrorEvent | undefined;
 	private pendingAgentEnd: RuntimeAgentEndEvent | undefined;
 	private retryAttempts = 0;
@@ -95,13 +111,35 @@ export class DeferredRuntimeRetryEventStream implements RuntimeSessionEventStrea
 	constructor(
 		private readonly sessionId: string,
 		source: RuntimeSessionEventStream,
+		options: DeferredRuntimeRetryEventStreamOptions = {},
 	) {
+		this.deferOnlyWhileActive = options.deferOnlyWhileActive === true;
 		this.unsubscribe = source.subscribe((event) => this.accept(event));
 	}
 
 	subscribe(handler: (event: SessionEvent) => void): () => void {
 		this.listeners.add(handler);
 		return () => this.listeners.delete(handler);
+	}
+
+	/**
+	 * 开启一段受控暂扣作用域；支持并发嵌套计数。最外层释放时若仍有未放行的
+	 * error/agent_end，立即兜底放行，避免无托管者时永久吞掉回合终结事件。
+	 */
+	enterDeferral(): () => void {
+		this.deferralDepth += 1;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			this.deferralDepth = Math.max(0, this.deferralDepth - 1);
+			if (!this.deferOnlyWhileActive || this.deferralDepth > 0) return;
+			if (this.pendingError) {
+				this.flushPendingError();
+				return;
+			}
+			this.releasePendingLifecycle();
+		};
 	}
 
 	emitRetry(event: RuntimeTurnRetryEvent): void {
@@ -141,6 +179,18 @@ export class DeferredRuntimeRetryEventStream implements RuntimeSessionEventStrea
 	}
 
 	/**
+	 * 托管回合以非失败结果收尾时清理暂扣状态；若期间曾扣住 agent_end 且未被
+	 * 后续成功/取消生命周期替代，必须补放出来，避免宿主 running 落不回 false。
+	 */
+	releasePendingLifecycle(): boolean {
+		const pendingAgentEnd = this.pendingAgentEnd;
+		this.clearPendingError();
+		if (!pendingAgentEnd) return false;
+		this.broadcast(pendingAgentEnd);
+		return true;
+	}
+
+	/**
 	 * 扣住的 error 一旦放行，回合就必须同时终结。持有的 agent_end 可能缺席：
 	 * `auto_retry_start` 会清掉上一次尝试的 agent_end，而这一次尝试可能在开出
 	 * 自己的 turn 之前就抛错（session.retry() 被 sessionBusy / turnPersistence
@@ -170,10 +220,15 @@ export class DeferredRuntimeRetryEventStream implements RuntimeSessionEventStrea
 	dispose(): void {
 		this.unsubscribe();
 		this.listeners.clear();
+		this.deferralDepth = 0;
 		this.clearPendingError();
 	}
 
 	private accept(event: SessionEvent): void {
+		if (this.deferOnlyWhileActive && this.deferralDepth === 0) {
+			this.broadcast(event);
+			return;
+		}
 		if (event.channel !== "assistant" && event.type === "error") {
 			this.pendingError = event;
 			return;

@@ -230,6 +230,7 @@ export {
 	CompositeRuntimeSessionFileHistoryReader,
 	createRuntimeSessionExtensionHost,
 	DeferredRuntimeRetryEventStream,
+	type DeferredRuntimeRetryEventStreamOptions,
 	InitializationRollbackScope,
 	InMemoryRuntimeSessionMarkerIndex,
 	InMemoryRuntimeSessionValueIndex,

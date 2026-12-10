@@ -7,6 +7,7 @@ import {
 	type ChatConversationItem,
 	type ContentBlock,
 	confirmDialogAtom,
+	runningSessionPathsAtom,
 } from "@shared/store/atoms";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
@@ -221,6 +222,19 @@ describe("continuing a conversation after its request failed", () => {
 
 		expect(screen.getByText("Batch task resumed")).toBeTruthy();
 		expect(screen.queryByText("Session resumed")).toBeNull();
+	});
+
+	it("hides resume while the host still reports the session running, and offers it once running clears", async () => {
+		store.set(runningSessionPathsAtom, new Set([SESSION_PATH]));
+		showConversation([{ type: "text", id: "a1:text:0", text: "Reading the parser sources" }, failure]);
+
+		// Host still reports the session as running: resume is withheld until the turn settles.
+		expect(screen.queryByRole("button", { name: RESUME })).toBeNull();
+
+		// Host broadcasts running=false after the failure finishes: resume appears immediately and works.
+		act(() => store.set(runningSessionPathsAtom, new Set()));
+		await act(async () => screen.getByRole("button", { name: RESUME }).click());
+		expect(screen.getByText("Session resumed")).toBeTruthy();
 	});
 
 	it("offers nothing after the user stopped the reply", () => {
